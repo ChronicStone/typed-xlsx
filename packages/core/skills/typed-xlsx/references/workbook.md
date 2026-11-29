@@ -71,7 +71,7 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 
 ## Text over Excel's cell limit
 
-A cell holds at most 32,767 characters. By default longer text (a value, header, title or group header) throws, naming the cell. For free text such as survey answers, `createWorkbook({ textOverflow: "truncate" })` (also accepted by `createWorkbookStream`) cuts it to 32,767 characters ending with `…` and writes the file. Text within the limit is untouched. Truncation loses text: split the value yourself if all of it must survive.
+A cell holds at most 32,767 characters. By default longer text (a value, header, title or group header) throws, naming the cell. For free text such as survey answers, `createWorkbook({ textOverflow: "truncate" })` (also accepted by `createWorkbookStream`) cuts it to 32,767 characters ending with `…` and writes the file. Text within the limit is untouched. A native excel table's headers are never cut (they name the columns): one over the limit still throws. Truncation loses text: split the value yourself if all of it must survive.
 
 ## Several tables on a sheet
 

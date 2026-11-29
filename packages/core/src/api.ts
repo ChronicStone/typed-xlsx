@@ -66,7 +66,8 @@ export interface WorkbookOptions {
    *
    * - `"error"` (default) throws, naming the cell.
    * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
-   *   within the limit is written as is.
+   *   within the limit is written as is. The headers of a native Excel table are never cut, as they
+   *   name its columns: one over the limit still throws.
    *
    * @defaultValue "error"
    */
@@ -293,7 +294,8 @@ export interface WorkbookStreamOptions {
    *
    * - `"error"` (default) throws, naming the cell.
    * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
-   *   within the limit is written as is.
+   *   within the limit is written as is. The headers of a native Excel table are never cut, as they
+   *   name its columns: one over the limit still throws.
    *
    * @defaultValue "error"
    */

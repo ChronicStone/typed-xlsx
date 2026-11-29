@@ -41,6 +41,8 @@ import type {
 import type { FormulaExpr } from "../formula/expr";
 import { evaluateFormulaExpr } from "../formula/evaluate";
 import { resolveLazyText } from "../text";
+import { clipCellDataText } from "../workbook/internal/text-overflow";
+import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import {
   createFormulaEvaluationContext,
   createReferenceRowsByColumnId,
@@ -120,6 +122,7 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   columns: ResolvedColumn<T>[];
   excelTableName?: string;
   context?: SchemaContext;
+  textOverflow?: TextOverflowPolicy;
 }
 
 interface SummaryBinding<T extends object> {
@@ -554,6 +557,7 @@ export function planRows<T extends object>(
     columns: ResolvedColumn<T>[];
     excelTableName?: string;
     context?: SchemaContext;
+    textOverflow?: TextOverflowPolicy;
   },
   rows: T[],
 ): PlannerResult<T>;
@@ -564,6 +568,7 @@ export function planRows<T extends object>(
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
   const excelTableName = isResolvedColumnsInput(schema) ? schema.excelTableName : undefined;
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
+  const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
   const stats = createPlannerStats(columns);
   const plannedRows: PlannedPhysicalRow<T>[] = [];
   const merges: PlannedMergeRange[] = [];
@@ -604,11 +609,14 @@ export function planRows<T extends object>(
         sourceValue: rawValue,
         ctx: context,
       });
-      const values = resolveColumnCellValues({
-        column,
-        imageUrl,
-        transformed,
-      });
+      const values = clipCellDataText(
+        resolveColumnCellValues({
+          column,
+          imageUrl,
+          transformed,
+        }),
+        textOverflow,
+      );
       rowHeight = Math.max(rowHeight, values.length);
 
       const measuredWidth = Math.max(
@@ -679,7 +687,7 @@ export function planRows<T extends object>(
         rowHeight,
       );
 
-      const values =
+      const values = clipCellDataText(
         seriesMode === "expanded"
           ? Array.from({ length: rowHeight }, (_, subRowIndex) =>
               resolveFormulaCell({
@@ -738,7 +746,9 @@ export function planRows<T extends object>(
                       )
                     : undefined,
               }),
-            ];
+            ],
+        textOverflow,
+      );
       valuesByColumnId.set(column.id, values);
 
       return {

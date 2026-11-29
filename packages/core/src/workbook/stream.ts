@@ -86,6 +86,7 @@ import {
 } from "../styles/defaults";
 import { serializeCell, serializeInlineStringCell, toCellRef } from "../ooxml/cells";
 import type { TextOverflowPolicy } from "./internal/limits";
+import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { getDefaultRowHeight } from "../planner/metrics";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
@@ -362,8 +363,12 @@ class StreamTableBuilder<
       totalsRow?: boolean;
     },
   ) {
-    const columns = applySelection(resolveColumns(schema, context, selection), selection);
-    assertUniqueColumnIds(tableId, columns);
+    const selected = applySelection(resolveColumns(schema, context, selection), selection);
+    assertUniqueColumnIds(tableId, selected);
+    const columns =
+      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+        ? selected
+        : clipColumnHeaders(selected, textOverflow);
     const title = resolveLazyText(options?.title, { ctx: context as TSchemaContext });
     const defaults = resolveTableStyleDefaultsWithTheme({
       schemaTheme: schema.theme,
@@ -382,6 +387,7 @@ class StreamTableBuilder<
             name: options?.name,
             style: options?.style,
             totalsRow: options?.totalsRow,
+            textOverflow,
           })
         : undefined;
     if (resolvedExcelTable) {
@@ -478,6 +484,7 @@ class StreamTableBuilder<
           this.state.schema.kind,
           this.state.excelTable?.name,
           this.state.context,
+          this.textOverflow,
         );
         assertRowCount(
           this.sheetName,

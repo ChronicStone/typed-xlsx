@@ -27,7 +27,7 @@ export function writeExcelTableXml(params: {
   reference: { startRow: number; endRow: number; startCol: number; endCol: number };
   columns: Array<{ id: string; headerLabel: string }>;
   options: ResolvedExcelTableOptions;
-  /** Keeps a column name equal to its header cell, which `textOverflow: "truncate"` shortened. */
+  /** Cuts a totals label the same way its cell is cut. Column names are never cut. */
   textOverflow?: TextOverflowPolicy;
 }) {
   const dataRef = `${toCellRef(params.reference.startRow, params.reference.startCol)}:${toCellRef(
@@ -61,15 +61,17 @@ export function writeExcelTableXml(params: {
           const totalsRow = tableColumn?.totalsRow;
           const attributes = {
             id: index + 1,
-            name: xstring(
-              params.textOverflow === "truncate"
-                ? clipCellText(column.headerLabel)
-                : column.headerLabel,
-            ),
+            name: xstring(column.headerLabel),
             ...(params.options.totalsRow && totalsRow && "label" in totalsRow
               ? {
                   totalsRowLabel:
-                    totalsRow.label === undefined ? undefined : xstring(totalsRow.label),
+                    totalsRow.label === undefined
+                      ? undefined
+                      : xstring(
+                          params.textOverflow === "truncate"
+                            ? clipCellText(totalsRow.label)
+                            : totalsRow.label,
+                        ),
                 }
               : {}),
             ...(params.options.totalsRow && totalsRow && "function" in totalsRow

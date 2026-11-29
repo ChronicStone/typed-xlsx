@@ -41,7 +41,13 @@ async function collect(stream: ReadableStream<Uint8Array>) {
 async function write(
   mode: Mode,
   textOverflow: WorkbookTextOverflow | undefined,
-  input: { schema: unknown; rows: object[]; context?: object; title?: string },
+  input: {
+    schema: unknown;
+    rows: object[];
+    context?: object;
+    title?: string;
+    totalsRow?: boolean;
+  },
 ): Promise<Uint8Array> {
   const options = textOverflow === undefined ? {} : { textOverflow };
 
@@ -229,17 +235,131 @@ describe("textOverflow", () => {
       expect(writtenTexts(bytes)).toContain("S".repeat(LIMIT - 1) + ELLIPSIS);
     });
 
-    it("keeps an excel table's column name equal to its truncated header cell", async () => {
+    it("never cuts the header of a native excel table", async () => {
       const tableSchema = createExcelSchema<Row>({ mode: "excel-table" })
         .column("note", { header: "h".repeat(40_000), accessor: "note" })
         .build();
-      const bytes = await write(mode, "truncate", { schema: tableSchema, rows: [{ note: "a" }] });
-      const expected = "h".repeat(LIMIT - 1) + ELLIPSIS;
+
+      for (const policy of [undefined, "truncate"] as const) {
+        await expect(
+          write(mode, policy, { schema: tableSchema, rows: [{ note: "a" }] }),
+        ).rejects.toThrow(/40,000 characters|Excel allows 32,767/);
+      }
+      await expect(
+        write(mode, "truncate", { schema: tableSchema, rows: [{ note: "a" }] }),
+      ).rejects.toThrow(
+        /Column 'note' of Excel table 't' has a header of 40,000 characters.*names its column.*shorter header, or use report mode/,
+      );
+    });
+
+    it("still cuts the values of a native excel table", async () => {
+      const tableSchema = createExcelSchema<Row>({ mode: "excel-table" })
+        .column("note", { header: "Note", accessor: "note" })
+        .build();
+      const bytes = await write(mode, "truncate", { schema: tableSchema, rows: [{ note: OVER }] });
+
+      expect(writtenTexts(bytes)).toContain("x".repeat(LIMIT - 1) + ELLIPSIS);
+    });
+
+    it("cuts a totals label in its cell and in totalsRowLabel the same way", async () => {
+      const tableSchema = createExcelSchema<Row>({ mode: "excel-table" })
+        .column("note", {
+          header: "Note",
+          accessor: "note",
+          totalsRow: { label: "L".repeat(32_781) },
+        })
+        .build();
+      const bytes = await write(mode, "truncate", {
+        schema: tableSchema,
+        rows: [{ note: "a" }],
+        totalsRow: true,
+      });
+      const expected = "L".repeat(LIMIT - 1) + ELLIPSIS;
 
       expect(writtenTexts(bytes)).toContain(expected);
       expect(unzipWorkbookEntries(bytes).get("xl/tables/table1.xml")).toContain(
-        `<tableColumn id="1" name="${expected}"/>`,
+        `totalsRowLabel="${expected}"`,
       );
+    });
+
+    describe("sizing sees the cut text", () => {
+      const sheetXml = (bytes: Uint8Array) =>
+        unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml");
+      // The cut keeps only the first line: the 300 line breaks after it are gone.
+      const multiline = "x".repeat(LIMIT - 1) + "\n".repeat(300) + "tail";
+      const cut = fitCellText("A2", multiline, "truncate");
+
+      it("gives a row the height of its cut value, not of the full text", async () => {
+        const cutXml = sheetXml(await write(mode, undefined, { schema, rows: [{ note: cut }] }));
+        const fullXml = sheetXml(
+          await write(mode, "truncate", { schema, rows: [{ note: multiline }] }),
+        );
+
+        expect(fullXml).toBe(cutXml);
+        expect(fullXml).toContain('ht="30"');
+        expect(fullXml).not.toMatch(/ht="[1-9]\d{3}"/);
+      });
+
+      it("measures the width of the cut value, so many line breaks cannot overflow it", async () => {
+        const manyLines = "x\n".repeat(300_000);
+        const bytes = await write(mode, "truncate", { schema, rows: [{ note: manyLines }] });
+        const cutXml = sheetXml(
+          await write(mode, undefined, {
+            schema,
+            rows: [{ note: fitCellText("A2", manyLines, "truncate") }],
+          }),
+        );
+
+        expect(sheetXml(bytes)).toBe(cutXml);
+      });
+
+      it("sizes rows from each cut value of an array-expanded column", async () => {
+        const tagsSchema = createExcelSchema<{ tags: string[] }>()
+          .column("tags", { header: "Tags", accessor: "tags" })
+          .build();
+        const sheetOf = async (policy: WorkbookTextOverflow | undefined, tags: string[]) =>
+          sheetXml(await write(mode, policy, { schema: tagsSchema, rows: [{ tags }] }));
+
+        expect(await sheetOf("truncate", [multiline, "b"])).toBe(
+          await sheetOf(undefined, [cut, "b"]),
+        );
+      });
+
+      it("sizes a column header, a group header and a title from the cut text", async () => {
+        // Enough line breaks to overflow the width measurement of a header that was not cut.
+        const longHeader = "H\n".repeat(300_000);
+        const cutHeader = fitCellText("A1", longHeader, "truncate");
+        const grouped = (header: string, group: string) =>
+          createExcelSchema<Row>()
+            .group("g", { header: group }, (builder) =>
+              builder.column("note", { header, accessor: "note" }),
+            )
+            .build();
+
+        const full = sheetXml(
+          await write(mode, "truncate", {
+            schema: grouped(longHeader, longHeader),
+            rows: [{ note: "a" }],
+            title: longHeader,
+          }),
+        );
+        const expected = sheetXml(
+          await write(mode, undefined, {
+            schema: grouped(cutHeader, cutHeader),
+            rows: [{ note: "a" }],
+            title: cutHeader,
+          }),
+        );
+
+        expect(full).toBe(expected);
+      });
+
+      it("leaves sizing alone when the policy is error", async () => {
+        const fullXml = sheetXml(
+          await write(mode, undefined, { schema, rows: [{ note: "x\n".repeat(50) }] }),
+        );
+        expect(fullXml).toMatch(/ht="1\d{3}"/);
+      });
     });
 
     it("leaves a file without over-long text identical with either policy", async () => {
