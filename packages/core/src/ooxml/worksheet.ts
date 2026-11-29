@@ -76,7 +76,7 @@ export function serializeWorksheet(
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
-  const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex);
+  const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);
   const conditionalFormatting = positionedTables.flatMap((positioned) =>
     buildPositionedConditionalFormatting(
       positioned.table.conditionalFormatting,
@@ -212,6 +212,7 @@ export function writeWorksheetXml(
 export function buildWorksheetTableParts(
   positionedTables: PositionedTable<BufferedTablePlan<any>>[],
   startingTableIndex = 0,
+  textOverflow?: TextOverflowPolicy,
 ): WorksheetTablePart[] {
   const parts: WorksheetTablePart[] = [];
   let worksheetTableIndex = 0;
@@ -242,6 +243,7 @@ export function buildWorksheetTableParts(
           headerLabel: column.headerLabel,
         })),
         options: positioned.table.excelTable,
+        textOverflow,
       }),
     });
   });

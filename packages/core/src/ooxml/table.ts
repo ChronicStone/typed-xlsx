@@ -1,5 +1,6 @@
 import type { ResolvedExcelTableOptions } from "../workbook/types";
 import { toCellRef } from "./cells";
+import { clipCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
 import { formulaText, xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
 
 function toExcelTotalsRowFunction(value: string) {
@@ -26,6 +27,8 @@ export function writeExcelTableXml(params: {
   reference: { startRow: number; endRow: number; startCol: number; endCol: number };
   columns: Array<{ id: string; headerLabel: string }>;
   options: ResolvedExcelTableOptions;
+  /** Keeps a column name equal to its header cell, which `textOverflow: "truncate"` shortened. */
+  textOverflow?: TextOverflowPolicy;
 }) {
   const dataRef = `${toCellRef(params.reference.startRow, params.reference.startCol)}:${toCellRef(
     params.reference.endRow,
@@ -58,7 +61,11 @@ export function writeExcelTableXml(params: {
           const totalsRow = tableColumn?.totalsRow;
           const attributes = {
             id: index + 1,
-            name: xstring(column.headerLabel),
+            name: xstring(
+              params.textOverflow === "truncate"
+                ? clipCellText(column.headerLabel)
+                : column.headerLabel,
+            ),
             ...(params.options.totalsRow && totalsRow && "label" in totalsRow
               ? {
                   totalsRowLabel:

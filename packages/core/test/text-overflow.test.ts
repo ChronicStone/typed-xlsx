@@ -211,6 +211,37 @@ describe("textOverflow", () => {
       expect(writtenTexts(titled)).toContain("T".repeat(LIMIT - 1) + ELLIPSIS);
     });
 
+    it("truncates a summary label", async () => {
+      const summarized = createExcelSchema<Row>()
+        .column("note", {
+          header: "Note",
+          accessor: "note",
+          summary: (summary) => [summary.label("S".repeat(40_000))],
+        })
+        .build();
+      const rows = [{ note: "a" }];
+
+      await expect(write(mode, undefined, { schema: summarized, rows })).rejects.toThrow(
+        /characters; Excel allows 32,767 per cell/,
+      );
+
+      const bytes = await write(mode, "truncate", { schema: summarized, rows });
+      expect(writtenTexts(bytes)).toContain("S".repeat(LIMIT - 1) + ELLIPSIS);
+    });
+
+    it("keeps an excel table's column name equal to its truncated header cell", async () => {
+      const tableSchema = createExcelSchema<Row>({ mode: "excel-table" })
+        .column("note", { header: "h".repeat(40_000), accessor: "note" })
+        .build();
+      const bytes = await write(mode, "truncate", { schema: tableSchema, rows: [{ note: "a" }] });
+      const expected = "h".repeat(LIMIT - 1) + ELLIPSIS;
+
+      expect(writtenTexts(bytes)).toContain(expected);
+      expect(unzipWorkbookEntries(bytes).get("xl/tables/table1.xml")).toContain(
+        `<tableColumn id="1" name="${expected}"/>`,
+      );
+    });
+
     it("leaves a file without over-long text identical with either policy", async () => {
       const rows = [{ note: "short" }, { note: "z".repeat(LIMIT) }];
       const withError = await write(mode, "error", { schema, rows });

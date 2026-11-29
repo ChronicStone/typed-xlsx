@@ -1017,7 +1017,11 @@ export class StreamWorkbookBuilder {
         conditionalFormatting,
         this.styles,
       );
-      const worksheetTableParts = buildStreamWorksheetTableParts(positionedTables, tableIndex);
+      const worksheetTableParts = buildStreamWorksheetTableParts(
+        positionedTables,
+        tableIndex,
+        this.textOverflow,
+      );
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
         positionedTables.flatMap((positioned) =>
           positioned.table.hyperlinks.map((hyperlink) => ({
@@ -1221,6 +1225,7 @@ function encodeXml(value: string) {
 function buildStreamWorksheetTableParts(
   positionedTables: PositionedTable<StreamTableFinalization>[],
   startingTableIndex: number,
+  textOverflow?: TextOverflowPolicy,
 ): WorksheetTablePart[] {
   const parts: WorksheetTablePart[] = [];
   let worksheetTableIndex = 0;
@@ -1251,6 +1256,7 @@ function buildStreamWorksheetTableParts(
           headerLabel: column.headerLabel,
         })),
         options: positioned.table.excelTable,
+        textOverflow,
       }),
     });
   });
