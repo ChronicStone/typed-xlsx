@@ -11,6 +11,7 @@ import { StylesCollector } from "../styles/collector";
 import { TableBodyStyles } from "../styles/body";
 import { serializeCell, toCellRef } from "./cells";
 import type { SharedStringsCollector } from "./shared-strings";
+import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "./xml";
 import { getDefaultRowHeight } from "../planner/metrics";
 import {
@@ -68,13 +69,14 @@ export function serializeWorksheet(
   startingTableIndex = 0,
   worksheetName = sheet.name,
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
+  textOverflow?: TextOverflowPolicy,
 ) {
   const rowMap = new Map<number, string[]>();
   const rowHeights = new Map<number, number>();
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
-  const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex);
+  const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);
   const conditionalFormatting = positionedTables.flatMap((positioned) =>
     buildPositionedConditionalFormatting(
       positioned.table.conditionalFormatting,
@@ -128,6 +130,7 @@ export function serializeWorksheet(
       sharedStrings,
       styles,
       conditionalFormatting,
+      textOverflow,
     );
     if (chrome.titleMerge) {
       merges.push({
@@ -209,6 +212,7 @@ export function writeWorksheetXml(
 export function buildWorksheetTableParts(
   positionedTables: PositionedTable<BufferedTablePlan<any>>[],
   startingTableIndex = 0,
+  textOverflow?: TextOverflowPolicy,
 ): WorksheetTablePart[] {
   const parts: WorksheetTablePart[] = [];
   let worksheetTableIndex = 0;
@@ -239,6 +243,7 @@ export function buildWorksheetTableParts(
           headerLabel: column.headerLabel,
         })),
         options: positioned.table.excelTable,
+        textOverflow,
       }),
     });
   });
@@ -310,6 +315,7 @@ function writeTableIntoRowMap(
   sharedStrings: SharedStringsCollector,
   styles: StylesCollector,
   conditionalFormatting: BufferedTablePlan<any>["conditionalFormatting"],
+  textOverflow: TextOverflowPolicy | undefined,
 ) {
   const { table, rowOffset, columnOffset } = positioned;
   const reportChrome = getReportChrome(table);
@@ -327,6 +333,8 @@ function writeTableIntoRowMap(
           titleColumnIndex === 0 ? table.title : null,
           sharedStrings,
           titleStyleIndex,
+          undefined,
+          textOverflow,
         ),
       ),
     );
@@ -356,6 +364,8 @@ function writeTableIntoRowMap(
         cell.value,
         sharedStrings,
         styles.addStyle(withTableDefaultGroupHeaderStyle(table.defaults)),
+        undefined,
+        textOverflow,
       ),
     ]);
   });
@@ -372,6 +382,8 @@ function writeTableIntoRowMap(
         column.headerLabel,
         sharedStrings,
         styles.addStyle(withTableDefaultHeaderStyle(table.defaults, column.headerStyle)),
+        undefined,
+        textOverflow,
       ),
     ),
   );
@@ -407,6 +419,7 @@ function writeTableIntoRowMap(
             hyperlink: cell.hyperlink,
           }),
           cell.hyperlink,
+          textOverflow,
         ),
       ),
     );
@@ -458,6 +471,8 @@ function writeTableIntoRowMap(
             summary.unstyled
               ? undefined
               : styles.addStyle(withTableDefaultSummaryStyle(table.defaults, summary.style)),
+            undefined,
+            textOverflow,
           ),
         ];
       }),
@@ -523,6 +538,8 @@ function writeTableIntoRowMap(
                 typeof column.style === "function" ? undefined : column.style,
               ),
             ),
+            undefined,
+            textOverflow,
           ),
         ];
       }),

@@ -9,6 +9,8 @@ import {
 } from "../planner/rows";
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
+import type { TextOverflowPolicy } from "../workbook/internal/limits";
+import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell, serializeInlineStringCell } from "../ooxml/cells";
 import { xmlElement } from "../ooxml/xml";
 import { resolveAccessor } from "../core/accessor";
@@ -85,6 +87,7 @@ export function expandCommittedRow<T extends object>(
   formulaMode: "report" | "excel-table" = "report",
   excelTableName?: string,
   ctx?: SchemaContext,
+  textOverflow?: TextOverflowPolicy,
 ) {
   let height = 1;
   const resolvedCellsByColumn = columns.map((column) => {
@@ -118,11 +121,14 @@ export function expandCommittedRow<T extends object>(
       sourceValue: rawValue,
       ctx,
     });
-    const values = resolveColumnCellValues({
-      column,
-      imageUrl,
-      transformed,
-    });
+    const values = clipCellDataText(
+      resolveColumnCellValues({
+        column,
+        imageUrl,
+        transformed,
+      }),
+      textOverflow,
+    );
     height = Math.max(height, values.length);
     return { image, imageUrl, values };
   });
@@ -158,7 +164,7 @@ export function expandCommittedRow<T extends object>(
       height,
     );
 
-    const values =
+    const values = clipCellDataText(
       seriesMode === "expanded"
         ? Array.from({ length: height }, (_, subRowIndex) =>
             resolveFormulaCell({
@@ -217,7 +223,9 @@ export function expandCommittedRow<T extends object>(
                     )
                   : undefined,
             }),
-          ];
+          ],
+      textOverflow,
+    );
     valuesByColumnId.set(column.id, values);
     return values;
   });
@@ -277,6 +285,7 @@ export function appendExpandedRowXml<T extends object>(params: {
   columnOffset?: number;
   sharedStrings: SharedStringsCollector;
   stringMode?: "inline" | "shared";
+  textOverflow?: TextOverflowPolicy;
   styleIndexesByRow?: number[][];
   rowHeight?: number;
 }) {
@@ -293,6 +302,7 @@ export function appendExpandedRowXml<T extends object>(params: {
         params.sharedStrings,
         params.stringMode ?? "shared",
         params.styleIndexesByRow?.[subRowIndex]?.[columnIndex],
+        params.textOverflow,
       ),
     );
 
@@ -324,12 +334,13 @@ function serializeExpandedCell(
   sharedStrings: SharedStringsCollector,
   stringMode: "inline" | "shared",
   styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
 ) {
   if (typeof value === "string" && stringMode === "inline") {
-    return serializeInlineStringCell(row, column, value, styleIndex, hyperlink);
+    return serializeInlineStringCell(row, column, value, styleIndex, hyperlink, textOverflow);
   }
 
-  return serializeCell(row, column, value, sharedStrings, styleIndex, hyperlink);
+  return serializeCell(row, column, value, sharedStrings, styleIndex, hyperlink, textOverflow);
 }
 
 export function updateColumnWidthStats<T extends object>(params: {

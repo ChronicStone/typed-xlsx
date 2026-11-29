@@ -46,12 +46,38 @@ export function assertSheetFitsExcel(
   assertColumnCount(sheetName, columns);
 }
 
-export function assertCellTextLength(ref: string, text: string) {
-  if (text.length > EXCEL_MAX_CELL_TEXT) {
-    throw new Error(
-      `Cell ${ref} has ${formatCount(text.length)} characters; Excel allows ${formatCount(EXCEL_MAX_CELL_TEXT)} per cell. Shorten the text or split it across cells.`,
-    );
-  }
+/** What the writer does with text longer than Excel's per-cell limit. */
+export type TextOverflowPolicy = "error" | "truncate";
+
+const ELLIPSIS = "\u2026";
+
+/**
+ * Returns the text a cell can hold. Text within the limit comes back untouched (the same string, so
+ * the hot path costs one length comparison); longer text either throws or is cut, per the policy.
+ */
+export function fitCellText(
+  ref: string,
+  text: string,
+  textOverflow: TextOverflowPolicy = "error",
+): string {
+  if (text.length <= EXCEL_MAX_CELL_TEXT) return text;
+  if (textOverflow === "truncate") return clipCellText(text);
+  throw new Error(
+    `Cell ${ref} has ${formatCount(text.length)} characters; Excel allows ${formatCount(EXCEL_MAX_CELL_TEXT)} per cell. Shorten the text or split it across cells.`,
+  );
+}
+
+/**
+ * Cuts text over the limit to it, ending with an ellipsis and never leaving half a surrogate pair
+ * before it. Text within the limit comes back untouched.
+ */
+export function clipCellText(text: string) {
+  if (text.length <= EXCEL_MAX_CELL_TEXT) return text;
+  let end = EXCEL_MAX_CELL_TEXT - ELLIPSIS.length;
+  const last = text.charCodeAt(end - 1);
+  // A high surrogate at the cut has lost its low half: drop it too.
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return text.slice(0, end) + ELLIPSIS;
 }
 
 export function assertInlineListFits(columnId: string, values: ReadonlyArray<string | number>) {

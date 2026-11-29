@@ -154,7 +154,8 @@ export function createKitchenSinkOrders(): KitchenSinkOrder[] {
       },
       region: "EMEA",
       createdAt: computeSeededDate(18),
-      notes: "Split invoice by subsidiary\nSend PDF copy",
+      // Longer than Excel's 32,767-character cell limit: the workbooks set `textOverflow: "truncate"`.
+      notes: `Split invoice by subsidiary\nSend PDF copy\n${"Audit trail: archived export, line by line.\n".repeat(900)}`,
       tags: ["multi-entity", "finance-review", "renewal"],
       items: [
         {

@@ -5,7 +5,7 @@ import type { SchemaContext } from "../../schema/builder";
 import { withFormulaColumnId } from "../../formula/empty-scope";
 import type { ExcelTableStyle, ResolvedExcelTableOptions } from "../types";
 
-import { EXCEL_MAX_TABLE_NAME } from "./limits";
+import { EXCEL_MAX_CELL_TEXT, EXCEL_MAX_TABLE_NAME, type TextOverflowPolicy } from "./limits";
 
 const DEFAULT_EXCEL_TABLE_STYLE: ExcelTableStyle = "TableStyleMedium2";
 
@@ -18,6 +18,7 @@ export function resolveExcelTableOptions(params: {
   totalsRow?: boolean;
   columns: ResolvedColumn<any>[];
   context?: unknown;
+  textOverflow?: TextOverflowPolicy;
 }) {
   if (params.hasMerges) {
     throw new Error(
@@ -26,7 +27,7 @@ export function resolveExcelTableOptions(params: {
   }
 
   const name = resolveExcelTableName(params.name, params.id);
-  assertValidTableHeaders(name, params.columns);
+  assertValidTableHeaders(name, params.columns, params.textOverflow);
 
   return {
     name,
@@ -90,13 +91,22 @@ export function resolveExcelTableName(name: string | undefined, id: string) {
   return candidate;
 }
 
-function assertValidTableHeaders(tableName: string, columns: ResolvedColumn<any>[]) {
+function assertValidTableHeaders(
+  tableName: string,
+  columns: ResolvedColumn<any>[],
+  textOverflow: TextOverflowPolicy | undefined,
+) {
   const seen = new Map<string, ResolvedColumn<any>>();
 
   for (const column of columns) {
     if (column.headerLabel.trim() === "") {
       throw new Error(
         `Column '${column.id}' of Excel table '${tableName}' has an empty header. Excel tables need a non-empty header on every column.`,
+      );
+    }
+    if (textOverflow === "truncate" && column.headerLabel.length > EXCEL_MAX_CELL_TEXT) {
+      throw new Error(
+        `Column '${column.id}' of Excel table '${tableName}' has a header of ${column.headerLabel.length.toLocaleString("en-US")} characters; Excel allows ${EXCEL_MAX_CELL_TEXT.toLocaleString("en-US")} per cell. A table header names its column, so textOverflow does not cut it: use a shorter header, or use report mode.`,
       );
     }
     if (/[\r\n]/.test(column.headerLabel)) {

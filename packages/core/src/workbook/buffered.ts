@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import { resolveSheetProtection as resolveProtection, resolveWorkbookProtection } from "./types";
 import { applyColumnSelection } from "./internal/selection";
+import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import { layoutTables } from "./internal/layout";
@@ -24,6 +25,7 @@ import {
   assertSheetFitsExcel,
   assertUniqueColumnIds,
   createExcelTableNameRegistry,
+  type TextOverflowPolicy,
 } from "./internal/limits";
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
@@ -88,23 +90,32 @@ function planTable<
   T extends object,
   TColumnId extends string,
   TSchemaContext extends SchemaContext,
->(id: string, table: BufferedTableInput<T, TColumnId, TSchemaContext>): BufferedTablePlan<T> {
+>(
+  id: string,
+  table: BufferedTableInput<T, TColumnId, TSchemaContext>,
+  textOverflow: TextOverflowPolicy | undefined,
+): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
     schemaTheme: table.schema.theme,
     tableTheme: table.theme,
     defaults: table.defaults,
   });
-  const resolvedColumns = applyColumnSelection(
+  const selectedColumns = applyColumnSelection(
     resolveColumns(table.schema, context, table.select),
     table.select,
   );
-  assertUniqueColumnIds(id, resolvedColumns);
+  assertUniqueColumnIds(id, selectedColumns);
+  // A native table's headers name its columns, so only a report table's headers are cut.
+  const resolvedColumns =
+    table.schema.kind === "excel-table"
+      ? selectedColumns
+      : clipColumnHeaders(selectedColumns, textOverflow);
   const excelTableName = isBufferedExcelTableInput(table)
     ? resolveExcelTableName(table.name, id)
     : undefined;
   const planner = planRows(
-    { kind: table.schema.kind, columns: resolvedColumns, context, excelTableName },
+    { kind: table.schema.kind, columns: resolvedColumns, context, excelTableName, textOverflow },
     table.rows,
   );
 
@@ -129,6 +140,7 @@ function planTable<
       name: table.name,
       style: table.style,
       totalsRow: table.totalsRow,
+      textOverflow,
     });
 
     return {
@@ -206,7 +218,10 @@ class BufferedSheetBuilder {
   private view: SheetViewOptions | undefined;
   private protection: ReturnType<typeof resolveProtection> | undefined;
 
-  constructor(private readonly name: string) {}
+  constructor(
+    private readonly name: string,
+    private readonly textOverflow?: TextOverflowPolicy,
+  ) {}
 
   options(options: SheetLayoutOptions & SheetViewOptions & { protection?: SheetProtectionInput }) {
     const { tablesPerRow, tableColumnGap, tableRowGap, protection, ...view } = options;
@@ -243,7 +258,7 @@ class BufferedSheetBuilder {
   }
 
   build(): BufferedSheetPlan {
-    const tables = this.tables.map((table) => planTable(table.id, table.input));
+    const tables = this.tables.map((table) => planTable(table.id, table.input, this.textOverflow));
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
 
     return {
@@ -261,17 +276,25 @@ class BufferedSheetBuilder {
 export class BufferedWorkbookBuilder {
   private readonly sheets: BufferedSheetBuilder[] = [];
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
+  private readonly textOverflow: TextOverflowPolicy | undefined;
 
-  static create(options?: { protection?: WorkbookProtectionInput }) {
+  static create(options?: {
+    protection?: WorkbookProtectionInput;
+    textOverflow?: TextOverflowPolicy;
+  }) {
     return new BufferedWorkbookBuilder(options);
   }
 
-  constructor(options?: { protection?: WorkbookProtectionInput }) {
+  constructor(options?: {
+    protection?: WorkbookProtectionInput;
+    textOverflow?: TextOverflowPolicy;
+  }) {
     this.protection = resolveWorkbookProtection(options?.protection);
+    this.textOverflow = options?.textOverflow;
   }
 
   sheet(name: string) {
-    const builder = new BufferedSheetBuilder(name);
+    const builder = new BufferedSheetBuilder(name, this.textOverflow);
     this.sheets.push(builder);
     return builder;
   }
@@ -298,6 +321,7 @@ export class BufferedWorkbookBuilder {
       sheets,
       excelTables,
       protection: this.protection,
+      textOverflow: this.textOverflow,
     };
   }
 

@@ -85,6 +85,8 @@ import {
   resolveTableStyleDefaultsWithTheme,
 } from "../styles/defaults";
 import { serializeCell, serializeInlineStringCell, toCellRef } from "../ooxml/cells";
+import type { TextOverflowPolicy } from "./internal/limits";
+import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { getDefaultRowHeight } from "../planner/metrics";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
@@ -346,6 +348,7 @@ class StreamTableBuilder<
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
     private readonly stringMode: "inline" | "shared",
+    private readonly textOverflow: TextOverflowPolicy | undefined,
     context?: TSchemaContext,
     selection?: TableSelection<TColumnId>,
     options?: {
@@ -360,8 +363,12 @@ class StreamTableBuilder<
       totalsRow?: boolean;
     },
   ) {
-    const columns = applySelection(resolveColumns(schema, context, selection), selection);
-    assertUniqueColumnIds(tableId, columns);
+    const selected = applySelection(resolveColumns(schema, context, selection), selection);
+    assertUniqueColumnIds(tableId, selected);
+    const columns =
+      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+        ? selected
+        : clipColumnHeaders(selected, textOverflow);
     const title = resolveLazyText(options?.title, { ctx: context as TSchemaContext });
     const defaults = resolveTableStyleDefaultsWithTheme({
       schemaTheme: schema.theme,
@@ -380,6 +387,7 @@ class StreamTableBuilder<
             name: options?.name,
             style: options?.style,
             totalsRow: options?.totalsRow,
+            textOverflow,
           })
         : undefined;
     if (resolvedExcelTable) {
@@ -476,6 +484,7 @@ class StreamTableBuilder<
           this.state.schema.kind,
           this.state.excelTable?.name,
           this.state.context,
+          this.textOverflow,
         );
         assertRowCount(
           this.sheetName,
@@ -546,6 +555,7 @@ class StreamTableBuilder<
           startingRowIndex: 1 + this.state.committedPhysicalRows,
           sharedStrings: this.sharedStrings,
           stringMode: this.stringMode,
+          textOverflow: this.textOverflow,
           styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) =>
             rowStyles.map((style, columnIndex) =>
               this.bodyStyles.resolve(columnIndex, {
@@ -755,6 +765,7 @@ class StreamSheetBuilder {
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
     private readonly stringMode: "inline" | "shared",
+    private readonly textOverflow: TextOverflowPolicy | undefined,
     private readonly layout?: SheetLayoutOptions,
     private readonly view?: SheetViewOptions,
     private readonly protection?: ResolvedSheetProtectionOptions,
@@ -782,6 +793,7 @@ class StreamSheetBuilder {
       this.sharedStrings,
       this.styles,
       this.stringMode,
+      this.textOverflow,
       "context" in params ? params.context : undefined,
       params.select,
       isStreamExcelTableInput(params)
@@ -885,14 +897,17 @@ export class StreamWorkbookBuilder {
   private disposePromise: Promise<void> | undefined;
   private readonly stringMode: "inline" | "shared";
   private readonly protection: StreamWorkbookProtection | undefined;
+  private readonly textOverflow: TextOverflowPolicy | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
     stringMode: "inline" | "shared",
     sink?: StreamWorkbookSink,
     protection?: StreamWorkbookProtection,
+    textOverflow?: TextOverflowPolicy,
   ) {
     this.stringMode = stringMode;
+    this.textOverflow = textOverflow;
     this.sharedStrings =
       stringMode === "shared" ? createSharedStringsCollector() : createDisabledSharedStrings();
     this.sink = sink;
@@ -904,12 +919,14 @@ export class StreamWorkbookBuilder {
     sink?: StreamWorkbookSink;
     protection?: WorkbookProtectionInput;
     stringMode?: "inline" | "shared";
+    textOverflow?: TextOverflowPolicy;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
       params.stringMode ?? "shared",
       params.sink,
       resolveWorkbookProtection(params.protection),
+      params.textOverflow,
     );
   }
 
@@ -928,6 +945,7 @@ export class StreamWorkbookBuilder {
       this.sharedStrings,
       this.styles,
       this.stringMode,
+      this.textOverflow,
       {
         tablesPerRow,
         tableColumnGap,
@@ -1006,7 +1024,11 @@ export class StreamWorkbookBuilder {
         conditionalFormatting,
         this.styles,
       );
-      const worksheetTableParts = buildStreamWorksheetTableParts(positionedTables, tableIndex);
+      const worksheetTableParts = buildStreamWorksheetTableParts(
+        positionedTables,
+        tableIndex,
+        this.textOverflow,
+      );
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
         positionedTables.flatMap((positioned) =>
           positioned.table.hyperlinks.map((hyperlink) => ({
@@ -1078,6 +1100,7 @@ export class StreamWorkbookBuilder {
           this.styles,
           drawing?.relId,
           mergePivotExtras(renderedPivots),
+          this.textOverflow,
         ),
       });
 
@@ -1209,6 +1232,7 @@ function encodeXml(value: string) {
 function buildStreamWorksheetTableParts(
   positionedTables: PositionedTable<StreamTableFinalization>[],
   startingTableIndex: number,
+  textOverflow?: TextOverflowPolicy,
 ): WorksheetTablePart[] {
   const parts: WorksheetTablePart[] = [];
   let worksheetTableIndex = 0;
@@ -1239,6 +1263,7 @@ function buildStreamWorksheetTableParts(
           headerLabel: column.headerLabel,
         })),
         options: positioned.table.excelTable,
+        textOverflow,
       }),
     });
   });
@@ -1255,6 +1280,7 @@ async function* streamWorksheetXml(
   styles: StylesCollector,
   drawingRelId?: string,
   extras?: WorksheetExtras,
+  textOverflow?: TextOverflowPolicy,
 ): AsyncIterable<Uint8Array> {
   const merges = positionedTables.flatMap((positioned) => {
     const chrome = getStreamReportChrome(positioned.table);
@@ -1380,6 +1406,7 @@ async function* streamWorksheetXml(
                 positioned.columnOffset,
                 positioned.table.title!,
                 positioned.table.titleStyleIndex,
+                textOverflow,
               )
             : serializeCell(
                 positioned.rowOffset,
@@ -1410,6 +1437,7 @@ async function* streamWorksheetXml(
           positioned.columnOffset + cell.columnOffset,
           cell.value,
           positioned.table.groupHeaderStyleIndex,
+          textOverflow,
         ),
       ]);
     });
@@ -1423,6 +1451,7 @@ async function* streamWorksheetXml(
           positioned.columnOffset + columnIndex,
           column.headerLabel,
           positioned.table.headerStyleIndexes[columnIndex],
+          textOverflow,
         ),
       ),
     );
@@ -1511,6 +1540,7 @@ async function* streamWorksheetXml(
                 },
               }),
               getSummaryStyleIndex(positioned.table, summary),
+              textOverflow,
             ),
           ];
         }),
@@ -1563,6 +1593,7 @@ async function* streamWorksheetXml(
               positioned.columnOffset + columnIndex,
               value,
               column.totalsStyleIndex,
+              textOverflow,
             ),
           ];
         }),
@@ -1683,8 +1714,16 @@ function serializeHeaderCellAt(
   columnIndex: number,
   value: string,
   styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
 ) {
-  return serializeInlineStringCell(rowIndex, columnIndex, value, styleIndex);
+  return serializeInlineStringCell(
+    rowIndex,
+    columnIndex,
+    value,
+    styleIndex,
+    undefined,
+    textOverflow,
+  );
 }
 
 function serializeSummaryCell(
@@ -1692,12 +1731,28 @@ function serializeSummaryCell(
   columnIndex: number,
   value: SummaryResolvedValue,
   styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
 ) {
   if (typeof value === "string") {
-    return serializeInlineStringCell(rowNumber - 1, columnIndex, value, styleIndex);
+    return serializeInlineStringCell(
+      rowNumber - 1,
+      columnIndex,
+      value,
+      styleIndex,
+      undefined,
+      textOverflow,
+    );
   }
 
-  return serializeCell(rowNumber - 1, columnIndex, value, tablelessSharedStrings, styleIndex);
+  return serializeCell(
+    rowNumber - 1,
+    columnIndex,
+    value,
+    tablelessSharedStrings,
+    styleIndex,
+    undefined,
+    textOverflow,
+  );
 }
 
 const tablelessSharedStrings: SharedStringsCollector = {

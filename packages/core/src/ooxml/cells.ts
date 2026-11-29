@@ -2,7 +2,7 @@ import { toExcelSerial } from "../excel-date";
 import { formulaText, textElement, xmlElement, xmlEscape, xstring } from "./xml";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
-import { assertCellTextLength } from "../workbook/internal/limits";
+import { fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
 import { isFormulaCell, type CellData } from "../cell-data";
 
 const EXCEL_MIN_DATE_MS = Date.UTC(1900, 0, 1);
@@ -27,12 +27,15 @@ function toExcelSerialDate(ref: string, value: Date) {
  * Maps a raw accessor result to a value Excel can store. Throws for values that would otherwise
  * produce an invalid file or silently become an empty cell.
  */
-function toWritableValue(ref: string, value: unknown): string | number | boolean | Date | null {
+function toWritableValue(
+  ref: string,
+  value: unknown,
+  textOverflow?: TextOverflowPolicy,
+): string | number | boolean | Date | null {
   if (value === null || value === undefined) return null;
   switch (typeof value) {
     case "string":
-      assertCellTextLength(ref, value);
-      return value;
+      return fitCellText(ref, value, textOverflow);
     case "boolean":
       return value;
     case "number":
@@ -91,6 +94,7 @@ export function serializeCell(
   sharedStrings: SharedStringsCollector,
   styleIndex?: number,
   _hyperlink?: import("../planner/rows").PlannedHyperlink,
+  textOverflow?: TextOverflowPolicy,
 ) {
   const ref = toCellRef(row, column);
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
@@ -102,10 +106,11 @@ export function serializeCell(
       { r: ref, s: styleIndex && styleIndex > 0 ? styleIndex : undefined },
       value.formula,
       value.value,
+      textOverflow,
     );
   }
 
-  const writable = toWritableValue(ref, value);
+  const writable = toWritableValue(ref, value, textOverflow);
 
   if (writable === null) {
     return `${opening}/>`;
@@ -132,8 +137,9 @@ function serializeFormulaCell(
   attributes: { r: string; s: number | undefined },
   formula: string,
   rawValue?: PrimitiveCellValue,
+  textOverflow?: TextOverflowPolicy,
 ) {
-  const value = toWritableValue(ref, rawValue);
+  const value = toWritableValue(ref, rawValue, textOverflow);
   const children = [xmlElement("f", undefined, formulaText(formula))];
   const formulaAttributes: Record<string, number | string | undefined> = { ...attributes };
 
@@ -168,10 +174,11 @@ export function serializeInlineStringCell(
   value: string,
   styleIndex?: number,
   _hyperlink?: import("../planner/rows").PlannedHyperlink,
+  textOverflow?: TextOverflowPolicy,
 ) {
   const ref = toCellRef(row, column);
 
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
-  assertCellTextLength(ref, value);
-  return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(value)}</is></c>`;
+  const text = fitCellText(ref, value, textOverflow);
+  return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(text)}</is></c>`;
 }
