@@ -325,6 +325,23 @@ describe("textOverflow", () => {
         );
       });
 
+      it("cuts the cached text of a native table formula and sizes its row from it", async () => {
+        const formulaSchema = createExcelSchema<Row>({ mode: "excel-table" })
+          .column("note", { header: "Note", accessor: "note" })
+          .column("calc", { header: "Calc", formula: ({ fx }) => fx.literal(multiline) })
+          .build();
+        const xml = sheetXml(
+          await write(mode, "truncate", { schema: formulaSchema, rows: [{ note: "a" }] }),
+        )!;
+        const cached = [...xml.matchAll(/<v>([^<]*)<\/v>/g)]
+          .map((match) => match[1]!)
+          .filter((text) => text.length > 1_000);
+
+        expect(cached).toEqual(["x".repeat(LIMIT - 1) + ELLIPSIS]);
+        expect(cached[0]).toHaveLength(LIMIT);
+        expect(xml).toContain('<row r="2" ht="30"');
+      });
+
       it("sizes a column header, a group header and a title from the cut text", async () => {
         // Enough line breaks to overflow the width measurement of a header that was not cut.
         const longHeader = "H\n".repeat(300_000);

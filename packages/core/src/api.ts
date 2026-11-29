@@ -62,7 +62,7 @@ export interface WorkbookOptions {
   protection?: WorkbookProtectionInput;
   /**
    * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
-   * title or a group header.
+   * title, a group header, a summary cell or a totals label.
    *
    * - `"error"` (default) throws, naming the cell.
    * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
@@ -290,7 +290,7 @@ export interface WorkbookStreamOptions {
   memoryProfile?: WorkbookStreamMemoryProfile;
   /**
    * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
-   * title or a group header.
+   * title, a group header, a summary cell or a totals label.
    *
    * - `"error"` (default) throws, naming the cell.
    * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
