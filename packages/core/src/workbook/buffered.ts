@@ -24,6 +24,7 @@ import {
   assertSheetFitsExcel,
   assertUniqueColumnIds,
   createExcelTableNameRegistry,
+  type TextOverflowPolicy,
 } from "./internal/limits";
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
@@ -261,13 +262,21 @@ class BufferedSheetBuilder {
 export class BufferedWorkbookBuilder {
   private readonly sheets: BufferedSheetBuilder[] = [];
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
+  private readonly textOverflow: TextOverflowPolicy | undefined;
 
-  static create(options?: { protection?: WorkbookProtectionInput }) {
+  static create(options?: {
+    protection?: WorkbookProtectionInput;
+    textOverflow?: TextOverflowPolicy;
+  }) {
     return new BufferedWorkbookBuilder(options);
   }
 
-  constructor(options?: { protection?: WorkbookProtectionInput }) {
+  constructor(options?: {
+    protection?: WorkbookProtectionInput;
+    textOverflow?: TextOverflowPolicy;
+  }) {
     this.protection = resolveWorkbookProtection(options?.protection);
+    this.textOverflow = options?.textOverflow;
   }
 
   sheet(name: string) {
@@ -298,6 +307,7 @@ export class BufferedWorkbookBuilder {
       sheets,
       excelTables,
       protection: this.protection,
+      textOverflow: this.textOverflow,
     };
   }
 

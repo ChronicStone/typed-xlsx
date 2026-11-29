@@ -9,6 +9,7 @@ import {
 } from "../planner/rows";
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
+import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { serializeCell, serializeInlineStringCell } from "../ooxml/cells";
 import { xmlElement } from "../ooxml/xml";
 import { resolveAccessor } from "../core/accessor";
@@ -277,6 +278,7 @@ export function appendExpandedRowXml<T extends object>(params: {
   columnOffset?: number;
   sharedStrings: SharedStringsCollector;
   stringMode?: "inline" | "shared";
+  textOverflow?: TextOverflowPolicy;
   styleIndexesByRow?: number[][];
   rowHeight?: number;
 }) {
@@ -293,6 +295,7 @@ export function appendExpandedRowXml<T extends object>(params: {
         params.sharedStrings,
         params.stringMode ?? "shared",
         params.styleIndexesByRow?.[subRowIndex]?.[columnIndex],
+        params.textOverflow,
       ),
     );
 
@@ -324,12 +327,13 @@ function serializeExpandedCell(
   sharedStrings: SharedStringsCollector,
   stringMode: "inline" | "shared",
   styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
 ) {
   if (typeof value === "string" && stringMode === "inline") {
-    return serializeInlineStringCell(row, column, value, styleIndex, hyperlink);
+    return serializeInlineStringCell(row, column, value, styleIndex, hyperlink, textOverflow);
   }
 
-  return serializeCell(row, column, value, sharedStrings, styleIndex, hyperlink);
+  return serializeCell(row, column, value, sharedStrings, styleIndex, hyperlink, textOverflow);
 }
 
 export function updateColumnWidthStats<T extends object>(params: {

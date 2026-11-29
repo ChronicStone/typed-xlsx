@@ -113,6 +113,7 @@ export async function buildKitchenSinkStreamExample() {
       password: "kitchen-sink-workbook",
       structure: true,
     },
+    textOverflow: "truncate",
     tempStorage: "memory",
   });
   const allOrderBatches = repeatOrders(8);

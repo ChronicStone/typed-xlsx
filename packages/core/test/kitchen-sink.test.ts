@@ -8,6 +8,18 @@ import {
 } from "./support/xlsx";
 
 describe("kitchen sink examples", () => {
+  it("truncates the note that is over Excel's cell limit instead of failing", async () => {
+    for (const entries of [
+      unzipWorkbookEntries(buildKitchenSinkBufferedExample()),
+      unzipWorkbookEntries(await buildKitchenSinkStreamExample()),
+    ]) {
+      const text = [...entries.values()].join("\n");
+
+      expect(text).toContain("Audit trail: archived export, line by line.");
+      expect(text).toContain("\u2026</t>");
+    }
+  });
+
   it("builds buffered and stream kitchen sink workbooks", async () => {
     buildKitchenSinkBufferedExample();
     await buildKitchenSinkStreamExample();

@@ -29,6 +29,7 @@ import type {
   WorkbookProtectionInput,
 } from "./workbook/types";
 import { MemorySpoolFactory } from "./workbook/internal/memory";
+import type { TextOverflowPolicy } from "./workbook/internal/limits";
 import { writeFileChunk } from "./workbook/internal/file-write";
 import {
   NodeWritableWorkbookSink,
@@ -54,8 +55,22 @@ import { createChartTable } from "./chart/table";
 import type { PivotChartSource, PivotShape, PivotSpec } from "./pivot/types";
 import { STREAM_PIVOT_SOURCE } from "./pivot/stream-source";
 
+/** How the writer treats text longer than Excel's per-cell limit. See `textOverflow`. */
+export type WorkbookTextOverflow = TextOverflowPolicy;
+
 export interface WorkbookOptions {
   protection?: WorkbookProtectionInput;
+  /**
+   * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
+   * title or a group header.
+   *
+   * - `"error"` (default) throws, naming the cell.
+   * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
+   *   within the limit is written as is.
+   *
+   * @defaultValue "error"
+   */
+  textOverflow?: WorkbookTextOverflow;
 }
 type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
 type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
@@ -272,6 +287,17 @@ export interface WorkbookStreamOptions {
   tempDirectory?: string;
   strings?: WorkbookStreamStringMode;
   memoryProfile?: WorkbookStreamMemoryProfile;
+  /**
+   * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
+   * title or a group header.
+   *
+   * - `"error"` (default) throws, naming the cell.
+   * - `"truncate"` cuts the text to 32,767 characters, ending with `…`, and writes the file. Text
+   *   within the limit is written as is.
+   *
+   * @defaultValue "error"
+   */
+  textOverflow?: WorkbookTextOverflow;
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
@@ -593,7 +619,10 @@ class PublicWorkbook implements Workbook {
   private readonly workbook: BufferedWorkbookBuilder;
 
   constructor(options: WorkbookOptions = {}) {
-    this.workbook = BufferedWorkbookBuilder.create({ protection: options.protection });
+    this.workbook = BufferedWorkbookBuilder.create({
+      protection: options.protection,
+      textOverflow: options.textOverflow,
+    });
   }
 
   sheet<const TName extends string>(
@@ -675,6 +704,7 @@ class PublicWorkbookStream implements WorkbookStream {
       spoolFactory,
       stringMode,
       protection: options.protection,
+      textOverflow: options.textOverflow,
     });
   }
 
@@ -777,8 +807,8 @@ export function createExcelSchema<
     : SchemaBuilder.create<T, TContext>();
 }
 
-export function createWorkbook(_options?: WorkbookOptions): Workbook {
-  return new PublicWorkbook(_options);
+export function createWorkbook(options?: WorkbookOptions): Workbook {
+  return new PublicWorkbook(options);
 }
 
 export function createWorkbookStream(options?: WorkbookStreamOptions): WorkbookStream {

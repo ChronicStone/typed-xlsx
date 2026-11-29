@@ -89,6 +89,7 @@ export function buildKitchenSinkBufferedExample() {
       password: "kitchen-sink-workbook",
       structure: true,
     },
+    textOverflow: "truncate",
   });
   const orders = createKitchenSinkOrders();
   const nativeExcelTableRows = orders.slice(0, 5).map((order) => ({

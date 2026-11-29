@@ -114,6 +114,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       tableIndex,
       sheetNames[sheetIndex],
       mergePivotExtras(objects.pivots[sheetIndex] ?? []),
+      plan.textOverflow,
     );
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
       pivotCount += 1;

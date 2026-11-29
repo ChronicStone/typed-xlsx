@@ -408,6 +408,7 @@ export interface BufferedWorkbookPlan {
   sheets: BufferedSheetPlan[];
   excelTables: BufferedExcelTablePart[];
   protection?: ResolvedWorkbookProtectionOptions;
+  textOverflow?: import("./internal/limits").TextOverflowPolicy;
 }
 
 export interface StreamWorkbookSink {
