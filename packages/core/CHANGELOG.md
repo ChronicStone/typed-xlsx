@@ -1,5 +1,11 @@
 # typed-xlsx
 
+## 5.2.0
+
+### Minor Changes
+
+- [#93](https://github.com/ChronicStone/typed-xlsx/pull/93) [`c822abb`](https://github.com/ChronicStone/typed-xlsx/commit/c822abb48bd568c14ffecc2e8817f45ef6e8af72) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Add a `textOverflow: "truncate"` workbook option that cuts text over Excel's 32,767-character cell limit to 32,767 characters ending with `…`, instead of throwing (`"error"` stays the default).
+
 ## 5.1.1
 
 ### Patch Changes
