@@ -41,3 +41,4 @@ These are thrown when the file is written, not by the type checker. They name th
 - chart marks whose x values differ row by row
 - a sparkline source column excluded by `select`
 - a stream workbook finalized twice
+- text over 32,767 characters in a cell (`Cell A2 has 32,768 characters; …`): shorten it, or set `textOverflow: "truncate"` on the workbook

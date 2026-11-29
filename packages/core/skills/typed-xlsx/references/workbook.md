@@ -69,6 +69,10 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 
 `createWorkbook({ protection: { password, structure: true } })` locks the tab structure.
 
+## Text over Excel's cell limit
+
+A cell holds at most 32,767 characters. By default longer text (a value, header, title or group header) throws, naming the cell. For free text such as survey answers, `createWorkbook({ textOverflow: "truncate" })` (also accepted by `createWorkbookStream`) cuts it to 32,767 characters ending with `…` and writes the file. Text within the limit is untouched. Truncation loses text: split the value yourself if all of it must survive.
+
 ## Several tables on a sheet
 
 Tables stack top to bottom, one empty row apart. With `tablesPerRow`, they fill each row of the layout left to right: KPI blocks, a dashboard of small tables, sections side by side.
