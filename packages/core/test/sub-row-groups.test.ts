@@ -96,23 +96,61 @@ describe("grouped sub-rows", () => {
     expectGrouped(readWorkbookEntry(entries, "xl/worksheets/sheet1.xml"), collapsedRows);
   });
 
-  it("keeps the outline when side-by-side streamed tables are merged row by row (stream)", async () => {
+  it("rejects a grouped table that shares sheet rows with another table", async () => {
+    const message =
+      "Table 'grouped' on sheet 'Orders' groups its sub-rows, but table 'plain' sits beside it on the same rows";
+    expect(() =>
+      createWorkbook()
+        .sheet("Orders", { tablesPerRow: 2 })
+        .table("grouped", { schema, rows: orders, groupSubRows: true })
+        .table("plain", { schema, rows: orders })
+        .toUint8Array(),
+    ).toThrow(message);
+
     const workbook = createWorkbookStream({ tempStorage: "memory" });
     const sheet = workbook.sheet("Orders", { tablesPerRow: 2 });
+    const grouped = await sheet.table("grouped", { schema, groupSubRows: { collapsed: true } });
+    const plain = await sheet.table("plain", { schema });
+    await grouped.commit({ rows: orders });
+    await plain.commit({ rows: orders });
+    await expect(streamWorkbookBytes(workbook)).rejects.toThrow(message);
+  });
+
+  it("allows grouped and plain tables stacked on one sheet (buffered and stream)", async () => {
+    const buffered = readWorkbookEntry(
+      unzipWorkbookEntries(
+        createWorkbook()
+          .sheet("Orders")
+          .table("grouped", {
+            title: "Orders",
+            schema,
+            rows: orders,
+            groupSubRows: { collapsed: true },
+          })
+          .table("plain", { schema, rows: orders })
+          .toUint8Array(),
+      ),
+      "xl/worksheets/sheet1.xml",
+    );
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("Orders");
     const grouped = await sheet.table("grouped", {
       title: "Orders",
       schema,
       groupSubRows: { collapsed: true },
     });
-    const plain = await sheet.table("plain", { title: "Orders", schema });
+    const plain = await sheet.table("plain", { schema });
     await grouped.commit({ rows: orders });
     await plain.commit({ rows: orders });
-    const written = readWorkbookEntry(
+    const streamed = readWorkbookEntry(
       unzipWorkbookEntries(await streamWorkbookBytes(workbook)),
       "xl/worksheets/sheet1.xml",
     );
-    expectGrouped(written, collapsedRows);
-    expect(written).toContain('<c r="E4"');
+    for (const written of [buffered, streamed]) {
+      expectGrouped(written, collapsedRows);
+      // The plain table starts after a one-row gap, on row 10: none of its rows are grouped.
+      expect(rowTags(written).slice(8)).not.toContainEqual(expect.stringContaining("outlineLevel"));
+    }
   });
 
   it("writes no outline for tables that do not ask for it", () => {

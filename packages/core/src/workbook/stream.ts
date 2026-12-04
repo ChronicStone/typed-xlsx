@@ -123,7 +123,12 @@ import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import { buildPlannedSummaries, resolveSummaryValue } from "./internal/summaries";
 import { resolveExcelTableOptions } from "./internal/excel-table";
-import { layoutTables, positionTableMerges, type PositionedTable } from "./internal/layout";
+import {
+  assertSubRowGroupsOwnTheirRows,
+  layoutTables,
+  positionTableMerges,
+  type PositionedTable,
+} from "./internal/layout";
 import {
   assertColumnCount,
   assertRowCount,
@@ -1279,6 +1284,12 @@ export class StreamWorkbookBuilder {
     for (const sheet of finalizedSheets) {
       worksheetIndex += 1;
       const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+      assertSubRowGroupsOwnTheirRows(
+        worksheetNames[worksheetIndex - 1] ?? sheet.name,
+        positionedTables,
+        (table) => table.tableId,
+        (table) => table.subRowGroups !== undefined,
+      );
       const conditionalFormatting = buildPositionedConditionalFormatting(positionedTables);
       registerConditionalFormattingDifferentialStyles(
         positionedTables,

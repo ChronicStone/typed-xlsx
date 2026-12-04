@@ -51,6 +51,7 @@ import {
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
+  assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
   type PositionedMergeRange,
@@ -82,6 +83,12 @@ export function serializeWorksheet(
   const rowHeights = new Map<number, number>();
   const rowOutlines = new Map<number, WorksheetRowOutline>();
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+  assertSubRowGroupsOwnTheirRows(
+    worksheetName,
+    positionedTables,
+    (table) => table.id,
+    (table) => table.subRowGroups !== undefined,
+  );
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
   const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);

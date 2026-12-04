@@ -183,7 +183,10 @@ describe("rich text fonts", () => {
     expectInherited(
       readWorkbookEntry(
         unzipWorkbookEntries(
-          createWorkbook().sheet("S").table("t", { title: italicTitle, schema: styled, rows: styledRows }).toUint8Array(),
+          createWorkbook()
+            .sheet("S")
+            .table("t", { title: italicTitle, schema: styled, rows: styledRows })
+            .toUint8Array(),
         ),
         "xl/worksheets/sheet1.xml",
       ),
