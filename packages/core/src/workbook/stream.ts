@@ -107,6 +107,9 @@ import {
   withTableDefaultTitleStyle,
   withTableDefaultSummaryStyle,
   resolveTableStyleDefaultsWithTheme,
+  resolveTableCellPadding,
+  withTableCellPadding,
+  summaryPaddingValue,
 } from "../styles/defaults";
 import {
   serializeCell,
@@ -196,6 +199,8 @@ interface StreamTableState<
   stats: ReturnType<typeof createPlannerStats>;
   summaryBindings: ReturnType<typeof createSummaryBindings<T>>;
   defaults?: import("./types").TableStyleDefaults;
+  /** Extra auto width, by column id, that cell padding takes. */
+  paddingWidths: Map<string, number>;
   committedLogicalRows: number;
   committedPhysicalRows: number;
   /** Set when the table has a summary formula, which may need each record's rows. */
@@ -458,7 +463,8 @@ class StreamTableBuilder<
       tableTheme: options?.theme,
       defaults: options?.defaults,
     });
-    this.bodyStyles = new TableBodyStyles(styles, defaults);
+    const cellPadding = resolveTableCellPadding(defaults, columns, context);
+    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding.formulaSides);
     const resolvedExcelTable =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
@@ -495,9 +501,10 @@ class StreamTableBuilder<
       schema,
       selection,
       columns,
-      stats: createPlannerStats(columns),
+      stats: createPlannerStats(columns, cellPadding.widths),
       summaryBindings,
       defaults,
+      paddingWidths: cellPadding.widths,
       committedLogicalRows: 0,
       committedPhysicalRows: 0,
       logicalRows: summaryBindings.some((binding) => binding.definition.formula)
@@ -595,6 +602,7 @@ class StreamTableBuilder<
           columns: this.state.columns,
           expandedRow: expanded,
           widths: this.state.stats.columnWidths,
+          paddingWidths: this.state.paddingWidths,
         });
         if (this.state.totalsRowStatsByColumnId.size > 0)
           updateExcelTotalsRowStats({
@@ -636,6 +644,7 @@ class StreamTableBuilder<
               this.bodyStyles.resolve(columnIndex, {
                 style,
                 hyperlink: expanded.hyperlinksByColumn[columnIndex]?.[subRowIndex],
+                value: expanded.valuesByColumn[columnIndex]?.[subRowIndex],
               }),
             ),
           ),
@@ -854,20 +863,36 @@ class StreamTableBuilder<
   getFinalization(): StreamTableFinalization {
     if (this.failure) this.assertWritable();
     const summaries = this.finalizeSummaries();
+    const defaults = this.state.defaults;
+    const totalsRowValuesByColumnId = finalizeExcelTotalsRowValuesByColumnId(
+      this.state.excelTable,
+      this.state.totalsRowStatsByColumnId,
+    );
+    // The value a totals cell holds decides the side its padding goes on, as in buffered mode.
+    const totalsRowValue = (columnIndex: number, columnId: string) => {
+      const totalsRow = this.state.excelTable?.totalsRowColumns[columnIndex]?.totalsRow;
+      if (!totalsRow) return null;
+      return "label" in totalsRow
+        ? totalsRow.label
+        : formulaCell("", totalsRowValuesByColumnId.get(columnId));
+    };
     return {
       tableId: this.state.tableId,
       title: this.state.title,
       render: this.state.render,
       titleStyleIndex: this.state.title
-        ? this.styles.addStyle(withTableDefaultTitleStyle(this.state.defaults))
+        ? this.styles.addStyle(
+            withTableCellPadding(defaults, withTableDefaultTitleStyle(defaults), this.state.title),
+          )
         : undefined,
+      // Group header cells share one style; they hold text, as in buffered mode.
       groupHeaderStyleIndex: this.styles.addStyle(
-        withTableDefaultGroupHeaderStyle(this.state.defaults),
+        withTableCellPadding(defaults, withTableDefaultGroupHeaderStyle(defaults), ""),
       ),
       groupHeaderFillerStyleIndex: this.styles.addStyle(
-        withTableDefaultGroupHeaderFillerStyle(this.state.defaults),
+        withTableCellPadding(defaults, withTableDefaultGroupHeaderFillerStyle(defaults), null),
       ),
-      columns: this.state.columns.map((column) => ({
+      columns: this.state.columns.map((column, columnIndex) => ({
         id: column.id,
         headerLabel: column.headerLabel,
         groupPath: column.groupPath,
@@ -876,9 +901,13 @@ class StreamTableBuilder<
         sparkline: column.sparkline as ResolvedSparklineDefinition | undefined,
         style: typeof column.style === "function" ? undefined : column.style,
         totalsStyleIndex: this.styles.addStyle(
-          withTableDefaultSummaryStyle(
-            this.state.defaults,
-            typeof column.style === "function" ? undefined : column.style,
+          withTableCellPadding(
+            defaults,
+            withTableDefaultSummaryStyle(
+              defaults,
+              typeof column.style === "function" ? undefined : column.style,
+            ),
+            totalsRowValue(columnIndex, column.id),
           ),
         ),
         width: this.state.stats.columnWidths.get(column.id) ?? column.width ?? 8,
@@ -893,12 +922,24 @@ class StreamTableBuilder<
       images: [...this.state.images],
       defaults: this.state.defaults,
       headerStyleIndexes: this.state.columns.map((column) =>
-        this.styles.addStyle(withTableDefaultHeaderStyle(this.state.defaults, column.headerStyle)),
+        this.styles.addStyle(
+          withTableCellPadding(
+            defaults,
+            withTableDefaultHeaderStyle(defaults, column.headerStyle),
+            column.headerLabel,
+          ),
+        ),
       ),
       summaryStyleIndexes: summaries.map((summary) =>
         summary.unstyled
           ? undefined
-          : this.styles.addStyle(withTableDefaultSummaryStyle(this.state.defaults, summary.style)),
+          : this.styles.addStyle(
+              withTableCellPadding(
+                defaults,
+                withTableDefaultSummaryStyle(defaults, summary.style),
+                summaryPaddingValue(summary.value),
+              ),
+            ),
       ),
       spool: this.state.spool,
       autoFilter: this.state.autoFilter,
@@ -906,10 +947,7 @@ class StreamTableBuilder<
       subRowGroups: this.state.subRowGroups,
       noteSpool: this.noteSpool,
       noteCount: this.noteCount,
-      totalsRowValuesByColumnId: finalizeExcelTotalsRowValuesByColumnId(
-        this.state.excelTable,
-        this.state.totalsRowStatsByColumnId,
-      ),
+      totalsRowValuesByColumnId,
       conditionalFormatting: buildWorksheetConditionalFormatting({
         columns: this.state.columns,
         rowStart: 1,

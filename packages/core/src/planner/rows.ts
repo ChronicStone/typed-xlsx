@@ -18,6 +18,7 @@ import {
 } from "../validation/types";
 import { createSummaryRuntime } from "../summary/runtime";
 import { normalizeSummaryInput } from "../summary/builder";
+import { withPaddingWidth } from "../styles/padding";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
@@ -39,7 +40,6 @@ import type {
   ResolvedImageUrlValue,
   ResolvedImageValue,
 } from "../image/types";
-import type { FormulaExpr } from "../formula/expr";
 import { evaluateFormulaExpr } from "../formula/evaluate";
 import { resolveLazyText } from "../text";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
@@ -54,7 +54,7 @@ import {
   resolveCellHyperlink,
   resolveCellNote,
   resolveFormulaCell,
-  buildFormulaExpr,
+  getTableFormulaExpr,
   compileSingleRowFormula,
   type RowSeriesMode,
 } from "./cells";
@@ -128,6 +128,8 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   excelTableName?: string;
   context?: SchemaContext;
   textOverflow?: TextOverflowPolicy;
+  /** Extra auto width, by column id, that cell padding takes. */
+  paddingWidths?: Map<string, number>;
 }
 
 interface SummaryBinding<T extends object> {
@@ -532,12 +534,18 @@ export function resolveColumns<T extends object>(
   return columns;
 }
 
-export function createPlannerStats(columns: ResolvedColumn<any>[]): PlannerStats {
+export function createPlannerStats(
+  columns: ResolvedColumn<any>[],
+  paddingWidths?: Map<string, number>,
+): PlannerStats {
   const columnWidths = new Map<string, number>();
 
   for (const column of columns) {
     const headerWidth = measurePrimitiveValue(column.headerLabel);
-    columnWidths.set(column.id, column.width ?? headerWidth);
+    // The buffered writer never measures formula results, so a padded formula column starts wide
+    // enough for the indent. Both writers start here, so they add the same width.
+    const formulaPaddingWidth = column.formula ? (paddingWidths?.get(column.id) ?? 0) : 0;
+    columnWidths.set(column.id, column.width ?? headerWidth + formulaPaddingWidth);
   }
 
   return {
@@ -579,6 +587,7 @@ export function planRows<T extends object>(
     excelTableName?: string;
     context?: SchemaContext;
     textOverflow?: TextOverflowPolicy;
+    paddingWidths?: Map<string, number>;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
@@ -590,18 +599,14 @@ export function planRows<T extends object>(
   const excelTableName = isResolvedColumnsInput(schema) ? schema.excelTableName : undefined;
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
-  const stats = createPlannerStats(columns);
+  const paddingWidths = isResolvedColumnsInput(schema) ? schema.paddingWidths : undefined;
+  const stats = createPlannerStats(columns, paddingWidths);
   const plannedRows: PlannedPhysicalRow<T>[] = [];
   const merges: PlannedMergeRange[] = [];
-  const formulaExprByColumnId = new Map<string, FormulaExpr<string, string>>();
   const singleRowFormulaByColumnId = new Map<string, ((rowIndex: number) => string) | undefined>();
   const getSingleRowFormula = (column: ResolvedColumn<T>) => {
     if (!singleRowFormulaByColumnId.has(column.id)) {
-      let expr = formulaExprByColumnId.get(column.id);
-      if (!expr) {
-        expr = buildFormulaExpr(column.formula!, context);
-        formulaExprByColumnId.set(column.id, expr);
-      }
+      const expr = getTableFormulaExpr(columns, column, column.formula!, context);
       singleRowFormulaByColumnId.set(
         column.id,
         compileSingleRowFormula({
@@ -663,8 +668,15 @@ export function planRows<T extends object>(
       );
       rowHeight = Math.max(rowHeight, values.length);
 
+      const paddingWidth = paddingWidths?.get(column.id) ?? 0;
       const measuredWidth = Math.max(
-        ...values.map((value) => measurePrimitiveValue(getCellPrimitiveValue(value))),
+        ...values.map((value) =>
+          withPaddingWidth(
+            measurePrimitiveValue(getCellPrimitiveValue(value)),
+            value,
+            paddingWidth,
+          ),
+        ),
         image ? imageWidthToColumnWidth(image) : 0,
         imageUrl ? imageUrlWidthToColumnWidth(imageUrl) : 0,
         0,
@@ -720,11 +732,7 @@ export function planRows<T extends object>(
       }
 
       // The callback only sees DSL helpers and the table context, so one expression serves every row.
-      let expr = formulaExprByColumnId.get(column.id);
-      if (!expr) {
-        expr = buildFormulaExpr(column.formula, context);
-        formulaExprByColumnId.set(column.id, expr);
-      }
+      const expr = getTableFormulaExpr(columns, column, column.formula, context);
       const singleRowFormula = singleRow ? getSingleRowFormula(column) : undefined;
       if (singleRowFormula) {
         const values = clipCellDataText(

@@ -20,6 +20,7 @@ import {
 } from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
+import { withPaddingWidth } from "../styles/padding";
 import type { CellStyle, FontStyle } from "../styles/types";
 import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
@@ -42,7 +43,7 @@ import {
   resolveCellHyperlink,
   resolveCellNote,
   resolveFormulaCell,
-  buildFormulaExpr,
+  getTableFormulaExpr,
   compileSingleRowFormula,
   type RowSeriesMode,
 } from "../planner/cells";
@@ -62,46 +63,28 @@ interface ExpandedRow<T extends object> {
 
 type SingleRowFormula = ((rowIndex: number) => string) | undefined;
 
-const formulaExprCache = new WeakMap<
+const singleRowFormulaCache = new WeakMap<
   object,
   {
     ctx: SchemaContext | undefined;
-    byColumnId: Map<string, FormulaExpr<string, string>>;
-    singleRowByColumnId: Map<string, SingleRowFormula>;
+    byColumnId: Map<string, SingleRowFormula>;
     /** Whether every formula column compiled, so one-row records need no series maps. */
     allSingleRow?: boolean;
   }
 >();
 
+// One stream table keeps one `columns` array and one context for all its rows, like the formula
+// expressions `getTableFormulaExpr` keeps.
 function getTableFormulaEntry<T extends object>(
   columns: ResolvedColumn<T>[],
   ctx: SchemaContext | undefined,
 ) {
-  let entry = formulaExprCache.get(columns);
+  let entry = singleRowFormulaCache.get(columns);
   if (!entry || entry.ctx !== ctx) {
-    entry = { ctx, byColumnId: new Map(), singleRowByColumnId: new Map() };
-    formulaExprCache.set(columns, entry);
+    entry = { ctx, byColumnId: new Map() };
+    singleRowFormulaCache.set(columns, entry);
   }
   return entry;
-}
-
-// One stream table keeps one `columns` array and one context for all its rows. The formula callback
-// only sees DSL helpers and that context, so its expression is built once per table, not per row.
-function getTableFormulaExpr<T extends object>(
-  columns: ResolvedColumn<T>[],
-  column: ResolvedColumn<T>,
-  formula: NonNullable<ResolvedColumn<T>["formula"]>,
-  ctx: SchemaContext | undefined,
-): FormulaExpr<string, string> {
-  const entry = getTableFormulaEntry(columns, ctx);
-
-  let expr = entry.byColumnId.get(column.id);
-  if (!expr) {
-    expr = buildFormulaExpr(formula, ctx);
-    entry.byColumnId.set(column.id, expr);
-  }
-
-  return expr;
 }
 
 // The formula mode and table name are fixed for a table, like its columns.
@@ -114,13 +97,13 @@ function getTableSingleRowFormula<T extends object>(
   tableName: string | undefined,
 ): SingleRowFormula {
   const entry = getTableFormulaEntry(columns, ctx);
-  if (!entry.singleRowByColumnId.has(column.id)) {
-    entry.singleRowByColumnId.set(
+  if (!entry.byColumnId.has(column.id)) {
+    entry.byColumnId.set(
       column.id,
       compileSingleRowFormula({ column, columns, expr, formulaMode, tableName }),
     );
   }
-  return entry.singleRowByColumnId.get(column.id);
+  return entry.byColumnId.get(column.id);
 }
 
 function tableFormulasAllCompile<T extends object>(
@@ -488,15 +471,18 @@ export function updateColumnWidthStats<T extends object>(params: {
   columns: ResolvedColumn<T>[];
   expandedRow: ExpandedRow<T>;
   widths: Map<string, number>;
+  /** Extra width, by column id, that cell padding takes. */
+  paddingWidths?: Map<string, number>;
 }) {
   params.columns.forEach((column, columnIndex) => {
     if (typeof column.width === "number") {
       params.widths.set(column.id, column.width);
       return;
     }
+    const paddingWidth = params.paddingWidths?.get(column.id) ?? 0;
     const measured = Math.max(
       ...(params.expandedRow.valuesByColumn[columnIndex] ?? []).map((value) =>
-        measurePrimitiveValue(getCellPrimitiveValue(value)),
+        withPaddingWidth(measurePrimitiveValue(getCellPrimitiveValue(value)), value, paddingWidth),
       ),
       ...(params.expandedRow.imagesByColumn?.[columnIndex] ?? []).map((image) =>
         image ? imageWidthToColumnWidth(image) : 0,

@@ -2,6 +2,17 @@ import type { BorderStyle, CellStyle } from "./types";
 import { deepMerge } from "./merge";
 import type { TableStyleDefault, TableStyleDefaults, TableStylePreset } from "../workbook/types";
 import type { SpreadsheetTheme } from "./theme";
+import type { CellData } from "../cell-data";
+import {
+  DEFAULT_CELL_PADDING,
+  cellPaddingWidth,
+  formulaPaddingSide,
+  withCellPadding,
+  type PaddingSide,
+} from "./padding";
+import { getTableFormulaExpr } from "../planner/cells";
+import type { ResolvedColumn } from "../planner/rows";
+import type { SchemaContext } from "../schema/builder";
 
 export const THIN_BORDER_STYLE: BorderStyle = {
   top: { style: "thin", color: { rgb: "000000" } },
@@ -217,8 +228,74 @@ export function withTableDefaultSummaryStyle(defaults?: TableStyleDefaults, styl
   );
 }
 
+/** Adds the table's cell padding to a resolved style, from the value the cell holds. */
+export function withTableCellPadding(
+  defaults: TableStyleDefaults | undefined,
+  style: CellStyle,
+  value: CellData,
+) {
+  return withCellPadding(style, defaults?.cellPadding ?? DEFAULT_CELL_PADDING, value);
+}
+
+/**
+ * Value a summary cell's padding is decided from. A formula summary has no value until Excel
+ * computes it, and summary formulas aggregate numbers, so it is padded like a number.
+ */
+export function summaryPaddingValue(value: CellData | undefined): CellData {
+  return value ?? 0;
+}
+
+/** How a table pads its body cells: per column, the side formula results take and the extra width. */
+export interface TableCellPaddingPlan {
+  /** Side a formula column's results take when the file holds no cached result. */
+  formulaSides: Array<PaddingSide | undefined>;
+  /** Extra auto width, by column id, that padding takes in the column's body cells. */
+  widths: Map<string, number>;
+}
+
+/** Reads, once per table, the side each formula column pads on and the width padding takes. */
+export function resolveTableCellPadding(
+  defaults: TableStyleDefaults | undefined,
+  columns: ReadonlyArray<ResolvedColumn<any>>,
+  ctx: SchemaContext | undefined,
+): TableCellPaddingPlan {
+  const padding = defaults?.cellPadding ?? DEFAULT_CELL_PADDING;
+  const plan: TableCellPaddingPlan = { formulaSides: [], widths: new Map() };
+  if (!padding) return plan;
+  columns.forEach((column, columnIndex) => {
+    const formulaSide = column.formula ? readFormulaSide(columns, column, ctx) : undefined;
+    plan.formulaSides[columnIndex] = formulaSide;
+    const columnStyle =
+      typeof column.style === "object" && column.style !== null ? column.style : undefined;
+    const width = cellPaddingWidth(
+      padding,
+      withTableDefaultBodyStyle(defaults, columnStyle),
+      formulaSide,
+    );
+    if (width > 0) plan.widths.set(column.id, width);
+  });
+  return plan;
+}
+
+function readFormulaSide(
+  columns: ReadonlyArray<ResolvedColumn<any>>,
+  column: ResolvedColumn<any>,
+  ctx: SchemaContext | undefined,
+) {
+  try {
+    // The same cached expression the rows are written from, so the formula is built once per table.
+    return formulaPaddingSide(
+      getTableFormulaExpr(columns as ResolvedColumn<any>[], column, column.formula!, ctx),
+    );
+  } catch {
+    // A formula that cannot be built fails when its cells are planned, with its own error.
+    return undefined;
+  }
+}
+
 export function tableDefaultsFromTheme(theme: SpreadsheetTheme): TableStyleDefaults {
   return {
+    cellPadding: theme.cellPadding,
     title: theme.slot("title"),
     groupHeader: theme.slot("groupHeader"),
     groupHeaderFiller: theme.slot("groupHeaderFiller"),

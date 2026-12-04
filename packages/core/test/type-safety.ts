@@ -9,6 +9,7 @@
 
 import type {
   BadgeVariantLabelContext,
+  CellPadding,
   ImageUrlValue,
   ImageValue,
   Path,
@@ -1624,3 +1625,16 @@ async function _commitPagesTypes() {
   await table.commitPages([[{ id: "1", status: "open" }]]);
 }
 void _commitPagesTypes;
+
+// Cell padding is an indent level: 0 (off), 1 or 2, on a theme or a table's defaults.
+defineSpreadsheetTheme({ cellPadding: 0 });
+spreadsheetThemes.classic.extend({ cellPadding: 2 });
+const paddingLevel: CellPadding | undefined = spreadsheetThemes.classic.cellPadding;
+void paddingLevel;
+// @ts-expect-error - padding is 0, 1 or 2 indent levels
+defineSpreadsheetTheme({ cellPadding: 3 });
+createWorkbook()
+  .sheet("Padding")
+  .table("off", { schema: pivotSales, rows: [], defaults: { cellPadding: 0 } })
+  // @ts-expect-error - padding is a number of indent levels, not a CSS length
+  .table("css", { schema: pivotSales, rows: [], defaults: { cellPadding: "4px" } });

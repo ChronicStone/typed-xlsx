@@ -32,7 +32,7 @@ import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/exce
 import { toCellRef } from "../ooxml/cells";
 import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
 import type { TableNote } from "./internal/notes";
-import { resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
+import { resolveTableCellPadding, resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
 import { resolveLazyRichText, resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
 import { createChartRefs } from "../chart/refs";
@@ -125,11 +125,19 @@ function planTable<
     table.schema.kind === "excel-table"
       ? selectedColumns
       : clipColumnHeaders(selectedColumns, textOverflow);
+  const cellPadding = resolveTableCellPadding(defaults, resolvedColumns, context);
   const excelTableName = isBufferedExcelTableInput(table)
     ? resolveExcelTableName(table.name, id)
     : undefined;
   const planner = planRows(
-    { kind: table.schema.kind, columns: resolvedColumns, context, excelTableName, textOverflow },
+    {
+      kind: table.schema.kind,
+      columns: resolvedColumns,
+      context,
+      excelTableName,
+      textOverflow,
+      paddingWidths: cellPadding.widths,
+    },
     table.rows,
   );
 
@@ -163,6 +171,7 @@ function planTable<
       rowCount: table.rows.length,
       planner,
       defaults,
+      formulaPaddingSides: cellPadding.formulaSides,
       theme: table.theme ?? table.schema.theme,
       summaries: [],
       hyperlinks: collectPlannerHyperlinks(planner),
@@ -198,6 +207,7 @@ function planTable<
     rowCount: table.rows.length,
     planner,
     defaults,
+    formulaPaddingSides: cellPadding.formulaSides,
     theme: table.theme ?? table.schema.theme,
     summaries,
     hyperlinks: collectPlannerHyperlinks(planner),

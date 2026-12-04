@@ -10,6 +10,7 @@ import type {
 } from "../schema/builder";
 import type { PlannerResult } from "../planner/rows";
 import type { SpreadsheetTheme } from "../styles/theme";
+import type { CellPadding, PaddingSide } from "../styles/padding";
 import type { SummaryResolvedValue } from "../summary/runtime";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
 import type { CellStyle, ColorStyle } from "../styles/types";
@@ -65,6 +66,13 @@ export interface TableStyleDefault {
 
 export interface TableStyleDefaults {
   rowHeight?: number;
+  /**
+   * Space between a cell's text and its borders, as an Excel indent level on the side the value is
+   * aligned to. Excel has no padding, so this is an indent. `0` turns it off. Wins over the theme.
+   *
+   * @defaultValue 1
+   */
+  cellPadding?: CellPadding;
   title?: CellStyle | TableStyleDefault;
   groupHeader?: CellStyle | TableStyleDefault;
   groupHeaderFiller?: CellStyle | TableStyleDefault;
@@ -392,6 +400,8 @@ export interface BufferedTablePlan<T extends object> {
   rowCount: number;
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;
+  /** Side each formula column's results pad on when the file holds no cached result. */
+  formulaPaddingSides?: ReadonlyArray<PaddingSide | undefined>;
   theme?: SpreadsheetTheme;
   summaries: PlannedSummaryCell[];
   conditionalFormatting?: WorksheetConditionalFormattingBlock[];

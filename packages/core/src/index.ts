@@ -77,6 +77,7 @@ export type {
   SpreadsheetPivotSlotName,
   SpreadsheetTableSlotName,
 } from "./styles/theme";
+export type { CellPadding } from "./styles/padding";
 export type {
   LazyText,
   Accessor,

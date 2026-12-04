@@ -1,8 +1,16 @@
+import { isRichText } from "../rich-text";
+import type { CellData } from "../cell-data";
 import type { PlannedHyperlink } from "../planner/rows";
 import type { TableStyleDefaults } from "../workbook/types";
 import type { StylesCollector } from "./collector";
 import { withTableDefaultBodyStyle, withTableDefaultHyperlinkBodyStyle } from "./defaults";
 import { isReusedCellStyle } from "./internal";
+import {
+  DEFAULT_CELL_PADDING,
+  withCellPadding,
+  type CellPadding,
+  type PaddingSide,
+} from "./padding";
 import type { CellStyle } from "./types";
 
 // Distinct style contents remembered per column; a style function that varies per row stops
@@ -12,26 +20,49 @@ const MAX_STYLE_KEYS_PER_COLUMN = 256;
 export class TableBodyStyles {
   private readonly previousByColumn: Array<{ key: string; index: number }> = [];
   private readonly indexByKeyByColumn: Array<Map<string, number>> = [];
-  private readonly indexByReusedStyleByColumn: Array<Map<CellStyle | undefined, number>> = [];
+  /** Style ids of styles typed-xlsx built once, by padding kind, then by style identity. */
+  private readonly indexByReusedStyleByColumn: Array<
+    Map<string, Map<CellStyle | undefined, number>>
+  > = [];
+  private readonly padding: CellPadding;
 
   constructor(
     private readonly styles: StylesCollector,
     private readonly defaults?: TableStyleDefaults,
-  ) {}
+    /** Side each formula column's results pad on when the file holds no cached result. */
+    private readonly formulaSides: ReadonlyArray<PaddingSide | undefined> = [],
+  ) {
+    this.padding = defaults?.cellPadding ?? DEFAULT_CELL_PADDING;
+  }
 
-  resolve(columnIndex: number, cell: { style?: CellStyle; hyperlink?: PlannedHyperlink }) {
+  resolve(
+    columnIndex: number,
+    cell: { style?: CellStyle; hyperlink?: PlannedHyperlink; value?: CellData },
+  ) {
+    // The padded side follows the value's type, so it is part of the key when padding is on.
+    const kind = this.padding ? paddingKind(cell.value) : "";
+
     // Unstyled cells and styles typed-xlsx built once never change, so their identity is the key.
     if (!cell.hyperlink && (!cell.style || isReusedCellStyle(cell.style))) {
-      const byStyle = (this.indexByReusedStyleByColumn[columnIndex] ??= new Map());
+      const byKind = (this.indexByReusedStyleByColumn[columnIndex] ??= new Map());
+      let byStyle = byKind.get(kind);
+      if (!byStyle) {
+        byStyle = new Map();
+        byKind.set(kind, byStyle);
+      }
       let index = byStyle.get(cell.style);
       if (index === undefined) {
-        index = this.styles.addStyle(withTableDefaultBodyStyle(this.defaults, cell.style));
+        index = this.addPaddedStyle(
+          withTableDefaultBodyStyle(this.defaults, cell.style),
+          columnIndex,
+          cell.value,
+        );
         byStyle.set(cell.style, index);
       }
       return index;
     }
 
-    const key = JSON.stringify([cell.style, cell.hyperlink ? [cell.hyperlink.style] : null]);
+    const key = kind + JSON.stringify([cell.style, cell.hyperlink ? [cell.hyperlink.style] : null]);
     const previous = this.previousByColumn[columnIndex];
     if (previous?.key === key) return previous.index;
     const byKey = (this.indexByKeyByColumn[columnIndex] ??= new Map());
@@ -41,7 +72,7 @@ export class TableBodyStyles {
       const style = cell.hyperlink
         ? withTableDefaultHyperlinkBodyStyle(this.defaults, cell.style, cell.hyperlink.style)
         : withTableDefaultBodyStyle(this.defaults, cell.style);
-      index = this.styles.addStyle(style);
+      index = this.addPaddedStyle(style, columnIndex, cell.value);
       if (byKey.size < MAX_STYLE_KEYS_PER_COLUMN) byKey.set(key, index);
     }
 
@@ -51,14 +82,29 @@ export class TableBodyStyles {
 
   /** Forgets the style ids from `xfCount` on, after the styles a failed batch added were dropped. */
   forgetStylesFrom(xfCount: number) {
-    const stale = (index: number) => index >= xfCount;
+    const forget = <K>(byKey: Map<K, number>) => {
+      for (const [key, index] of byKey) if (index >= xfCount) byKey.delete(key);
+    };
     this.previousByColumn.forEach((previous, column) => {
-      if (previous && stale(previous.index)) delete this.previousByColumn[column];
+      if (previous.index >= xfCount) delete this.previousByColumn[column];
     });
-    for (const byKey of [...this.indexByKeyByColumn, ...this.indexByReusedStyleByColumn]) {
-      if (!byKey) continue;
-      for (const [key, index] of byKey as Map<unknown, number>)
-        if (stale(index)) byKey.delete(key as never);
-    }
+    this.indexByKeyByColumn.forEach(forget);
+    for (const byKind of this.indexByReusedStyleByColumn) byKind?.forEach(forget);
   }
+
+  private addPaddedStyle(style: CellStyle, columnIndex: number, value: CellData | undefined) {
+    return this.styles.addStyle(
+      withCellPadding(style, this.padding, value ?? null, this.formulaSides[columnIndex]),
+    );
+  }
+}
+
+function paddingKind(value: CellData | undefined): string {
+  if (value === null || value === undefined) return "e";
+  if (typeof value === "string" || isRichText(value)) return "s";
+  if (typeof value === "number" || value instanceof Date) return "n";
+  if (typeof value === "boolean") return "b";
+  // A formula: its cached value decides, or its number format when there is none.
+  const cached = value.value;
+  return cached === null || cached === undefined ? "f" : `f${paddingKind(cached)}`;
 }

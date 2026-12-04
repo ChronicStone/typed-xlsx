@@ -1,4 +1,5 @@
 import { deepMerge } from "./merge";
+import type { CellPadding } from "./padding";
 import type { BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
 
 /** Slots that style table cells. */
@@ -110,6 +111,12 @@ export type SpreadsheetThemeSlotInput<TTokens extends object, TStyle = CellStyle
 
 export interface SpreadsheetThemeInput<TTokens extends object = SpreadsheetThemeTokens> {
   tokens?: ThemeOverride<TTokens>;
+  /**
+   * Space between a cell's text and its borders, as an Excel indent level (`0`, `1` or `2`) on the
+   * side the value is aligned to: text on the left, numbers and dates on the right. Excel has no
+   * cell padding, so this is an indent. `0` turns it off. Unset, cells get `1`.
+   */
+  cellPadding?: CellPadding;
   slots?: {
     [K in SpreadsheetThemeSlotName]?: SpreadsheetThemeSlotInput<
       TTokens,
@@ -121,6 +128,8 @@ export interface SpreadsheetThemeInput<TTokens extends object = SpreadsheetTheme
 export interface SpreadsheetTheme<TTokens extends object = SpreadsheetThemeTokens> {
   readonly tokens: TTokens;
   readonly slots: Record<SpreadsheetThemeSlotName, CellStyle>;
+  /** Padding the theme sets, if any. Tables fall back to `1`. */
+  readonly cellPadding?: CellPadding;
   extend(input?: SpreadsheetThemeInput<TTokens>): SpreadsheetTheme<TTokens>;
   slot(name: SpreadsheetThemeSlotName, overrides?: CellStyle): CellStyle;
 }
@@ -295,7 +304,12 @@ export function defineSpreadsheetTheme<TTokens extends object = SpreadsheetTheme
   );
   const resolved = resolveSlots(tokens, createDefaultSlots(tokens), {}, input?.slots as any);
 
-  return createSpreadsheetTheme(tokens, resolved.tableSlots, resolved.pivotOverrides);
+  return createSpreadsheetTheme(
+    tokens,
+    resolved.tableSlots,
+    resolved.pivotOverrides,
+    input?.cellPadding,
+  );
 }
 
 export const spreadsheetThemes = {
@@ -369,6 +383,7 @@ function createSpreadsheetTheme<TTokens extends object>(
   tokens: TTokens,
   tableSlots: TableSlots,
   pivotOverrides: Partial<PivotSlots>,
+  cellPadding: CellPadding | undefined,
 ): SpreadsheetTheme<TTokens> {
   const slots: Record<SpreadsheetThemeSlotName, CellStyle> = {
     ...tableSlots,
@@ -378,14 +393,20 @@ function createSpreadsheetTheme<TTokens extends object>(
   return {
     tokens,
     slots,
+    ...(cellPadding === undefined ? {} : { cellPadding }),
     extend(input) {
       if (!input) {
-        return createSpreadsheetTheme(tokens, tableSlots, pivotOverrides);
+        return createSpreadsheetTheme(tokens, tableSlots, pivotOverrides, cellPadding);
       }
 
       const nextTokens = deepMerge<TTokens>(tokens as any, input.tokens as any);
       const next = resolveSlots(nextTokens, tableSlots, pivotOverrides, input.slots as any);
-      return createSpreadsheetTheme(nextTokens, next.tableSlots, next.pivotOverrides);
+      return createSpreadsheetTheme(
+        nextTokens,
+        next.tableSlots,
+        next.pivotOverrides,
+        input.cellPadding ?? cellPadding,
+      );
     },
     slot(name, overrides) {
       return deepMerge<CellStyle>(slots[name], overrides);
