@@ -204,3 +204,36 @@ describe("group header filler cells", () => {
     expect(fillerCell(stream)).toMatch(/^<c r="A1" s="\d+"\/>$/);
   });
 });
+
+describe("Excel table formula column widths", () => {
+  type Line = { name: string; price: number; qty: number };
+  const schema = createExcelSchema<Line>({ mode: "excel-table" })
+    .column("name", { accessor: "name" })
+    .column("price", { accessor: "price" })
+    .column("qty", { accessor: "qty" })
+    .column("total", { formula: ({ refs }) => refs.column("price").mul(refs.column("qty")) })
+    .column("label", { formula: ({ refs, fx }) => fx.concat(refs.column("name"), " (each)") })
+    .build();
+  const rows = [
+    { name: "Widget", price: 9.5, qty: 3 },
+    { name: "Gadget with a long name", price: 1200.125, qty: 7 },
+  ];
+
+  it("sizes formula columns from their stored values in both builders", async () => {
+    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const stream = await streamed(async (workbook) => {
+      const table = await workbook.sheet("S").table("t", { schema });
+      await table.commit({ rows });
+    });
+    const widths = (bytes: Uint8Array) =>
+      [
+        ...unzipWorkbookEntries(bytes)
+          .get("xl/worksheets/sheet1.xml")!
+          .matchAll(/<col min="(\d+)"[^>]*width="([^"]+)"/g),
+      ].map((match) => Number(match[2]));
+
+    // "Gadget with a long name (each)" is 30 characters: wider than the 12 of an empty column.
+    expect(widths(buffered)[4]).toBeGreaterThan(30);
+    expect(widths(buffered)).toEqual(widths(stream));
+  });
+});

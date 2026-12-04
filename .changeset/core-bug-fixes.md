@@ -10,3 +10,4 @@ Fix bugs in the core writers:
 - `fx.safeDiv(a, b, refs.column("c"))` uses the column (or any expression) as the fallback instead of 0.
 - `sharedStrings.xml` writes the number of shared-string cells in `count`, not the number of distinct strings.
 - The streaming builder writes the cell above an ungrouped column's header, beside a group header, as a blank styled cell, like `createWorkbook()`. It wrote an empty text, so `ISBLANK` and `COUNTA` read it differently in the two builders.
+- `createWorkbook()` sizes the formula columns of Excel tables (`mode: "excel-table"`) from the value each formula stores, like the streaming builder. A column such as `price * qty` or `fx.concat(...)` used to keep the width of an empty column in the buffered builder and a wider one when streamed.

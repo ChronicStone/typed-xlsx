@@ -626,6 +626,30 @@ export function planRows<T extends object>(
     return singleRowFormulaByColumnId.get(column.id);
   };
   let allSingleRow: boolean | undefined;
+  // Excel table formulas store a computed value, measured like any value once it is known, as the
+  // streaming builder does. Report formulas store none and keep the width of their header.
+  const measureFormulaValues = (column: ResolvedColumn<T>, values: CellData[]) => {
+    if (schema.kind !== "excel-table") return;
+    const paddingWidth = paddingWidths?.get(column.id) ?? 0;
+    const measuredWidth = Math.max(
+      ...values.map((value) =>
+        withPaddingWidth(
+          measurePrimitiveValue(getCellPrimitiveValue(value), staticColumnNumFmt(column)),
+          value,
+          paddingWidth,
+        ),
+      ),
+      0,
+    );
+    stats.columnWidths.set(
+      column.id,
+      resolveColumnWidth({
+        column,
+        currentWidth: stats.columnWidths.get(column.id) ?? 0,
+        measuredWidth,
+      }),
+    );
+  };
 
   let physicalRowIndex = 0;
 
@@ -759,6 +783,7 @@ export function planRows<T extends object>(
           ],
           textOverflow,
         );
+        measureFormulaValues(column, values);
         if (tracksSeries) {
           seriesModeByColumnId.set(column.id, "scalar");
           valuesByColumnId.set(column.id, values);
@@ -853,6 +878,7 @@ export function planRows<T extends object>(
             ],
         textOverflow,
       );
+      measureFormulaValues(column, values);
       valuesByColumnId.set(column.id, values);
 
       return {
