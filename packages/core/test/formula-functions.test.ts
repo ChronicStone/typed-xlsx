@@ -312,3 +312,47 @@ describe("formula functions", () => {
     expect(() => write("FILTER")).toThrow(/FILTER returns a spilling array/);
   });
 });
+
+describe("cached values next to formula cells without a value", () => {
+  it("leaves results that read an empty-valued formula cell to Excel", () => {
+    const schema = createExcelSchema<{ a: number | null; t2: number }>({ mode: "excel-table" })
+      .column("a", { header: "A", accessor: "a" })
+      .group("g", (group) =>
+        group
+          .column("t2", { header: "T2", accessor: "t2" })
+          .column("copyA", { header: "CopyA", formula: ({ refs }) => refs.column("a") }),
+      )
+      .column("blank", {
+        header: "Blank",
+        formula: ({ refs, fx }) => fx.if(fx.isBlank(refs.column("copyA")), 1, 0),
+      })
+      .column("countA", {
+        header: "CountA",
+        formula: ({ refs, fx }) => fx.countA(refs.column("copyA")),
+      })
+      .column("concat", {
+        header: "Concat",
+        formula: ({ refs, fx }) => fx.concat(refs.column("copyA"), "x"),
+      })
+      .column("average", {
+        header: "Average",
+        formula: ({ refs, fx }) => fx.average(refs.group("g")),
+      })
+      .build();
+
+    const workbook = createWorkbook();
+    workbook.sheet("S").table("t", { schema, rows: [{ a: null, t2: 10 }] });
+    const xml = sheetXml(workbook.toUint8Array());
+    const cached = [
+      ...xml.matchAll(/<c r="([A-Z]+2)"[^>]*><f>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?/g),
+    ].map(([, ref, value]) => [ref, value]);
+    // C2 copyA, D2 blank, E2 countA, F2 concat, G2 average: Excel reads copyA as 0, not empty.
+    expect(cached).toEqual([
+      ["C2", undefined],
+      ["D2", undefined],
+      ["E2", undefined],
+      ["F2", undefined],
+      ["G2", undefined],
+    ]);
+  });
+});

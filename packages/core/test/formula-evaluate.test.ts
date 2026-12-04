@@ -165,6 +165,12 @@ describe("formula evaluator: functions beyond the basics", () => {
     ],
     ["a formula cell with no cached value is unknown", bin("+", ref("pending"), lit(1)), undefined],
     ["a formula cell's cached value is used", bin("+", ref("cached"), lit(1)), 3],
+    [
+      "a formula cell with an empty result is not an empty cell",
+      fn("ISBLANK", ref("emptyResult")),
+      undefined,
+    ],
+    ["COUNTA of a formula cell with an empty result", fn("COUNTA", ref("emptyResult")), undefined],
   ];
 
   it.each(cases)("%s", (_label, expr, expected) => {
@@ -173,6 +179,7 @@ describe("formula evaluator: functions beyond the basics", () => {
       empty: "",
       pending: formulaCell("1/0"),
       cached: formulaCell("1+1", 2),
+      emptyResult: formulaCell("A2", null),
     };
     expect(evaluateFormulaExpr(expr, context([], values))).toEqual(expected);
   });

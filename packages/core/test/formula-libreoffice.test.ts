@@ -80,6 +80,23 @@ const cases: Case[] = [
     expected: "2",
   },
   { id: "call", build: (fx, r) => fx.call("SIGN", r.column("qty").mul(-1)), expected: "-1" },
+  // A formula that reads an empty cell is 0 for Excel, not an empty cell.
+  { id: "copyEmpty", build: (_fx, r) => r.column("empty"), expected: "0" },
+  {
+    id: "blankOfCopy",
+    build: (fx, r) => fx.if(fx.isBlank(r.column("copyEmpty" as "qty")), "y", "n"),
+    expected: "n",
+  },
+  {
+    id: "countAOfCopy",
+    build: (fx, r) => fx.countA(r.column("copyEmpty" as "qty")),
+    expected: "1",
+  },
+  {
+    id: "concatOfCopy",
+    build: (fx, r) => fx.concat(r.column("copyEmpty" as "qty"), "x"),
+    expected: "0x",
+  },
 ];
 
 function buildSchema(mode: "report" | "excel-table") {
@@ -195,10 +212,19 @@ describe.skipIf(!SOFFICE)("formula helpers recalculated by LibreOffice", () => {
       return same ? [] : [`${entry.id}: cached ${value}, LibreOffice ${libreOffice}`];
     });
     expect(mismatches).toEqual([]);
-    // Left to Excel: IFERROR over a real error, TEXT (locale-dependent) and fx.call. The rest is
+    // Left to Excel: IFERROR over a real error, TEXT (locale-dependent), fx.call, and anything
+    // reading a formula whose result is empty (Excel reads it as 0). The rest is
     // cached, so the comparison above covers it.
     expect(
       cached.flatMap(([, , value], index) => (value === undefined ? [cases[index]!.id] : [])),
-    ).toEqual(["ifError", "text", "call"]);
+    ).toEqual([
+      "ifError",
+      "text",
+      "call",
+      "copyEmpty",
+      "blankOfCopy",
+      "countAOfCopy",
+      "concatOfCopy",
+    ]);
   });
 });

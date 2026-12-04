@@ -364,10 +364,14 @@ function mapAsciiText(value: PrimitiveCellValue, map: (text: string) => string):
   return text === UNKNOWN || !/^[\x00-\x7F]*$/.test(text) ? UNKNOWN : map(text);
 }
 
-/** A referenced cell's value; a formula cell without a cached value is unknown. */
+/**
+ * A referenced cell's value. A formula cell without a cached value is unknown, and so is one whose
+ * result is empty: a formula is never an empty cell (Excel reads `=A2` of an empty A2 as 0, and
+ * ISBLANK and COUNTA see a formula), so reading it as empty would cache wrong results.
+ */
 function cellValue(value: CellData): Evaluated {
   if (isFormulaCell(value)) {
-    return value.value === undefined ? UNKNOWN : value.value;
+    return value.value === undefined || value.value === null ? UNKNOWN : value.value;
   }
 
   return value;
