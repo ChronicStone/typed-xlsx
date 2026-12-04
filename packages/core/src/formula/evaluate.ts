@@ -1,11 +1,16 @@
+import { isFormulaCell, type CellData } from "../cell-data";
 import { toExcelSerial } from "../excel-date";
 import type { PrimitiveCellValue } from "../schema/builder";
-import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateExpr } from "./expr";
+import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateName } from "./expr";
 
+/**
+ * Cell values a formula reads. A formula cell is passed as is: its cached value is used, and one
+ * with no cached value (Excel computes it on open) makes every result that reads it unknown.
+ */
 export interface FormulaEvaluationContext {
-  getColumnValue(columnId: string): PrimitiveCellValue;
-  getColumnSeries(columnId: string): PrimitiveCellValue[];
-  getScopeValues(scopeId: string): PrimitiveCellValue[];
+  getColumnValue(columnId: string): CellData;
+  getColumnSeries(columnId: string): CellData[];
+  getScopeValues(scopeId: string): CellData[];
 }
 
 /**
@@ -18,7 +23,7 @@ const UNKNOWN = Symbol("unknown");
 type Unknown = typeof UNKNOWN;
 type Evaluated = PrimitiveCellValue | Unknown;
 
-type AggregateName = FormulaScopeAggregateExpr<string>["aggregate"];
+type AggregateName = FormulaScopeAggregateName;
 
 const DECIMAL_TEXT = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
 
@@ -40,7 +45,7 @@ function evaluate(expr: FormulaExpr<string, string>, context: FormulaEvaluationC
   }
 
   if (expr.kind === "ref") {
-    return context.getColumnValue(expr.columnId);
+    return cellValue(context.getColumnValue(expr.columnId));
   }
 
   if (expr.kind === "series") {
@@ -120,7 +125,252 @@ function evaluateFunction(
     return condition === UNKNOWN ? UNKNOWN : !condition;
   }
 
-  return aggregateArguments(expr.name, expr.args, context);
+  if (isAggregateName(expr.name)) {
+    return aggregateArguments(expr.name, expr.args, context);
+  }
+
+  const scalar = SCALAR_FUNCTIONS[expr.name];
+  if (!scalar) {
+    // TODAY, NOW, TEXT, criteria functions, `fx.call`: Excel computes them on open.
+    return UNKNOWN;
+  }
+
+  if (scalar.arity !== undefined && expr.args.length !== scalar.arity) {
+    return UNKNOWN;
+  }
+
+  const args = expr.args.map((arg) => evaluate(arg, context));
+  if (args.includes(UNKNOWN)) {
+    return UNKNOWN;
+  }
+
+  return scalar.run(args as PrimitiveCellValue[], expr.args);
+}
+
+const AGGREGATE_NAMES = new Set<string>(["AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "SUM"]);
+
+function isAggregateName(name: string): name is AggregateName {
+  return AGGREGATE_NAMES.has(name);
+}
+
+interface ScalarFunction {
+  /** Number of arguments; `undefined` for any number. */
+  arity: number | undefined;
+  run(args: PrimitiveCellValue[], exprs: FormulaExpr<string, string>[]): Evaluated;
+}
+
+/**
+ * Functions computed from already-evaluated arguments, keyed by the name written in the file.
+ * Each one returns UNKNOWN whenever Excel's result is an error or might differ (locale-dependent
+ * text, number-to-text conversions of non-integers, dates before 1900-03-01, …).
+ */
+const SCALAR_FUNCTIONS: Record<string, ScalarFunction | undefined> = {
+  // Every known value here is a non-error, so the fallback is never used.
+  IFERROR: { arity: 2, run: ([value]) => value },
+  "_xlfn.IFNA": { arity: 2, run: ([value]) => value },
+  ISBLANK: {
+    arity: 1,
+    run: ([value], [expr]) => {
+      if (expr?.kind !== "ref") {
+        // A literal or a computed result is never an empty cell.
+        return false;
+      }
+
+      // Empty text may be written as an empty cell or as a text cell: not certain.
+      return value === "" ? UNKNOWN : value === null || value === undefined;
+    },
+  },
+  ROUNDUP: { arity: 2, run: ([value, digits]) => roundWith(value, digits, Math.ceil) },
+  ROUNDDOWN: { arity: 2, run: ([value, digits]) => roundWith(value, digits, Math.floor) },
+  INT: {
+    arity: 1,
+    run: ([value]) => {
+      const number = toNumber(value);
+      return number === UNKNOWN ? UNKNOWN : Math.floor(number);
+    },
+  },
+  MOD: {
+    arity: 2,
+    run: ([value, divisor]) => {
+      const number = toNumber(value);
+      const by = toNumber(divisor);
+      // Excel's MOD on fractions carries floating-point noise of its own: only integers are certain.
+      if (number === UNKNOWN || by === UNKNOWN || by === 0) return UNKNOWN;
+      if (!Number.isSafeInteger(number) || !Number.isSafeInteger(by)) return UNKNOWN;
+      return number - by * Math.floor(number / by);
+    },
+  },
+  POWER: {
+    arity: 2,
+    run: ([base, exponent]) => {
+      const a = toNumber(base);
+      const b = toNumber(exponent);
+      if (a === UNKNOWN || b === UNKNOWN || (a === 0 && b <= 0)) return UNKNOWN;
+      const result = a ** b;
+      return Number.isFinite(result) ? result : UNKNOWN;
+    },
+  },
+  SQRT: {
+    arity: 1,
+    run: ([value]) => {
+      const number = toNumber(value);
+      return number === UNKNOWN || number < 0 ? UNKNOWN : Math.sqrt(number);
+    },
+  },
+  CONCATENATE: {
+    arity: undefined,
+    run: (values) => {
+      const texts = values.map(toText);
+      return texts.includes(UNKNOWN) ? UNKNOWN : texts.join("");
+    },
+  },
+  LEN: {
+    arity: 1,
+    run: ([value]) => {
+      const text = toText(value);
+      return text === UNKNOWN || HAS_SURROGATE.test(text) ? UNKNOWN : text.length;
+    },
+  },
+  LEFT: { arity: 2, run: ([value, count]) => sliceText(value, count, (t, n) => t.slice(0, n)) },
+  RIGHT: {
+    arity: 2,
+    run: ([value, count]) => sliceText(value, count, (t, n) => (n === 0 ? "" : t.slice(-n))),
+  },
+  UPPER: { arity: 1, run: ([value]) => mapAsciiText(value, (text) => text.toUpperCase()) },
+  LOWER: { arity: 1, run: ([value]) => mapAsciiText(value, (text) => text.toLowerCase()) },
+  TRIM: {
+    arity: 1,
+    run: ([value]) =>
+      mapAsciiText(value, (text) => text.replace(/^ +| +$/g, "").replace(/ {2,}/g, " ")),
+  },
+  DATE: {
+    arity: 3,
+    run: ([year, month, day]) => {
+      const y = toNumber(year);
+      const m = toNumber(month);
+      const d = toNumber(day);
+      if (y === UNKNOWN || m === UNKNOWN || d === UNKNOWN) return UNKNOWN;
+      // Excel adds 1900 to years 0 to 1899.
+      const fullYear = Math.trunc(y) < 1900 ? Math.trunc(y) + 1900 : Math.trunc(y);
+      if (fullYear < 1900 || fullYear > 9999) return UNKNOWN;
+      return serialFromUtc(Date.UTC(fullYear, Math.trunc(m) - 1, Math.trunc(d)));
+    },
+  },
+  YEAR: { arity: 1, run: ([value]) => datePart(value, (date) => date.getUTCFullYear()) },
+  MONTH: { arity: 1, run: ([value]) => datePart(value, (date) => date.getUTCMonth() + 1) },
+  DAY: { arity: 1, run: ([value]) => datePart(value, (date) => date.getUTCDate()) },
+  EOMONTH: {
+    arity: 2,
+    run: ([value, months]) => {
+      const date = toDate(value);
+      const offset = toNumber(months);
+      if (date === UNKNOWN || offset === UNKNOWN) return UNKNOWN;
+      return serialFromUtc(
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + Math.trunc(offset) + 1, 0),
+      );
+    },
+  },
+};
+
+const HAS_SURROGATE = /[\uD800-\uDFFF]/;
+const DAY_MS = 86_400_000;
+const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+/** Serial 61, 1900-03-01: before it, Excel's day count includes a 1900-02-29 that never was. */
+const FIRST_CERTAIN_SERIAL = 61;
+const LAST_SERIAL = 2_958_465; // 9999-12-31
+
+function serialFromUtc(time: number): Evaluated {
+  const serial = (time - EXCEL_EPOCH_MS) / DAY_MS;
+  return serial >= FIRST_CERTAIN_SERIAL && serial <= LAST_SERIAL ? serial : UNKNOWN;
+}
+
+function toDate(value: PrimitiveCellValue): Date | Unknown {
+  const serial = toNumber(value);
+  if (serial === UNKNOWN || serial < FIRST_CERTAIN_SERIAL || serial > LAST_SERIAL + 1) {
+    return UNKNOWN;
+  }
+
+  return new Date(EXCEL_EPOCH_MS + Math.floor(serial) * DAY_MS);
+}
+
+function datePart(value: PrimitiveCellValue, part: (date: Date) => number): Evaluated {
+  const date = toDate(value);
+  return date === UNKNOWN ? UNKNOWN : part(date);
+}
+
+function roundWith(
+  value: PrimitiveCellValue,
+  decimals: PrimitiveCellValue,
+  roundMagnitude: (scaled: number) => number,
+): Evaluated {
+  const number = toNumber(value);
+  const digits = toNumber(decimals);
+  if (number === UNKNOWN || digits === UNKNOWN) {
+    return UNKNOWN;
+  }
+
+  // Same decimal-string scaling as ROUND, applied to the magnitude: ROUNDUP goes away from zero.
+  // A value that is not exactly its 15-digit form (0.1 + 0.2) may round either way in Excel.
+  const magnitude = String(Number(Math.abs(number).toPrecision(15)));
+  const places = Math.trunc(digits);
+  if (magnitude.includes("e") || Number(magnitude) !== Math.abs(number)) {
+    return UNKNOWN;
+  }
+
+  const shifted = roundMagnitude(Number(`${magnitude}e${places}`));
+  const text = String(shifted);
+  if (!Number.isFinite(shifted) || text.includes("e")) {
+    return UNKNOWN;
+  }
+
+  const rounded = Number(`${text}e${-places}`);
+  if (!Number.isFinite(rounded)) {
+    return UNKNOWN;
+  }
+
+  return number < 0 && rounded !== 0 ? -rounded : rounded;
+}
+
+/**
+ * Value as Excel turns it into text. Numbers only when they are integers: other numbers print
+ * with Excel's 15-digit general format, which is not reproduced here.
+ */
+function toText(value: PrimitiveCellValue): string | Unknown {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  const number = value instanceof Date ? toExcelSerial(value) : value;
+  return Number.isSafeInteger(number) ? String(number) : UNKNOWN;
+}
+
+function sliceText(
+  value: PrimitiveCellValue,
+  count: PrimitiveCellValue,
+  slice: (text: string, count: number) => string,
+): Evaluated {
+  const text = toText(value);
+  const n = toNumber(count);
+  if (text === UNKNOWN || n === UNKNOWN || n < 0 || HAS_SURROGATE.test(text)) {
+    return UNKNOWN;
+  }
+
+  return slice(text, Math.trunc(n));
+}
+
+/** Case mapping and trimming are only certain on ASCII text (Excel's rules differ beyond it). */
+function mapAsciiText(value: PrimitiveCellValue, map: (text: string) => string): Evaluated {
+  const text = toText(value);
+  // oxlint-disable-next-line no-control-regex
+  return text === UNKNOWN || !/^[\x00-\x7F]*$/.test(text) ? UNKNOWN : map(text);
+}
+
+/** A referenced cell's value; a formula cell without a cached value is unknown. */
+function cellValue(value: CellData): Evaluated {
+  if (isFormulaCell(value)) {
+    return value.value === undefined ? UNKNOWN : value.value;
+  }
+
+  return value;
 }
 
 function evaluateBinary(
@@ -197,9 +447,18 @@ function roundHalfAwayFromZero(value: number, decimals: number): Evaluated {
  * Aggregate over a cell range or column group. Excel ignores text, booleans and
  * blanks there; only numbers (and dates) count.
  */
-function aggregateRange(aggregate: AggregateName, values: PrimitiveCellValue[]): Evaluated {
+function aggregateRange(aggregate: AggregateName, cells: CellData[]): Evaluated {
+  const values = cells.map(cellValue);
+  if (values.includes(UNKNOWN)) {
+    return UNKNOWN;
+  }
+
+  if (aggregate === "COUNTA") {
+    return countNonEmpty(values as PrimitiveCellValue[]);
+  }
+
   const numbers: number[] = [];
-  for (const value of values) {
+  for (const value of values as PrimitiveCellValue[]) {
     const number = rangeNumber(value);
     if (number !== undefined) {
       numbers.push(number);
@@ -219,6 +478,24 @@ function aggregateArguments(
   args: FormulaExpr<string, string>[],
   context: FormulaEvaluationContext,
 ): Evaluated {
+  if (aggregate === "COUNTA") {
+    let count = 0;
+    for (const arg of args) {
+      const value = evaluate(arg, context);
+      if (value === UNKNOWN) {
+        return UNKNOWN;
+      }
+
+      // A cell reference counts like a range cell; any other argument is a value, so it counts.
+      const counted = arg.kind === "ref" ? countNonEmpty([value]) : 1;
+      if (counted === UNKNOWN) {
+        return UNKNOWN;
+      }
+      count += counted;
+    }
+    return count;
+  }
+
   const numbers: number[] = [];
   for (const arg of args) {
     const value = evaluate(arg, context);
@@ -251,7 +528,21 @@ function aggregateArguments(
   return reduceNumbers(aggregate, numbers);
 }
 
-function reduceNumbers(aggregate: AggregateName, numbers: number[]): Evaluated {
+/** COUNTA over cells: empty cells do not count; empty text might be written as either. */
+function countNonEmpty(values: PrimitiveCellValue[]): number | Unknown {
+  let count = 0;
+  for (const value of values) {
+    if (value === "") {
+      return UNKNOWN;
+    }
+    if (value !== null && value !== undefined) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function reduceNumbers(aggregate: Exclude<AggregateName, "COUNTA">, numbers: number[]): Evaluated {
   if (aggregate === "COUNT") {
     return numbers.length;
   }

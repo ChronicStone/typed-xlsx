@@ -3,6 +3,7 @@ import { createExcelSchema, createWorkbook } from "../src";
 import { evaluateFormulaExpr } from "../src/formula/evaluate";
 import type { FormulaEvaluationContext } from "../src/formula/evaluate";
 import type { FormulaExpr } from "../src/formula/expr";
+import { formulaCell, type CellData } from "../src/cell-data";
 import type { PrimitiveCellValue } from "../src/schema/builder";
 import { readWorkbookEntry, unzipWorkbookEntries } from "./support/xlsx";
 
@@ -26,8 +27,8 @@ const range = (aggregate: "SUM" | "AVERAGE" | "COUNT" | "MIN" | "MAX"): FormulaE
 });
 
 function context(
-  series: PrimitiveCellValue[] = [],
-  values: Record<string, PrimitiveCellValue> = {},
+  series: CellData[] = [],
+  values: Record<string, CellData> = {},
 ): FormulaEvaluationContext {
   return {
     getColumnValue: (columnId) => values[columnId],
@@ -88,6 +89,102 @@ describe("formula evaluator matches Excel", () => {
   it.each(cases)("%s", (_label, expr, series, expected) => {
     const values = { text: "12" };
     expect(evaluateFormulaExpr(expr, context(series, values))).toEqual(expected);
+  });
+});
+
+describe("formula evaluator: functions beyond the basics", () => {
+  const cases: Array<[string, FormulaExpr, PrimitiveCellValue]> = [
+    ["IFERROR(4, 0)", fn("IFERROR", lit(4), lit(0)), 4],
+    [
+      "IFERROR(1/0, 0) is left to Excel",
+      fn("IFERROR", bin("/", lit(1), lit(0)), lit(0)),
+      undefined,
+    ],
+    ["IFNA(4, 0)", fn("_xlfn.IFNA", lit(4), lit(0)), 4],
+    ["ISBLANK(blank ref)", fn("ISBLANK", ref("blank")), true],
+    ["ISBLANK(text ref)", fn("ISBLANK", ref("text")), false],
+    ['ISBLANK("") literal', fn("ISBLANK", lit("")), false],
+    ['ISBLANK(ref to "") is uncertain', fn("ISBLANK", ref("empty")), undefined],
+    ["ROUNDUP(2.1, 0)", fn("ROUNDUP", lit(2.1), lit(0)), 3],
+    ["ROUNDUP(-2.1, 0)", fn("ROUNDUP", lit(-2.1), lit(0)), -3],
+    ["ROUNDUP(1.231, 2)", fn("ROUNDUP", lit(1.231), lit(2)), 1.24],
+    ["ROUNDDOWN(-2.9, 0)", fn("ROUNDDOWN", lit(-2.9), lit(0)), -2],
+    ["ROUNDDOWN(1234.5, -2)", fn("ROUNDDOWN", lit(1234.5), lit(-2)), 1200],
+    [
+      "ROUNDUP(0.1+0.2, 1) is uncertain",
+      fn("ROUNDUP", bin("+", lit(0.1), lit(0.2)), lit(1)),
+      undefined,
+    ],
+    ["INT(-1.5)", fn("INT", lit(-1.5)), -2],
+    ["MOD(-3, 2)", fn("MOD", lit(-3), lit(2)), 1],
+    ["MOD(3, -2)", fn("MOD", lit(3), lit(-2)), -1],
+    ["MOD(5, 0)", fn("MOD", lit(5), lit(0)), undefined],
+    ["MOD(5.5, 2) is left to Excel", fn("MOD", lit(5.5), lit(2)), undefined],
+    ["POWER(2, 10)", fn("POWER", lit(2), lit(10)), 1024],
+    ["POWER(0, 0)", fn("POWER", lit(0), lit(0)), undefined],
+    ["POWER(-8, 1/3)", fn("POWER", lit(-8), bin("/", lit(1), lit(3))), undefined],
+    ["SQRT(16)", fn("SQRT", lit(16)), 4],
+    ["SQRT(-1)", fn("SQRT", lit(-1)), undefined],
+    [
+      'CONCATENATE("a", 1, TRUE, blank)',
+      fn("CONCATENATE", lit("a"), lit(1), lit(true), ref("blank")),
+      "a1TRUE",
+    ],
+    ["CONCATENATE(1.5) is left to Excel", fn("CONCATENATE", lit(1.5)), undefined],
+    ['LEN("héllo")', fn("LEN", lit("héllo")), 5],
+    ["LEN(emoji) is uncertain", fn("LEN", lit("a😀")), undefined],
+    ['LEFT("abc", 2)', fn("LEFT", lit("abc"), lit(2)), "ab"],
+    ['RIGHT("abc", 0)', fn("RIGHT", lit("abc"), lit(0)), ""],
+    ['RIGHT("abc", 5)', fn("RIGHT", lit("abc"), lit(5)), "abc"],
+    ['LEFT("abc", -1)', fn("LEFT", lit("abc"), lit(-1)), undefined],
+    ['UPPER("abc")', fn("UPPER", lit("abc")), "ABC"],
+    ['UPPER("straße") is uncertain', fn("UPPER", lit("straße")), undefined],
+    ['TRIM("  a   b ")', fn("TRIM", lit("  a   b ")), "a b"],
+    ['TEXT(1, "0.00") is left to Excel', fn("TEXT", lit(1), lit("0.00")), undefined],
+    ["DATE(2024, 2, 29)", fn("DATE", lit(2024), lit(2), lit(29)), 45351],
+    ["DATE(2024, 14, 1) rolls into 2025", fn("DATE", lit(2024), lit(14), lit(1)), 45689],
+    ["DATE(124, 1, 1) adds 1900", fn("DATE", lit(124), lit(1), lit(1)), 45292],
+    [
+      "DATE(1900, 1, 1) is before the fake leap day",
+      fn("DATE", lit(1900), lit(1), lit(1)),
+      undefined,
+    ],
+    ["YEAR(45351)", fn("YEAR", lit(45351)), 2024],
+    ["MONTH(45351.75)", fn("MONTH", lit(45351.75)), 2],
+    ["DAY(45351)", fn("DAY", lit(45351)), 29],
+    ["EOMONTH(45322, 1)", fn("EOMONTH", lit(45322), lit(1)), 45351],
+    ["EOMONTH(45322, -1)", fn("EOMONTH", lit(45322), lit(-1)), 45291],
+    ["TODAY() is volatile", fn("TODAY"), undefined],
+    ["NOW() is volatile", fn("NOW"), undefined],
+    ['COUNTA(1, "", blank ref)', fn("COUNTA", lit(1), lit(""), ref("blank")), 2],
+    ["an unknown function is left to Excel", fn("SOMEFN", lit(3), lit(5)), undefined],
+    [
+      "a known function with the wrong arity is left to Excel",
+      fn("SQRT", lit(4), lit(1)),
+      undefined,
+    ],
+    ["a formula cell with no cached value is unknown", bin("+", ref("pending"), lit(1)), undefined],
+    ["a formula cell's cached value is used", bin("+", ref("cached"), lit(1)), 3],
+  ];
+
+  it.each(cases)("%s", (_label, expr, expected) => {
+    const values: Record<string, CellData> = {
+      text: "12",
+      empty: "",
+      pending: formulaCell("1/0"),
+      cached: formulaCell("1+1", 2),
+    };
+    expect(evaluateFormulaExpr(expr, context([], values))).toEqual(expected);
+  });
+
+  it("counts non-empty cells for a COUNTA scope and leaves pending formula cells to Excel", () => {
+    const scope = (series: CellData[]) =>
+      evaluateFormulaExpr(
+        { kind: "scope-aggregate", aggregate: "COUNTA", scopeId: "g" },
+        context(series),
+      );
+    expect(scope([1, null, "x", false])).toBe(3);
+    expect(scope([1, formulaCell("1/0")])).toBeUndefined();
   });
 });
 

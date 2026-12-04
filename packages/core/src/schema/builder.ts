@@ -48,6 +48,7 @@ import type {
   FormulaFunctions,
   FormulaRefs,
   FormulaRowContext,
+  FormulaScalarRowContext,
   FormulaValue,
 } from "../formula/expr";
 
@@ -148,8 +149,9 @@ export type FormulaFn<
   TDynamicId extends string = never,
   TContext extends SchemaContext = SchemaContext,
   TBooleanColumnId extends TPrevColumnId = never,
+  TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
 > = (context: {
-  row: FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>;
+  row: TRowContext;
   refs: FormulaColumnRefs<TPrevColumnId, TGroupId | TDynamicId, TBooleanColumnId> &
     FormulaRefs<TPrevColumnId, TGroupId, TDynamicId, TBooleanColumnId>;
   fx: FormulaFunctions<TPrevColumnId, TGroupId | TDynamicId>;
@@ -429,7 +431,10 @@ type FormulaFnArgs<
   TDynamicId extends string,
   TContext extends SchemaContext,
   TBooleanColumnId extends TPrevColumnId,
-> = Parameters<FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId>>[0];
+  TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
+> = Parameters<
+  FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId, TRowContext>
+>[0];
 
 type SparklineRendererColumnInput<
   T extends object,
@@ -1102,7 +1107,14 @@ type ExcelTableColumnInputs<
     type?: never;
     accessor?: never;
     formula: (
-      context: FormulaFnArgs<TColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId>,
+      context: FormulaFnArgs<
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TContext,
+        TBooleanColumnId,
+        FormulaScalarRowContext<TColumnId, TGroupId | TDynamicId>
+      >,
     ) => TResult;
   };
   sparkline: Omit<

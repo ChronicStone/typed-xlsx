@@ -4,6 +4,8 @@ import type {
   FormulaExpr,
   FormulaFunctions,
   FormulaOperand,
+  FormulaRange,
+  FormulaRangeFunctions,
   FormulaValue,
 } from "../formula/expr";
 import { createFormulaFunctionsContext, toExpr } from "../formula/expr";
@@ -17,7 +19,11 @@ export interface SummaryColumnRangeContext {
   rows(): SummaryColumnRowsContext;
 }
 
-export interface SummaryColumnCellsContext {
+/** A column's data cells in a summary formula. Also a range for `fx.call(...)`. */
+export interface SummaryColumnCellsContext
+  extends
+    FormulaRange<string>,
+    FormulaRangeFunctions<FormulaExpr<string, never>, FormulaValue<string, never>> {
   sum(): FormulaExpr<string, never>;
   average(): FormulaExpr<string, never>;
   count(): FormulaExpr<string, never>;
@@ -25,7 +31,11 @@ export interface SummaryColumnCellsContext {
   max(): FormulaExpr<string, never>;
 }
 
-export interface SummaryRowCellsContext {
+/** The physical cells of one logical row in `column.rows()`. Also a range for `fx.call(...)`. */
+export interface SummaryRowCellsContext
+  extends
+    FormulaRange<string>,
+    FormulaRangeFunctions<FormulaExpr<string, never>, FormulaValue<string, never>> {
   sum(): FormulaExpr<string, never>;
   average(): FormulaExpr<string, never>;
   count(): FormulaExpr<string, never>;

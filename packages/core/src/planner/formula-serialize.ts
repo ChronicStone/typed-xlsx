@@ -1,4 +1,4 @@
-import type { FormulaExpr } from "../formula/expr";
+import type { FormulaExpr, FormulaScopeAggregateName } from "../formula/expr";
 import { serializeEmptyScopeAggregate } from "../formula/empty-scope";
 import {
   escapeStructuredReferenceHeader,
@@ -15,7 +15,7 @@ export function resolveFormulaScopeColumns<T extends object>(
 }
 
 export function serializeFormulaScopeExpr<T extends object>(params: {
-  aggregate: "AVERAGE" | "COUNT" | "MAX" | "MIN" | "SUM";
+  aggregate: FormulaScopeAggregateName;
   columns: ResolvedColumn<T>[];
   scopeId: string;
   mode: "report" | "excel-table";
@@ -93,29 +93,11 @@ export function serializeFormulaExpr<T extends object>(
   }
 
   if (expr.kind === "series") {
-    throw new Error(`Series reference '${expr.columnId}' must be aggregated before serialization.`);
+    return serializeSeriesRange(expr.columnId, columns, mode, rowSeriesBoundsByColumnId);
   }
 
   if (expr.kind === "collection-aggregate") {
-    const columnIndex = columns.findIndex((column) => column.id === expr.target.columnId);
-    if (columnIndex < 0) {
-      throw new Error(`Unknown formula column reference '${expr.target.columnId}'.`);
-    }
-
-    if (mode === "excel-table") {
-      throw new Error("Series aggregates are not supported in native Excel table formulas.");
-    }
-
-    const bounds = rowSeriesBoundsByColumnId?.get(expr.target.columnId);
-    if (!bounds) {
-      throw new Error(
-        `Missing series bounds for formula column reference '${expr.target.columnId}'.`,
-      );
-    }
-
-    const startRef = toCellRef(bounds.startRow + 1, columnIndex);
-    const endRef = toCellRef(bounds.endRow + 1, columnIndex);
-    return `${expr.aggregate}(${startRef}:${endRef})`;
+    return `${expr.aggregate}(${serializeSeriesRange(expr.target.columnId, columns, mode, rowSeriesBoundsByColumnId)})`;
   }
 
   if (expr.kind === "scope-aggregate") {
@@ -148,4 +130,28 @@ export function serializeFormulaExpr<T extends object>(
   }
 
   return `(${serializeFormulaExpr(expr.left, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId)}${expr.op}${serializeFormulaExpr(expr.right, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId)})`;
+}
+
+/** `row.series(columnId)` as an A1 range over the current logical row's physical rows. */
+function serializeSeriesRange<T extends object>(
+  columnId: string,
+  columns: ResolvedColumn<T>[],
+  mode: "report" | "excel-table",
+  rowSeriesBoundsByColumnId?: Map<string, { startRow: number; endRow: number }>,
+) {
+  const columnIndex = columns.findIndex((column) => column.id === columnId);
+  if (columnIndex < 0) {
+    throw new Error(`Unknown formula column reference '${columnId}'.`);
+  }
+
+  if (mode === "excel-table") {
+    throw new Error("Series aggregates are not supported in native Excel table formulas.");
+  }
+
+  const bounds = rowSeriesBoundsByColumnId?.get(columnId);
+  if (!bounds) {
+    throw new Error(`Missing series bounds for formula column reference '${columnId}'.`);
+  }
+
+  return `${toCellRef(bounds.startRow + 1, columnIndex)}:${toCellRef(bounds.endRow + 1, columnIndex)}`;
 }

@@ -1,0 +1,41 @@
+line 26 at "qtyy"), 2) })
+Argument of type '"qtyy"' is not assignable to parameter of type '"qty"'.
+
+line 28 at "qtyy")) })
+Argument of type '"qtyy"' is not assignable to parameter of type '"a" | "qty"'.
+
+line 30 at "qtyy").countA() });
+Argument of type '"qtyy"' is not assignable to parameter of type '"a" | "b" | "qty"'.
+
+line 37 at ifError(refs.column("qty")) })
+Expected 2 arguments, but got 1.
+
+line 39 at date(2026, 1) })
+Expected 3 arguments, but got 2.
+
+line 41 at 0) })
+Expected 0 arguments, but got 1.
+
+line 43 at concat() });
+Expected at least 1 arguments, but got 0.
+
+line 50 at "sign", refs.column("qty")) })
+Argument of type '"sign"' is not assignable to parameter of type '"Excel function names are upper-case: write SIGN​"'.
+
+line 52 at "FILTER", refs.column("qty")) })
+Argument of type '"FILTER"' is not assignable to parameter of type '"FILTER returns a spilling array, which typed-xlsx does not write. Use a function that returns one value​"'.
+
+line 54 at "_xlfn.xlookup", refs.column("qty")) })
+Argument of type '"_xlfn.xlookup"' is not assignable to parameter of type '"Excel function names are upper-case: write _xlfn.XLOOKUP​"'.
+
+line 56 at "_xlfn.UNIQUE", refs.column("qty")) });
+Argument of type '"_xlfn.UNIQUE"' is not assignable to parameter of type '"UNIQUE returns a spilling array, which typed-xlsx does not write. Use a function that returns one value​"'.
+
+line 63 at countIf(refs.group("g"), ">0") });
+Property 'countIf' does not exist on type 'FormulaFunctions<"qty", "g">'. Did you mean 'count'?
+
+line 68 at "line").countA() });
+Argument of type '"line"' is not assignable to parameter of type '"row.series(...) is only available in report-mode formula columns: excel-table formulas, conditional styles and data validation read one row​"'.
+
+line 76 at "qty").countA().gt(0), { font: { bold: t
+Argument of type '"qty"' is not assignable to parameter of type '"row.series(...) is only available in report-mode formula columns: excel-table formulas, conditional styles and data validation read one row​"'.

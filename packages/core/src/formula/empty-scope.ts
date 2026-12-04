@@ -1,3 +1,5 @@
+import type { FormulaScopeAggregateName } from "./expr";
+
 /** Thrown while serializing a scope aggregate whose group or dynamic block has no columns. */
 export class EmptyFormulaScopeError extends Error {
   constructor(readonly scopeId: string) {
@@ -8,12 +10,12 @@ export class EmptyFormulaScopeError extends Error {
   }
 }
 
-/** SUM and COUNT of nothing are 0; other aggregates have no sensible empty result. */
+/** SUM, COUNT and COUNTA of nothing are 0; other aggregates have no sensible empty result. */
 export function serializeEmptyScopeAggregate(
-  aggregate: "AVERAGE" | "COUNT" | "MAX" | "MIN" | "SUM",
+  aggregate: FormulaScopeAggregateName,
   scopeId: string,
 ) {
-  if (aggregate === "SUM" || aggregate === "COUNT") {
+  if (aggregate === "SUM" || aggregate === "COUNT" || aggregate === "COUNTA") {
     return "0";
   }
 
