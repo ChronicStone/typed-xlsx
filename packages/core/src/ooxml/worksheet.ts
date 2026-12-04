@@ -368,6 +368,7 @@ function writeTableIntoRowMap(
 ) {
   const { table, rowOffset, columnOffset } = positioned;
   const reportChrome = getReportChrome(table);
+  const fontOfStyle = (styleIndex: number | undefined) => styles.fontOfStyle(styleIndex);
 
   if (table.title) {
     rowHeights.set(rowOffset, getDefaultRowHeight());
@@ -384,6 +385,7 @@ function writeTableIntoRowMap(
           titleStyleIndex,
           undefined,
           textOverflow,
+          fontOfStyle,
         ),
       ),
     );
@@ -475,6 +477,7 @@ function writeTableIntoRowMap(
           }),
           cell.hyperlink,
           textOverflow,
+          fontOfStyle,
         ),
       ),
     );

@@ -38,13 +38,16 @@ function expectRichText(entries: Map<string, string>) {
   expectWorkbookXmlToBeWellFormed(entries);
   const sheet = readWorkbookEntry(entries, "xl/worksheets/sheet1.xml");
   expect(sheet).toMatch(
-    /<c r="A1" t="inlineStr"( s="\d+")?><is><r><rPr><b\/><sz val="14"\/><\/rPr><t>Q1<\/t><\/r><r><t xml:space="preserve"> invoices &amp; credits<\/t><\/r><\/is><\/c>/,
+    // The title's theme font (bold, blue) is carried by each run; the first run's size wins.
+    /<c r="A1" t="inlineStr" s="\d+"><is><r><rPr><b\/><color rgb="FF1E3A8A"\/><sz val="14"\/><\/rPr><t>Q1<\/t><\/r><r><rPr><b\/><color rgb="FF1E3A8A"\/><\/rPr><t xml:space="preserve"> invoices &amp; credits<\/t><\/r><\/is><\/c>/,
   );
   expect(sheet).toMatch(
-    /<c r="B3" t="inlineStr"( s="\d+")?><is><r><rPr><rFont val="Arial"\/><b\/><color rgb="FFB91C1C"\/><\/rPr><t>Overdue<\/t><\/r><r><t xml:space="preserve"> since 3 days<\/t><\/r><\/is><\/c>/,
+    /<c r="B3" t="inlineStr" s="\d+"><is><r><rPr><rFont val="Arial"\/><b\/><color rgb="FFB91C1C"\/><sz val="11"\/><\/rPr><t>Overdue<\/t><\/r><r><rPr><rFont val="Calibri"\/><sz val="11"\/><\/rPr><t xml:space="preserve"> since 3 days<\/t><\/r><\/is><\/c>/,
   );
   // One rich value per sub-row.
-  expect(sheet).toMatch(/<c r="C4" t="inlineStr"( s="\d+")?><is><r><rPr><i\/><\/rPr><t>vip<\/t>/);
+  expect(sheet).toMatch(
+    /<c r="C4" t="inlineStr" s="\d+"><is><r><rPr><rFont val="Calibri"\/><i\/><sz val="11"\/><\/rPr><t>vip<\/t>/,
+  );
   // Rich text never goes to shared strings.
   const shared = entries.get("xl/sharedStrings.xml") ?? "";
   expect(shared).not.toContain("Overdue");
@@ -100,8 +103,10 @@ describe("rich text", () => {
       ),
       "xl/worksheets/sheet1.xml",
     );
-    const text = /<r><t>(x+…)<\/t><\/r>/.exec(sheet)?.[1];
-    expect(sheet).toContain('<r><rPr><b/></rPr><t xml:space="preserve">Bold </t></r>');
+    const text = /<\/rPr><t>(x+…)<\/t><\/r>/.exec(sheet)?.[1];
+    expect(sheet).toContain(
+      '<r><rPr><rFont val="Calibri"/><b/><sz val="11"/></rPr><t xml:space="preserve">Bold </t></r>',
+    );
     expect(5 + (text?.length ?? 0)).toBe(32_767);
   });
 
@@ -133,5 +138,67 @@ describe("rich text", () => {
         .table("t", { schema: lookalike, rows: [{ a: 1 }] })
         .toUint8Array(),
     ).toThrow("got a object value");
+  });
+});
+
+describe("rich text fonts", () => {
+  const styled = createExcelSchema<{ a: string; hot: boolean }>()
+    .column("a", {
+      accessor: "a",
+      style: ({ row }) => ({
+        font: {
+          size: 20,
+          color: { rgb: row.hot ? "FF0000" : "0000FF" },
+          name: "Courier New",
+        },
+      }),
+      transform: ({ value }) => richText([{ text: "BOLDRUN", font: { bold: true } }, ` ${value}`]),
+    })
+    .build();
+  const italicTitle = richText([{ text: "Italic", font: { italic: true } }, " title"]);
+  const styledRows = [
+    { a: "cold", hot: false },
+    { a: "hot", hot: true },
+  ];
+
+  function expectInherited(sheet: string) {
+    // Each run carries the cell's font, its own options on top.
+    expect(sheet).toContain(
+      '<r><rPr><rFont val="Courier New"/><b/><color rgb="FF0000FF"/><sz val="20"/></rPr><t>BOLDRUN</t></r>' +
+        '<r><rPr><rFont val="Courier New"/><color rgb="FF0000FF"/><sz val="20"/></rPr><t xml:space="preserve"> cold</t></r>',
+    );
+    expect(sheet).toContain(
+      '<rPr><rFont val="Courier New"/><b/><color rgb="FFFF0000"/><sz val="20"/></rPr><t>BOLDRUN</t>',
+    );
+    // The title's theme font is bold: both runs keep it, the first adds italic.
+    expect(sheet).toMatch(
+      /<r><rPr><b\/><i\/>(<color [^>]+>)?(<sz [^>]+>)?<\/rPr><t>Italic<\/t><\/r>/,
+    );
+    expect(sheet).toMatch(
+      /<r><rPr><b\/>(<color [^>]+>)?(<sz [^>]+>)?<\/rPr><t xml:space="preserve"> title<\/t><\/r>/,
+    );
+  }
+
+  it("inherits the cell's font in each run (buffered)", () => {
+    expectInherited(
+      readWorkbookEntry(
+        unzipWorkbookEntries(
+          createWorkbook().sheet("S").table("t", { title: italicTitle, schema: styled, rows: styledRows }).toUint8Array(),
+        ),
+        "xl/worksheets/sheet1.xml",
+      ),
+    );
+  });
+
+  it("inherits the cell's font in each run (stream)", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { title: italicTitle, schema: styled });
+    await table.commit({ rows: styledRows });
+    expectInherited(
+      readWorkbookEntry(
+        unzipWorkbookEntries(await streamWorkbookBytes(workbook)),
+        "xl/worksheets/sheet1.xml",
+      ),
+    );
   });
 });

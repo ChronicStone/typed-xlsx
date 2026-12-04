@@ -50,7 +50,7 @@ describe("kitchen sink examples", () => {
       expect(lookup).toContain("Office 40, Osaka");
       expect(validation).toContain("<formula1>typedXlsxList1</formula1>");
       expect(validation).toContain('<legacyDrawing r:id="rIdVml1"/>');
-      expect(validation).toContain("<rPr><strike/></rPr>");
+      expect(validation).toMatch(/<rPr>(<[^>]+>)*<strike\/>(<[^>]+>)*<\/rPr>/);
       expect(readWorksheetRelationshipsByName(entries, "Validation")).toContain("comments");
       expect(grid).toContain('outlineLevel="1"');
       expect(grid).toContain('<outlinePr summaryBelow="0"/>');

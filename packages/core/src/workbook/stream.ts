@@ -383,6 +383,8 @@ class StreamTableBuilder<
   private sheetName = "";
   private headerRows: number | undefined;
   private noteSpool: StreamSheetSpool | undefined;
+  private readonly fontOfStyle = (styleIndex: number | undefined) =>
+    this.styles.fontOfStyle(styleIndex);
   private noteCount = 0;
   private readonly notes:
     | { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> }
@@ -634,6 +636,7 @@ class StreamTableBuilder<
           ),
           rowHeight: this.state.defaults?.rowHeight,
           subRowGroups: this.state.subRowGroups,
+          fontOfStyle: this.fontOfStyle,
         });
 
         pendingXml += fragment;
@@ -1728,7 +1731,7 @@ async function* streamWorksheetXml(
 
   if (streamRows) {
     for (const positioned of orderedTables) {
-      appendTableHeaderRows(rowMap, positioned, textOverflow);
+      appendTableHeaderRows(rowMap, positioned, styles, textOverflow);
       yield* flushWorksheetRows(rowMap, rowHeights);
       for await (const rows of readShiftedTableRows(positioned)) {
         yield encodeXml(rows);
@@ -1742,7 +1745,13 @@ async function* streamWorksheetXml(
     }
     yield* flushWorksheetRows(rowMap, rowHeights);
   } else {
-    yield* mergeWorksheetRows(positionedTables, conditionalFormatting, extras, textOverflow);
+    yield* mergeWorksheetRows(
+      positionedTables,
+      conditionalFormatting,
+      styles,
+      extras,
+      textOverflow,
+    );
   }
 
   yield encodeXml(
@@ -1756,6 +1765,7 @@ type PositionedStreamTable = PositionedTable<StreamTableFinalization>;
 function appendTableHeaderRows(
   rowMap: Map<number, string[]>,
   positioned: PositionedStreamTable,
+  styles: StylesCollector,
   textOverflow?: TextOverflowPolicy,
 ) {
   const chrome = getStreamReportChrome(positioned.table);
@@ -1772,6 +1782,7 @@ function appendTableHeaderRows(
                 positioned.table.title,
                 positioned.table.titleStyleIndex,
                 textOverflow,
+                styles.fontOfStyle(positioned.table.titleStyleIndex),
               )
             : serializeHeaderCellAt(
                 positioned.rowOffset,
@@ -2368,6 +2379,7 @@ const WORKSHEET_CELL = /<c\b[^>]*\/>|<c\b[^>]*>.*?<\/c>/gs;
 async function* mergeWorksheetRows(
   positionedTables: PositionedStreamTable[],
   conditionalFormatting: ReturnType<typeof buildPositionedConditionalFormatting>,
+  styles: StylesCollector,
   extras: WorksheetExtras | undefined,
   textOverflow?: TextOverflowPolicy,
 ): AsyncGenerator<Uint8Array> {
@@ -2376,7 +2388,7 @@ async function* mergeWorksheetRows(
   const sources = positionedTables.map((positioned) => {
     const headerRows = new Map<number, string[]>();
     const trailerRows = new Map<number, string[]>();
-    appendTableHeaderRows(headerRows, positioned, textOverflow);
+    appendTableHeaderRows(headerRows, positioned, styles, textOverflow);
     appendTableTrailerRows(trailerRows, positioned, conditionalFormatting, textOverflow);
     return { columnOffset: positioned.columnOffset, positioned, headerRows, trailerRows };
   });

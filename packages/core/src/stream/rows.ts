@@ -20,7 +20,7 @@ import {
 } from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
-import type { CellStyle } from "../styles/types";
+import type { CellStyle, FontStyle } from "../styles/types";
 import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
   imageHeightToPoints,
@@ -413,6 +413,8 @@ export function appendExpandedRowXml<T extends object>(params: {
   styleIndexesByRow?: number[][];
   rowHeight?: number;
   subRowGroups?: SubRowGroups;
+  /** Font of a cell style, which rich text runs build on. */
+  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined;
 }) {
   const fragments: string[] = [];
 
@@ -428,6 +430,7 @@ export function appendExpandedRowXml<T extends object>(params: {
         params.stringMode ?? "shared",
         params.styleIndexesByRow?.[subRowIndex]?.[columnIndex],
         params.textOverflow,
+        params.fontOfStyle,
       ),
     );
 
@@ -463,12 +466,22 @@ function serializeExpandedCell(
   stringMode: "inline" | "shared",
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
+  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
 ) {
   if (typeof value === "string" && stringMode === "inline") {
     return serializeInlineStringCell(row, column, value, styleIndex, hyperlink, textOverflow);
   }
 
-  return serializeCell(row, column, value, sharedStrings, styleIndex, hyperlink, textOverflow);
+  return serializeCell(
+    row,
+    column,
+    value,
+    sharedStrings,
+    styleIndex,
+    hyperlink,
+    textOverflow,
+    fontOfStyle,
+  );
 }
 
 export function updateColumnWidthStats<T extends object>(params: {

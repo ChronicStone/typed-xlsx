@@ -98,13 +98,21 @@ export function serializeCell(
   styleIndex?: number,
   _hyperlink?: import("../planner/rows").PlannedHyperlink,
   textOverflow?: TextOverflowPolicy,
+  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
 ) {
   const ref = toCellRef(row, column);
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
   const opening = `<c r="${ref}"${style}`;
 
   if (isRichText(value)) {
-    return serializeRichTextCell(row, column, value, styleIndex, textOverflow);
+    return serializeRichTextCell(
+      row,
+      column,
+      value,
+      styleIndex,
+      textOverflow,
+      fontOfStyle?.(styleIndex),
+    );
   }
 
   if (isFormulaCell(value)) {
@@ -200,16 +208,23 @@ export function serializeRichTextCell(
   value: RichText,
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
+  cellFont?: FontStyle,
 ) {
   const ref = toCellRef(row, column);
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
-  return `<c r="${ref}" t="inlineStr"${style}><is>${writeRichTextRuns(fitRichText(ref, value, textOverflow))}</is></c>`;
+  return `<c r="${ref}" t="inlineStr"${style}><is>${writeRichTextRuns(fitRichText(ref, value, textOverflow), cellFont)}</is></c>`;
 }
 
-/** Runs of rich text, as `<r>` elements for `<is>` or `<si>`. */
-export function writeRichTextRuns(value: RichText) {
+/**
+ * Runs of rich text, as `<r>` elements for `<is>` or `<si>`. A run's properties replace the cell's
+ * font rather than adding to it, so each run carries the cell's font with its own options on top.
+ */
+export function writeRichTextRuns(value: RichText, cellFont?: FontStyle) {
   return value.runs
-    .map((run) => `<r>${writeRunProperties(run.font)}${textElement(run.text)}</r>`)
+    .map((run) => {
+      const font = cellFont ? { ...cellFont, ...run.font } : run.font;
+      return `<r>${writeRunProperties(font)}${textElement(run.text)}</r>`;
+    })
     .join("");
 }
 

@@ -227,6 +227,12 @@ export class StylesCollector {
     }
   }
 
+  /** The font of a registered cell style, which rich text runs build on. */
+  fontOfStyle(styleIndex: number | undefined): FontStyle | undefined {
+    const xf = styleIndex ? this.xfs[styleIndex] : undefined;
+    return xf ? this.fonts[xf.fontId]?.value : undefined;
+  }
+
   addStyle(style?: CellStyle) {
     if (!style) return 0;
 
