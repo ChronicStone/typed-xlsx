@@ -373,9 +373,10 @@ describe("textOverflow", () => {
 
       it("leaves sizing alone when the policy is error", async () => {
         const fullXml = sheetXml(
-          await write(mode, undefined, { schema, rows: [{ note: "x\n".repeat(50) }] }),
+          await write(mode, undefined, { schema, rows: [{ note: "x\n".repeat(10) }] }),
         );
-        expect(fullXml).toMatch(/ht="1\d{3}"/);
+        // 11 lines of 30 points, under Excel's 409-point limit.
+        expect(fullXml).toMatch(/ht="330"/);
       });
     });
 

@@ -1,4 +1,4 @@
-import { getDefaultRowHeight } from "../planner/metrics";
+import { clampRowHeight, getDefaultRowHeight } from "../planner/metrics";
 import { assertRelativeRefsResolved } from "./relative-refs";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
 import type { StylesCollector } from "../styles/collector";
@@ -123,7 +123,7 @@ export function createWorksheetRowNode(
   outline?: WorksheetRowOutline,
 ) {
   const defaultRowHeight = getDefaultRowHeight();
-  const resolvedRowHeight = rowHeight ?? defaultRowHeight;
+  const resolvedRowHeight = clampRowHeight(rowHeight ?? defaultRowHeight);
 
   return xmlElement(
     "row",
