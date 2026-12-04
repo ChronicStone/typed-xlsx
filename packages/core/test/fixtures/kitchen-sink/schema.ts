@@ -34,6 +34,8 @@ const sparklineGalleryHeaderBorder: NonNullable<CellStyle["border"]> = {
 
 export const sparklineGalleryDefaults: TableStyleDefaults = {
   rowHeight: 44,
+  // Tall rows read better with a wider gap between text and borders; other sheets keep the default 1.
+  cellPadding: 2,
   title: {
     font: { bold: true, color: { rgb: "0F172A" }, size: 12 },
     fill: { color: { rgb: "E0F2FE" } },
