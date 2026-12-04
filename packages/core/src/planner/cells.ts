@@ -9,7 +9,7 @@ import {
 } from "../formula/expr";
 import type { FormulaEvaluationContext } from "../formula/evaluate";
 import { withFormulaColumnId } from "../formula/empty-scope";
-import { assertSafeHyperlinkTarget } from "../ooxml/cells";
+import { assertSafeHyperlinkTarget, toCellRef } from "../ooxml/cells";
 import { resolveLazyText } from "../text";
 import { resolveFormulaScopeColumns, serializeFormulaExpr } from "./formula-serialize";
 import type { PlannedHyperlink, ResolvedColumn } from "./rows";
@@ -279,4 +279,56 @@ export function resolveFormulaCell<T extends object>(params: {
     ),
     params.value,
   );
+}
+
+const PROBE_ROW_A = 900_000_000;
+const PROBE_ROW_B = 800_000_000;
+
+function formulaRowNumber(rowIndex: number) {
+  return toCellRef(rowIndex + 1, 0).slice(1);
+}
+
+/**
+ * Compiles a formula column for records that fill one row, where every reference points at the
+ * record's own row. The formula is serialized at two far-apart probe rows; when both split into
+ * the same text around their row number, later rows only splice in their own number. Returns
+ * undefined when they do not line up (a literal that contains a probe number, for example), and
+ * the caller serializes each row instead.
+ */
+export function compileSingleRowFormula<T extends object>(params: {
+  column: ResolvedColumn<T>;
+  columns: ResolvedColumn<T>[];
+  expr: FormulaExpr<string, string>;
+  formulaMode: "report" | "excel-table";
+  tableName?: string;
+}): ((rowIndex: number) => string) | undefined {
+  // Series bounds exist for this column and the ones before it, as when rows are serialized one
+  // by one, so a reference to a later column still fails the same way.
+  const knownColumns = params.columns.slice(0, params.columns.indexOf(params.column) + 1);
+  const serializeAt = (rowIndex: number) =>
+    withFormulaColumnId(params.column.id, () =>
+      serializeFormulaExpr(
+        params.expr,
+        params.columns,
+        rowIndex,
+        params.formulaMode,
+        params.tableName,
+        new Map(knownColumns.map((column) => [column.id, rowIndex])),
+        new Map(
+          knownColumns.map((column) => [column.id, { startRow: rowIndex, endRow: rowIndex }]),
+        ),
+      ),
+    );
+  const parts = serializeAt(PROBE_ROW_A).split(formulaRowNumber(PROBE_ROW_A));
+  const check = serializeAt(PROBE_ROW_B).split(formulaRowNumber(PROBE_ROW_B));
+  if (parts.length !== check.length || parts.some((part, index) => part !== check[index])) {
+    return undefined;
+  }
+
+  if (parts.length === 1) {
+    const formula = parts[0]!;
+    return () => formula;
+  }
+
+  return (rowIndex) => parts.join(formulaRowNumber(rowIndex));
 }

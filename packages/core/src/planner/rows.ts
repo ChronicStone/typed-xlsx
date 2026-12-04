@@ -53,6 +53,7 @@ import {
   resolveCellHyperlink,
   resolveFormulaCell,
   buildFormulaExpr,
+  compileSingleRowFormula,
   type RowSeriesMode,
 } from "./cells";
 
@@ -573,6 +574,28 @@ export function planRows<T extends object>(
   const plannedRows: PlannedPhysicalRow<T>[] = [];
   const merges: PlannedMergeRange[] = [];
   const formulaExprByColumnId = new Map<string, FormulaExpr<string, string>>();
+  const singleRowFormulaByColumnId = new Map<string, ((rowIndex: number) => string) | undefined>();
+  const getSingleRowFormula = (column: ResolvedColumn<T>) => {
+    if (!singleRowFormulaByColumnId.has(column.id)) {
+      let expr = formulaExprByColumnId.get(column.id);
+      if (!expr) {
+        expr = buildFormulaExpr(column.formula!, context);
+        formulaExprByColumnId.set(column.id, expr);
+      }
+      singleRowFormulaByColumnId.set(
+        column.id,
+        compileSingleRowFormula({
+          column,
+          columns,
+          expr,
+          formulaMode: schema.kind,
+          tableName: excelTableName,
+        }),
+      );
+    }
+    return singleRowFormulaByColumnId.get(column.id);
+  };
+  let allSingleRow: boolean | undefined;
 
   let physicalRowIndex = 0;
 
@@ -645,14 +668,26 @@ export function planRows<T extends object>(
     });
 
     const rowStartIndex = physicalRowIndex;
+    // Records that fill one row use compiled formulas. The series maps then only serve Excel table
+    // formulas, whose cached value is evaluated from the row's values.
+    // ...and formulas that did not compile, which are serialized row by row.
+    const singleRow = rowHeight === 1;
+    const tracksSeries =
+      !singleRow ||
+      schema.kind === "excel-table" ||
+      !(allSingleRow ??= columns.every(
+        (column) => !column.formula || getSingleRowFormula(column) !== undefined,
+      ));
     const seriesModeByColumnId = new Map<string, RowSeriesMode>();
     const valuesByColumnId = new Map<string, CellData[]>();
     const expandedCells = columns.map((column, columnIndex) => {
       if (!column.formula) {
         const values = rawCells[columnIndex]!.values;
         const seriesMode = values.length > 1 || column.sparkline ? "expanded" : "scalar";
-        seriesModeByColumnId.set(column.id, seriesMode);
-        valuesByColumnId.set(column.id, values);
+        if (tracksSeries) {
+          seriesModeByColumnId.set(column.id, seriesMode);
+          valuesByColumnId.set(column.id, values);
+        }
 
         return {
           columnId: column.id,
@@ -669,6 +704,41 @@ export function planRows<T extends object>(
       if (!expr) {
         expr = buildFormulaExpr(column.formula, context);
         formulaExprByColumnId.set(column.id, expr);
+      }
+      const singleRowFormula = singleRow ? getSingleRowFormula(column) : undefined;
+      if (singleRowFormula) {
+        const values = clipCellDataText(
+          [
+            formulaCell(
+              singleRowFormula(rowStartIndex),
+              schema.kind === "excel-table"
+                ? evaluateFormulaExpr(
+                    expr,
+                    createFormulaEvaluationContext({
+                      columns,
+                      valuesByColumnId,
+                      seriesModeByColumnId,
+                      subRowIndex: 0,
+                    }),
+                  )
+                : undefined,
+            ),
+          ],
+          textOverflow,
+        );
+        if (tracksSeries) {
+          seriesModeByColumnId.set(column.id, "scalar");
+          valuesByColumnId.set(column.id, values);
+        }
+
+        return {
+          columnId: column.id,
+          column,
+          images: [],
+          imageUrls: [],
+          values,
+          seriesMode: "scalar" as RowSeriesMode,
+        };
       }
       const inferredSeriesMode: RowSeriesMode = formulaUsesSeriesAggregate(expr)
         ? "scalar"
