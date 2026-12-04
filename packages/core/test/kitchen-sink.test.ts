@@ -31,6 +31,32 @@ describe("kitchen sink examples", () => {
     );
   });
 
+  it("writes print setup, long dropdowns, notes, rich text and grouped sub-rows", async () => {
+    for (const entries of [
+      unzipWorkbookEntries(buildKitchenSinkBufferedExample()),
+      unzipWorkbookEntries(await buildKitchenSinkStreamExample()),
+    ]) {
+      expectWorkbookXmlToBeWellFormed(entries);
+      const workbook = readWorkbookEntry(entries, "xl/workbook.xml");
+      const formulaColumns = readWorksheetByName(entries, "Formula Columns");
+      const validation = readWorksheetByName(entries, "Validation");
+      const grid = readWorksheetByName(entries, "Kitchen Sink Grid");
+      const lookup = readWorksheetByName(entries, "_lists");
+
+      expect(formulaColumns).toContain('<tabColor rgb="FF2563EB"/>');
+      expect(formulaColumns).toContain('orientation="landscape"');
+      expect(workbook).toMatch(/<definedName name="_xlnm.Print_Titles" localSheetId="\d+">/);
+      expect(workbook).toContain('state="veryHidden"');
+      expect(lookup).toContain("Office 40, Osaka");
+      expect(validation).toContain("<formula1>typedXlsxList1</formula1>");
+      expect(validation).toContain('<legacyDrawing r:id="rIdVml1"/>');
+      expect(validation).toContain("<rPr><strike/></rPr>");
+      expect(readWorksheetRelationshipsByName(entries, "Validation")).toContain("comments");
+      expect(grid).toContain('outlineLevel="1"');
+      expect(grid).toContain('<outlinePr summaryBelow="0"/>');
+    }
+  });
+
   it("builds buffered and stream kitchen sink workbooks", async () => {
     buildKitchenSinkBufferedExample();
     await buildKitchenSinkStreamExample();
@@ -185,7 +211,9 @@ function resolveWorksheetPathByName(entries: Map<string, string>, sheetName: str
   const workbookXml = readWorkbookEntry(entries, "xl/workbook.xml");
   const workbookRelsXml = readWorkbookEntry(entries, "xl/_rels/workbook.xml.rels");
   const sheetMatch = [
-    ...workbookXml.matchAll(/<sheet name="([^"]+)" sheetId="\d+" r:id="([^"]+)"/g),
+    ...workbookXml.matchAll(
+      /<sheet name="([^"]+)" sheetId="\d+"(?: state="[^"]+")? r:id="([^"]+)"/g,
+    ),
   ].find((match) => match[1] === sheetName);
   if (!sheetMatch?.[2]) {
     throw new Error(`Missing sheet '${sheetName}'.`);

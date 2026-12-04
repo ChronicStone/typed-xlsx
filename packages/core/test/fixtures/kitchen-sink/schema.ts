@@ -1,6 +1,7 @@
 import {
   createExcelSchema,
   defineColumns,
+  richText,
   spreadsheetThemes,
   type CellStyle,
   type TableStyleDefaults,
@@ -498,8 +499,15 @@ export const kitchenSinkFormulaSummarySchema = createExcelSchema<{
   })
   .build();
 
+// Too long for an inline dropdown, and the items have commas: written to the hidden lookup sheet.
+export const kitchenSinkOffices = Array.from(
+  { length: 40 },
+  (_, index) => `Office ${index + 1}, ${["Paris", "Berlin", "Austin", "Osaka"][index % 4]}`,
+);
+
 export const kitchenSinkValidationSchema = createExcelSchema<{
   amount: number;
+  office: string;
   owner: string;
   startDate: Date;
   status: "draft" | "active" | "archived";
@@ -509,6 +517,16 @@ export const kitchenSinkValidationSchema = createExcelSchema<{
     accessor: "owner",
     minWidth: 18,
     headerStyle,
+    // Archived owners are struck through, as rich text.
+    transform: ({ value, row }) =>
+      row.status === "archived" ? richText([{ text: value, font: { strike: true } }]) : value,
+  })
+  .column("office", {
+    header: () => "Office",
+    accessor: "office",
+    minWidth: 18,
+    headerStyle,
+    validation: (v) => v.list(kitchenSinkOffices),
   })
   .column("status", {
     header: () => "Status",
@@ -533,6 +551,11 @@ export const kitchenSinkValidationSchema = createExcelSchema<{
     minWidth: 12,
     style: currencyStyle,
     headerStyle,
+    headerNote: "Whole number between 100 and 100,000",
+    note: ({ value }) =>
+      typeof value === "number" && value > 50_000
+        ? { text: "Above 50,000: needs a second approval", author: "Finance" }
+        : undefined,
     validation: (v) => v.integer().between(100, 100000).allowBlank(),
     summary: (summary) => [summary.label(() => "TOTAL"), summary.formula("sum")],
   })

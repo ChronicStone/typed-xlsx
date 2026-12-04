@@ -1,4 +1,4 @@
-import { createExcelSchema, createWorkbookStream } from "../../../src";
+import { createExcelSchema, createWorkbookStream, headerFooter } from "../../../src";
 import {
   createKitchenSinkOrders,
   createKitchenSinkProductImageRows,
@@ -17,6 +17,7 @@ import {
   kitchenSinkProtectedInputSchema,
   kitchenSinkSchema,
   kitchenSinkSparklineGallerySchema,
+  kitchenSinkOffices,
   kitchenSinkValidationSchema,
   sparklineGalleryDefaults,
   kitchenSinkRegionSummarySchema,
@@ -38,6 +39,7 @@ type KitchenSinkProtectedInputRow = {
 
 type KitchenSinkValidationRow = {
   amount: number;
+  office: string;
   owner: string;
   startDate: Date;
   status: "draft" | "active" | "archived";
@@ -158,6 +160,8 @@ export async function buildKitchenSinkStreamExample() {
   });
   const operationsTable = await gridSheet.table("operations-view", {
     schema: kitchenSinkSchema,
+    // Each order's extra line items fold under its first line.
+    groupSubRows: true,
     select: {
       exclude: ["email", "tagList"],
     },
@@ -225,6 +229,16 @@ export async function buildKitchenSinkStreamExample() {
   const formulaColumnTable = await workbook
     .sheet("Formula Columns", {
       freezePane: { rows: 1 },
+      showGridLines: false,
+      zoom: 90,
+      tabColor: { rgb: "2563EB" },
+      print: {
+        orientation: "landscape",
+        paperSize: "A4",
+        fitTo: "width",
+        footer: { right: ["Page ", headerFooter.pageNumber, " of ", headerFooter.pageCount] },
+        repeatHeaderRows: true,
+      },
     })
     .table("formula-column-orders", {
       schema: kitchenSinkFormulaColumnSchema,
@@ -262,11 +276,12 @@ export async function buildKitchenSinkStreamExample() {
   for (const rows of allOrderBatches) {
     await validationTable.commit({
       rows: rows.map(
-        (order) =>
+        (order, index) =>
           ({
             amount: Math.round(
               order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
             ),
+            office: kitchenSinkOffices[index % kitchenSinkOffices.length]!,
             owner: order.customer.name,
             startDate: order.createdAt,
             status:
