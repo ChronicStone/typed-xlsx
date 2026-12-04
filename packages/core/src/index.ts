@@ -1,6 +1,7 @@
 export {
   createExcelSchema,
   createWorkbook,
+  defineColumns,
   createWorkbookStream,
   type Workbook,
   type WorkbookOptions,
