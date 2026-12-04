@@ -1520,228 +1520,216 @@ async function* streamWorksheetXml(
       `<sheetData>`,
   );
 
-  for (const positioned of streamRows ? orderedTables : positionedTables) {
-    const chrome = getStreamReportChrome(positioned.table);
-    if (positioned.table.title) {
-      appendCells(
-        rowMap,
-        positioned.rowOffset,
-        Array.from({ length: positioned.width }, (_, titleColumnIndex) =>
-          titleColumnIndex === 0
-            ? serializeHeaderCellAt(
-                positioned.rowOffset,
-                positioned.columnOffset,
-                positioned.table.title!,
-                positioned.table.titleStyleIndex,
-                textOverflow,
-              )
-            : serializeCell(
-                positioned.rowOffset,
-                positioned.columnOffset + titleColumnIndex,
-                null,
-                tablelessSharedStrings,
-                positioned.table.titleStyleIndex,
-              ),
-        ),
-      );
-    }
-
-    chrome.groupHeaderPlaceholders.forEach((cell) => {
-      appendCells(rowMap, positioned.rowOffset + cell.rowOffset, [
-        serializeHeaderCellAt(
-          positioned.rowOffset + cell.rowOffset,
-          positioned.columnOffset + cell.columnOffset,
-          "",
-          positioned.table.groupHeaderFillerStyleIndex,
-        ),
-      ]);
-    });
-
-    chrome.groupHeaderCells.forEach((cell) => {
-      appendCells(rowMap, positioned.rowOffset + cell.rowOffset, [
-        serializeHeaderCellAt(
-          positioned.rowOffset + cell.rowOffset,
-          positioned.columnOffset + cell.columnOffset,
-          cell.value,
-          positioned.table.groupHeaderStyleIndex,
-          textOverflow,
-        ),
-      ]);
-    });
-
-    appendCells(
-      rowMap,
-      positioned.rowOffset + chrome.leafHeaderRowOffset,
-      positioned.table.columns.map((column, columnIndex) =>
-        serializeHeaderCellAt(
-          positioned.rowOffset + chrome.leafHeaderRowOffset,
-          positioned.columnOffset + columnIndex,
-          column.headerLabel,
-          positioned.table.headerStyleIndexes[columnIndex],
-          textOverflow,
-        ),
-      ),
-    );
-
-    if (streamRows) {
+  if (streamRows) {
+    for (const positioned of orderedTables) {
+      appendTableHeaderRows(rowMap, positioned, textOverflow);
+      yield* flushWorksheetRows(rowMap, rowHeights);
+      for await (const rows of readShiftedTableRows(positioned)) {
+        yield encodeXml(rows);
+      }
+      appendTableTrailerRows(rowMap, positioned, conditionalFormatting, textOverflow);
       yield* flushWorksheetRows(rowMap, rowHeights);
     }
 
-    const decoder = new TextDecoder();
-    // Spooled rows already sit below the table's own title and header rows.
-    const bodyRowOffset = positioned.rowOffset;
-    let pendingRows = "";
-
-    for await (const chunk of positioned.table.spool.read()) {
-      pendingRows += decoder.decode(chunk, { stream: true });
-      pendingRows = streamRows
-        ? yield* emitShiftedWorksheetChunkRows(pendingRows, bodyRowOffset, positioned.columnOffset)
-        : appendShiftedWorksheetChunkRowsAndColumns(
-            rowMap,
-            rowHeights,
-            pendingRows,
-            bodyRowOffset,
-            positioned.columnOffset,
-          );
+    for (const [rowIndex, cells] of extras?.cells ?? []) {
+      appendCells(rowMap, rowIndex, cells);
     }
-
-    pendingRows += decoder.decode();
-    pendingRows = streamRows
-      ? yield* emitShiftedWorksheetChunkRows(pendingRows, bodyRowOffset, positioned.columnOffset)
-      : appendShiftedWorksheetChunkRowsAndColumns(
-          rowMap,
-          rowHeights,
-          pendingRows,
-          bodyRowOffset,
-          positioned.columnOffset,
-        );
-
-    if (pendingRows.length > 0) {
-      throw new Error("Stream spool ended with an incomplete worksheet row.");
-    }
-
-    const summaryRows = groupSummaryRows(positioned.table.summaries);
-
-    for (const [summaryRowIndex, summaryRow] of summaryRows.entries()) {
-      const summaryRowNumber =
-        positioned.rowOffset +
-        chrome.bodyRowOffset +
-        positioned.table.committedPhysicalRows +
-        summaryRowIndex +
-        1;
-      const values = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
-
-      appendCells(
-        rowMap,
-        summaryRowNumber - 1,
-        positioned.table.columns.flatMap((column, columnIndex) => {
-          const summary = values.get(column.id);
-          if (!summary) {
-            return [];
-          }
-
-          return [
-            serializeSummaryCell(
-              summaryRowNumber,
-              positioned.columnOffset + columnIndex,
-              resolveSummaryValue({
-                definition: column.summary?.[summary.summaryIndex]!,
-                value: summary.value,
-                owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-                formulaContext: {
-                  startRow: positioned.rowOffset + chrome.bodyRowOffset,
-                  endRow:
-                    positioned.rowOffset +
-                    chrome.bodyRowOffset +
-                    positioned.table.committedPhysicalRows -
-                    1,
-                  column: positioned.columnOffset + columnIndex,
-                  logicalRows: positioned.table.logicalRowBounds.map((row) => ({
-                    startRow:
-                      positioned.rowOffset + chrome.bodyRowOffset + row.logicalRowStartIndex,
-                    endRow:
-                      positioned.rowOffset +
-                      chrome.bodyRowOffset +
-                      row.logicalRowStartIndex +
-                      row.logicalRowHeight -
-                      1,
-                  })),
-                },
-              }),
-              getSummaryStyleIndex(positioned.table, summary),
-              textOverflow,
-            ),
-          ];
-        }),
-      );
-
-      summaryRow.forEach((summary) => {
-        const columnIndex = positioned.table.columns.findIndex(
-          (column) => column.id === summary.columnId,
-        );
-        if (columnIndex < 0 || !summary.conditionalFormatting) {
-          return;
-        }
-
-        conditionalFormatting.push(
-          ...materializeSummaryConditionalFormatting(
-            summary.conditionalFormatting,
-            toCellRef(summaryRowNumber - 1, positioned.columnOffset + columnIndex),
-          ),
-        );
-      });
-    }
-
-    if (positioned.table.excelTable?.totalsRow) {
-      const totalsRowIndex = positioned.rowOffset + positioned.table.committedPhysicalRows + 1;
-      appendCells(
-        rowMap,
-        totalsRowIndex,
-        positioned.table.columns.flatMap((column, columnIndex) => {
-          const totalsRow = positioned.table.excelTable?.totalsRowColumns[columnIndex]?.totalsRow;
-          if (!totalsRow) {
-            return [];
-          }
-
-          const value =
-            "label" in totalsRow
-              ? totalsRow.label
-              : formulaCell(
-                  serializeExcelTotalsRowFormula(
-                    positioned.table.excelTable!.name,
-                    positioned.table.excelTable!.totalsRowColumns[columnIndex]?.headerLabel ??
-                      column.headerLabel,
-                    totalsRow.function,
-                  )!,
-                  positioned.table.totalsRowValuesByColumnId.get(column.id),
-                );
-
-          return [
-            serializeSummaryCell(
-              totalsRowIndex + 1,
-              positioned.columnOffset + columnIndex,
-              value,
-              column.totalsStyleIndex,
-              textOverflow,
-            ),
-          ];
-        }),
-      );
-    }
-
-    if (streamRows) {
-      yield* flushWorksheetRows(rowMap, rowHeights);
-    }
+    yield* flushWorksheetRows(rowMap, rowHeights);
+  } else {
+    yield* mergeWorksheetRows(positionedTables, conditionalFormatting, extras, textOverflow);
   }
-
-  for (const [rowIndex, cells] of extras?.cells ?? []) {
-    appendCells(rowMap, rowIndex, cells);
-  }
-  yield* flushWorksheetRows(rowMap, rowHeights);
 
   yield encodeXml(
     `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
   );
+}
+
+type PositionedStreamTable = PositionedTable<StreamTableFinalization>;
+
+/** Title, group header and column header rows of a table, at their sheet positions. */
+function appendTableHeaderRows(
+  rowMap: Map<number, string[]>,
+  positioned: PositionedStreamTable,
+  textOverflow?: TextOverflowPolicy,
+) {
+  const chrome = getStreamReportChrome(positioned.table);
+  if (positioned.table.title) {
+    appendCells(
+      rowMap,
+      positioned.rowOffset,
+      Array.from({ length: positioned.width }, (_, titleColumnIndex) =>
+        titleColumnIndex === 0
+          ? serializeHeaderCellAt(
+              positioned.rowOffset,
+              positioned.columnOffset,
+              positioned.table.title!,
+              positioned.table.titleStyleIndex,
+              textOverflow,
+            )
+          : serializeCell(
+              positioned.rowOffset,
+              positioned.columnOffset + titleColumnIndex,
+              null,
+              tablelessSharedStrings,
+              positioned.table.titleStyleIndex,
+            ),
+      ),
+    );
+  }
+
+  chrome.groupHeaderPlaceholders.forEach((cell) => {
+    appendCells(rowMap, positioned.rowOffset + cell.rowOffset, [
+      serializeHeaderCellAt(
+        positioned.rowOffset + cell.rowOffset,
+        positioned.columnOffset + cell.columnOffset,
+        "",
+        positioned.table.groupHeaderFillerStyleIndex,
+      ),
+    ]);
+  });
+
+  chrome.groupHeaderCells.forEach((cell) => {
+    appendCells(rowMap, positioned.rowOffset + cell.rowOffset, [
+      serializeHeaderCellAt(
+        positioned.rowOffset + cell.rowOffset,
+        positioned.columnOffset + cell.columnOffset,
+        cell.value,
+        positioned.table.groupHeaderStyleIndex,
+        textOverflow,
+      ),
+    ]);
+  });
+
+  appendCells(
+    rowMap,
+    positioned.rowOffset + chrome.leafHeaderRowOffset,
+    positioned.table.columns.map((column, columnIndex) =>
+      serializeHeaderCellAt(
+        positioned.rowOffset + chrome.leafHeaderRowOffset,
+        positioned.columnOffset + columnIndex,
+        column.headerLabel,
+        positioned.table.headerStyleIndexes[columnIndex],
+        textOverflow,
+      ),
+    ),
+  );
+}
+
+/** Summary rows and the Excel table totals row, below the table body. */
+function appendTableTrailerRows(
+  rowMap: Map<number, string[]>,
+  positioned: PositionedStreamTable,
+  conditionalFormatting: ReturnType<typeof buildPositionedConditionalFormatting>,
+  textOverflow?: TextOverflowPolicy,
+) {
+  const chrome = getStreamReportChrome(positioned.table);
+  const summaryRows = groupSummaryRows(positioned.table.summaries);
+
+  for (const [summaryRowIndex, summaryRow] of summaryRows.entries()) {
+    const summaryRowNumber =
+      positioned.rowOffset +
+      chrome.bodyRowOffset +
+      positioned.table.committedPhysicalRows +
+      summaryRowIndex +
+      1;
+    const values = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
+
+    appendCells(
+      rowMap,
+      summaryRowNumber - 1,
+      positioned.table.columns.flatMap((column, columnIndex) => {
+        const summary = values.get(column.id);
+        if (!summary) {
+          return [];
+        }
+
+        return [
+          serializeSummaryCell(
+            summaryRowNumber,
+            positioned.columnOffset + columnIndex,
+            resolveSummaryValue({
+              definition: column.summary?.[summary.summaryIndex]!,
+              value: summary.value,
+              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              formulaContext: {
+                startRow: positioned.rowOffset + chrome.bodyRowOffset,
+                endRow:
+                  positioned.rowOffset +
+                  chrome.bodyRowOffset +
+                  positioned.table.committedPhysicalRows -
+                  1,
+                column: positioned.columnOffset + columnIndex,
+                logicalRows: positioned.table.logicalRowBounds.map((row) => ({
+                  startRow: positioned.rowOffset + chrome.bodyRowOffset + row.logicalRowStartIndex,
+                  endRow:
+                    positioned.rowOffset +
+                    chrome.bodyRowOffset +
+                    row.logicalRowStartIndex +
+                    row.logicalRowHeight -
+                    1,
+                })),
+              },
+            }),
+            getSummaryStyleIndex(positioned.table, summary),
+            textOverflow,
+          ),
+        ];
+      }),
+    );
+
+    summaryRow.forEach((summary) => {
+      const columnIndex = positioned.table.columns.findIndex(
+        (column) => column.id === summary.columnId,
+      );
+      if (columnIndex < 0 || !summary.conditionalFormatting) {
+        return;
+      }
+
+      conditionalFormatting.push(
+        ...materializeSummaryConditionalFormatting(
+          summary.conditionalFormatting,
+          toCellRef(summaryRowNumber - 1, positioned.columnOffset + columnIndex),
+        ),
+      );
+    });
+  }
+
+  if (positioned.table.excelTable?.totalsRow) {
+    const totalsRowIndex = positioned.rowOffset + positioned.table.committedPhysicalRows + 1;
+    appendCells(
+      rowMap,
+      totalsRowIndex,
+      positioned.table.columns.flatMap((column, columnIndex) => {
+        const totalsRow = positioned.table.excelTable?.totalsRowColumns[columnIndex]?.totalsRow;
+        if (!totalsRow) {
+          return [];
+        }
+
+        const value =
+          "label" in totalsRow
+            ? totalsRow.label
+            : formulaCell(
+                serializeExcelTotalsRowFormula(
+                  positioned.table.excelTable!.name,
+                  positioned.table.excelTable!.totalsRowColumns[columnIndex]?.headerLabel ??
+                    column.headerLabel,
+                  totalsRow.function,
+                )!,
+                positioned.table.totalsRowValuesByColumnId.get(column.id),
+              );
+
+        return [
+          serializeSummaryCell(
+            totalsRowIndex + 1,
+            positioned.columnOffset + columnIndex,
+            value,
+            column.totalsStyleIndex,
+            textOverflow,
+          ),
+        ];
+      }),
+    );
+  }
 }
 
 function writeWorksheetRootAttributes(hasSparklines: boolean) {
@@ -1995,90 +1983,204 @@ function splitCompleteWorksheetRows(content: string) {
   return { completeContent, remainder: content.slice(completeContent.length) };
 }
 
-function* shiftedWorksheetRows(completeContent: string, rowOffset: number, columnOffset: number) {
-  const shiftedContent = shiftFormulaCellsInWorksheetXml(completeContent, rowOffset, columnOffset);
+const WORKSHEET_ROW_OR_CELL_REF = /<(row|c) r="([A-Z]*)(\d+)"/g;
 
-  for (const match of shiftedContent.matchAll(/<row\s+[^>]*r="(\d+)"[^>]*>(.*?)<\/row>/gs)) {
-    const rowIndex = Number(match[1]) - 1 + rowOffset;
-    const heightMatch = match[0].match(/\bht="([^"]+)"/);
-    const parsedHeight = heightMatch?.[1] ? Number(heightMatch[1]) : undefined;
-    const rowHeight =
-      parsedHeight !== undefined && Number.isFinite(parsedHeight) ? parsedHeight : undefined;
-    const cellNodes = (match[2] ?? "").match(/<c\b[^>]*\/>|<c\b[^>]*>.*?<\/c>/gs) ?? [];
-    const cells = cellNodes.map((cellNode) => {
-      const refMatch = cellNode.match(/\br="([A-Z]+)(\d+)"/);
-      if (!refMatch) {
-        return cellNode;
-      }
-
-      const [, col, row] = refMatch;
-      if (!col || !row) {
-        return cellNode;
-      }
-
-      const baseColumn = fromWorksheetCol(col) + columnOffset;
-      return cellNode.replace(
-        /\br="([A-Z]+)(\d+)"/,
-        `r="${toWorksheetCol(baseColumn)}${Number(row) + rowOffset}"`,
-      );
-    });
-
-    yield { rowIndex, rowHeight, cells };
-  }
-}
-
-function* emitShiftedWorksheetChunkRows(
-  content: string,
-  rowOffset: number,
-  columnOffset: number,
-): Generator<Uint8Array, string> {
-  const split = splitCompleteWorksheetRows(content);
-  if (!split) {
+/**
+ * Moves complete spooled `<row>` elements by a row and column offset. Rows and cells keep their
+ * attribute order and their cells stay in column order, so only the references change.
+ */
+function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset: number) {
+  if (rowOffset === 0 && columnOffset === 0) {
     return content;
   }
 
-  if (rowOffset === 0 && columnOffset === 0) {
-    yield encodeXml(split.completeContent);
-    return split.remainder;
-  }
+  return shiftFormulaCellsInWorksheetXml(content, rowOffset, columnOffset).replace(
+    WORKSHEET_ROW_OR_CELL_REF,
+    (_match, tag: string, column: string, row: string) =>
+      tag === "row"
+        ? `<row r="${Number(row) + rowOffset}"`
+        : `<c r="${toWorksheetCol(fromWorksheetCol(column) + columnOffset)}${Number(row) + rowOffset}"`,
+  );
+}
 
-  const rows: string[] = [];
+/** Reads a table's spool as complete rows of XML, already moved to the table's sheet position. */
+async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let pendingRows = "";
 
-  for (const row of shiftedWorksheetRows(split.completeContent, rowOffset, columnOffset)) {
-    rows.push(
-      xmlElement(
-        "row",
-        { r: row.rowIndex + 1, ht: row.rowHeight ?? getDefaultRowHeight(), customHeight: 1 },
-        sortWorksheetCells(row.cells),
-      ),
+  for await (const chunk of positioned.table.spool.read()) {
+    pendingRows += decoder.decode(chunk, { stream: true });
+    const split = splitCompleteWorksheetRows(pendingRows);
+    if (!split) continue;
+    pendingRows = split.remainder;
+    yield shiftWorksheetRowsXml(
+      split.completeContent,
+      positioned.rowOffset,
+      positioned.columnOffset,
     );
   }
 
-  yield encodeXml(rows.join(""));
-  return split.remainder;
+  pendingRows += decoder.decode();
+  const split = splitCompleteWorksheetRows(pendingRows);
+  if (split) {
+    pendingRows = split.remainder;
+    yield shiftWorksheetRowsXml(
+      split.completeContent,
+      positioned.rowOffset,
+      positioned.columnOffset,
+    );
+  }
+
+  if (pendingRows.length > 0) {
+    throw new Error("Stream spool ended with an incomplete worksheet row.");
+  }
 }
 
-function appendShiftedWorksheetChunkRowsAndColumns(
-  rowMap: Map<number, string[]>,
-  rowHeights: Map<number, number>,
-  content: string,
-  rowOffset: number,
-  columnOffset: number,
-) {
-  const split = splitCompleteWorksheetRows(content);
-  if (!split) {
-    return content;
+/** One table's share of a worksheet row: its cells, in column order, as one XML string. */
+interface WorksheetRowPart {
+  rowIndex: number;
+  rowHeight?: number;
+  cells: string;
+}
+
+function parseWorksheetRows(content: string) {
+  const rows: WorksheetRowPart[] = [];
+  let position = 0;
+
+  for (;;) {
+    const start = content.indexOf("<row", position);
+    if (start === -1) return rows;
+    const openEnd = content.indexOf(">", start);
+    const end = content.indexOf("</row>", openEnd);
+    const open = content.slice(start, openEnd);
+    const rowNumber = open.match(/\br="(\d+)"/)?.[1];
+    if (openEnd === -1 || end === -1 || !rowNumber) {
+      throw new Error("Stream spool holds a malformed worksheet row.");
+    }
+    const parsedHeight = Number(open.match(/\bht="([^"]+)"/)?.[1]);
+    rows.push({
+      rowIndex: Number(rowNumber) - 1,
+      rowHeight: Number.isFinite(parsedHeight) ? parsedHeight : undefined,
+      cells: content.slice(openEnd + 1, end),
+    });
+    position = end + "</row>".length;
+  }
+}
+
+function rowMapParts(rowMap: Map<number, string[]>): WorksheetRowPart[] {
+  return [...rowMap.keys()]
+    .sort((left, right) => left - right)
+    .map((rowIndex) => ({ rowIndex, cells: sortWorksheetCells(rowMap.get(rowIndex)!).join("") }));
+}
+
+async function* tableRowParts(
+  positioned: PositionedStreamTable,
+  headerRows: Map<number, string[]>,
+  trailerRows: Map<number, string[]>,
+): AsyncGenerator<WorksheetRowPart[]> {
+  yield rowMapParts(headerRows);
+  for await (const rows of readShiftedTableRows(positioned)) {
+    yield parseWorksheetRows(rows);
+  }
+  yield rowMapParts(trailerRows);
+}
+
+class WorksheetRowCursor {
+  private batch: WorksheetRowPart[] = [];
+  private position = 0;
+
+  constructor(private readonly source: AsyncIterator<WorksheetRowPart[]>) {}
+
+  async peek() {
+    while (this.position >= this.batch.length) {
+      const next = await this.source.next();
+      if (next.done) return undefined;
+      this.batch = next.value;
+      this.position = 0;
+    }
+    return this.batch[this.position];
   }
 
-  for (const row of shiftedWorksheetRows(split.completeContent, rowOffset, columnOffset)) {
-    if (row.rowHeight !== undefined) {
-      rowHeights.set(row.rowIndex, Math.max(rowHeights.get(row.rowIndex) ?? 0, row.rowHeight));
+  take() {
+    this.position += 1;
+  }
+}
+
+const WORKSHEET_CELL = /<c\b[^>]*\/>|<c\b[^>]*>.*?<\/c>/gs;
+
+/**
+ * Writes the rows of tables that share sheet rows, such as tables placed side by side. Each table's
+ * spool is read in row order and the tables are merged one row at a time, so memory follows the
+ * number of tables, not the number of rows. Tables never share columns, so a row's cells are the
+ * tables' cells in column order. Pivot cells can land anywhere and replace a cell at the same ref.
+ */
+async function* mergeWorksheetRows(
+  positionedTables: PositionedStreamTable[],
+  conditionalFormatting: ReturnType<typeof buildPositionedConditionalFormatting>,
+  extras: WorksheetExtras | undefined,
+  textOverflow?: TextOverflowPolicy,
+): AsyncGenerator<Uint8Array> {
+  // Header and summary rows are built up front, in table order, as the summary conditional
+  // formatting must keep its order.
+  const sources = positionedTables.map((positioned) => {
+    const headerRows = new Map<number, string[]>();
+    const trailerRows = new Map<number, string[]>();
+    appendTableHeaderRows(headerRows, positioned, textOverflow);
+    appendTableTrailerRows(trailerRows, positioned, conditionalFormatting, textOverflow);
+    return { columnOffset: positioned.columnOffset, positioned, headerRows, trailerRows };
+  });
+  const cursors = sources
+    .sort((left, right) => left.columnOffset - right.columnOffset)
+    .map(
+      (source) =>
+        new WorksheetRowCursor(
+          tableRowParts(source.positioned, source.headerRows, source.trailerRows),
+        ),
+    );
+  const extraRowIndexes = [...(extras?.cells.keys() ?? [])].sort((left, right) => left - right);
+  let extraPosition = 0;
+  let pending = "";
+  const parts: WorksheetRowPart[] = [];
+
+  for (;;) {
+    let rowIndex = extraRowIndexes[extraPosition] ?? Number.POSITIVE_INFINITY;
+    for (const cursor of cursors) {
+      const part = await cursor.peek();
+      if (part && part.rowIndex < rowIndex) rowIndex = part.rowIndex;
+    }
+    if (rowIndex === Number.POSITIVE_INFINITY) break;
+
+    parts.length = 0;
+    let rowHeight: number | undefined;
+    for (const cursor of cursors) {
+      const part = await cursor.peek();
+      if (part?.rowIndex !== rowIndex) continue;
+      parts.push(part);
+      cursor.take();
+      if (part.rowHeight !== undefined) rowHeight = Math.max(rowHeight ?? 0, part.rowHeight);
     }
 
-    appendCells(rowMap, row.rowIndex, row.cells);
+    let cells: string | string[] = parts.map((part) => part.cells).join("");
+    if (extraRowIndexes[extraPosition] === rowIndex) {
+      extraPosition += 1;
+      const extraCells = extras!.cells.get(rowIndex)!;
+      const rowCells = parts.length === 0 ? [...extraCells] : (cells.match(WORKSHEET_CELL) ?? []);
+      if (parts.length > 0) upsertWorksheetCells(rowCells, extraCells);
+      cells = sortWorksheetCells(rowCells);
+    }
+
+    pending += xmlElement(
+      "row",
+      { r: rowIndex + 1, ht: rowHeight ?? getDefaultRowHeight(), customHeight: 1 },
+      cells,
+    );
+    if (pending.length >= ROW_CHUNK_CHARACTERS) {
+      yield encodeXml(pending);
+      pending = "";
+    }
   }
 
-  return split.remainder;
+  if (pending) yield encodeXml(pending);
 }
 
 function appendCells(rowMap: Map<number, string[]>, rowIndex: number, cells: string[]) {
