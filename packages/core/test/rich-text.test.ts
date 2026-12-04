@@ -77,8 +77,9 @@ describe("rich text", () => {
       unzipWorkbookEntries(createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array()),
       "xl/worksheets/sheet1.xml",
     );
-    // "Overdue since 3 days" is 20 characters; the column is 20 + 5 wide.
-    expect(sheet).toContain('<col min="2" max="2" width="25" customWidth="1"/>');
+    // "Overdue since 3 days" is 20 characters; the column is 20 + 5 wide, plus 2 for the default
+    // cell padding, which rich text gets like any text.
+    expect(sheet).toContain('<col min="2" max="2" width="27" customWidth="1"/>');
   });
 
   it("cuts rich text over the cell limit when textOverflow is truncate, keeping fonts", () => {

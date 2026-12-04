@@ -20,6 +20,8 @@ import {
   withTableDefaultHeaderStyle,
   withTableDefaultTitleStyle,
   withTableDefaultSummaryStyle,
+  withTableCellPadding,
+  summaryPaddingValue,
 } from "../styles/defaults";
 import {
   createWorksheetRowNode,
@@ -379,7 +381,9 @@ function writeTableIntoRowMap(
 
   if (table.title) {
     rowHeights.set(rowOffset, getDefaultRowHeight());
-    const titleStyleIndex = styles.addStyle(withTableDefaultTitleStyle(table.defaults));
+    const titleStyleIndex = styles.addStyle(
+      withTableCellPadding(table.defaults, withTableDefaultTitleStyle(table.defaults), table.title),
+    );
     writeCells(
       rowMap,
       rowOffset,
@@ -407,7 +411,13 @@ function writeTableIntoRowMap(
         columnOffset + cell.columnOffset,
         null,
         sharedStrings,
-        styles.addStyle(withTableDefaultGroupHeaderFillerStyle(table.defaults)),
+        styles.addStyle(
+          withTableCellPadding(
+            table.defaults,
+            withTableDefaultGroupHeaderFillerStyle(table.defaults),
+            null,
+          ),
+        ),
       ),
     ]);
   });
@@ -421,7 +431,13 @@ function writeTableIntoRowMap(
         columnOffset + cell.columnOffset,
         cell.value,
         sharedStrings,
-        styles.addStyle(withTableDefaultGroupHeaderStyle(table.defaults)),
+        styles.addStyle(
+          withTableCellPadding(
+            table.defaults,
+            withTableDefaultGroupHeaderStyle(table.defaults),
+            cell.value,
+          ),
+        ),
         undefined,
         textOverflow,
       ),
@@ -439,7 +455,13 @@ function writeTableIntoRowMap(
         columnOffset + columnIndex,
         column.headerLabel,
         sharedStrings,
-        styles.addStyle(withTableDefaultHeaderStyle(table.defaults, column.headerStyle)),
+        styles.addStyle(
+          withTableCellPadding(
+            table.defaults,
+            withTableDefaultHeaderStyle(table.defaults, column.headerStyle),
+            column.headerLabel,
+          ),
+        ),
         undefined,
         textOverflow,
       ),
@@ -448,7 +470,7 @@ function writeTableIntoRowMap(
 
   // The style callback still runs per cell; merging defaults and registering the style only run
   // when a column's resolved style changes.
-  const bodyStyles = new TableBodyStyles(styles, table.defaults);
+  const bodyStyles = new TableBodyStyles(styles, table.defaults, table.cellPadding);
 
   table.planner.rows.forEach((row, rowIndex) => {
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
@@ -481,6 +503,8 @@ function writeTableIntoRowMap(
           bodyStyles.resolve(columnIndex, {
             style: resolveDataCellStyle(table.planner.columns[columnIndex], cell, table.context),
             hyperlink: cell.hyperlink,
+            value: cell.value,
+            rowValue: (index) => row.cells[index]?.value,
           }),
           cell.hyperlink,
           textOverflow,
@@ -536,7 +560,13 @@ function writeTableIntoRowMap(
             sharedStrings,
             summary.unstyled
               ? undefined
-              : styles.addStyle(withTableDefaultSummaryStyle(table.defaults, summary.style)),
+              : styles.addStyle(
+                  withTableCellPadding(
+                    table.defaults,
+                    withTableDefaultSummaryStyle(table.defaults, summary.style),
+                    summaryPaddingValue(summary.value),
+                  ),
+                ),
             undefined,
             textOverflow,
           ),
@@ -599,9 +629,13 @@ function writeTableIntoRowMap(
             value,
             sharedStrings,
             styles.addStyle(
-              withTableDefaultSummaryStyle(
+              withTableCellPadding(
                 table.defaults,
-                typeof column.style === "function" ? undefined : column.style,
+                withTableDefaultSummaryStyle(
+                  table.defaults,
+                  typeof column.style === "function" ? undefined : column.style,
+                ),
+                value,
               ),
             ),
             undefined,

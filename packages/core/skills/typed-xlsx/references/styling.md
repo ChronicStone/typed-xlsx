@@ -92,6 +92,26 @@ export const accounts = createExcelSchema<{ name: string; arr: number }>()
 
 A theme on the table (`table(id, { theme })`) overrides the schema's for that table: one schema, several looks. Reuse a slot in a column with `theme.slot("header", overrides)`.
 
+### Cell padding
+
+Excel has no cell padding, so cells get an indent on the side their value is aligned to: text left, numbers, dates and number formulas right. Centred, boolean and empty cells, and any alignment you set, are left alone, and so are tables on a right-to-left sheet. A report formula whose result type can't be told (an `if` mixing text and numbers) is not padded. Auto widths include it. `cellPadding` is the level: `1` by default, `2`, or `0` to turn it off (same file as before padding existed). Set it on a theme or on a table's `defaults`; the table's `defaults` win.
+
+```ts
+import { createExcelSchema, createWorkbook, spreadsheetThemes } from "typed-xlsx";
+
+const roomy = spreadsheetThemes.classic.extend({ cellPadding: 2 });
+
+const people = createExcelSchema<{ name: string; age: number }>()
+  .theme(roomy)
+  .column("name", { accessor: "name" })
+  .column("age", { accessor: "age" })
+  .build();
+
+createWorkbook()
+  .sheet("People")
+  .table("people", { schema: people, rows: [], defaults: { cellPadding: 0 } });
+```
+
 ## Per-row styles
 
 `style` as a function receives `{ row, rowIndex, subRowIndex, ctx }`. It runs at export time.

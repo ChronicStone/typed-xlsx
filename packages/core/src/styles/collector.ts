@@ -193,6 +193,20 @@ function serializeCellControlExtension(style: CellStyle) {
   );
 }
 
+export interface StylesCheckpoint {
+  fonts: number;
+  fills: number;
+  borders: number;
+  xfs: number;
+  nextNumFmtId: number;
+}
+
+function dropFrom(entries: unknown[], indexByKey: Map<string, number>, length: number) {
+  if (entries.length === length) return;
+  entries.length = length;
+  for (const [key, index] of indexByKey) if (index >= length) indexByKey.delete(key);
+}
+
 export class StylesCollector {
   private readonly fonts: FontEntry[] = [{ key: "", value: { name: "Calibri", size: 11 } }];
   private readonly fills: FillEntry[] = [
@@ -225,6 +239,29 @@ export class StylesCollector {
         `typed-xlsx: a ${kind} was registered after styles.xml was written. This is a bug in typed-xlsx; please report it.`,
       );
     }
+  }
+
+  /** Marks the registered styles, so the ones a failed stream batch added can be dropped. */
+  checkpoint(): StylesCheckpoint {
+    return {
+      fonts: this.fonts.length,
+      fills: this.fills.length,
+      borders: this.borders.length,
+      xfs: this.xfs.length,
+      nextNumFmtId: this.nextNumFmtId,
+    };
+  }
+
+  /** Drops every cell style, font, fill, border and number format added since `checkpoint()`. */
+  rollback(checkpoint: StylesCheckpoint) {
+    dropFrom(this.fonts, this.fontMap, checkpoint.fonts);
+    dropFrom(this.fills, this.fillMap, checkpoint.fills);
+    dropFrom(this.borders, this.borderMap, checkpoint.borders);
+    dropFrom(this.xfs, this.xfMap, checkpoint.xfs);
+    for (const [format, id] of this.numFmtIds) {
+      if (id >= checkpoint.nextNumFmtId) this.numFmtIds.delete(format);
+    }
+    this.nextNumFmtId = checkpoint.nextNumFmtId;
   }
 
   /** The font of a registered cell style, which rich text runs build on. */

@@ -176,6 +176,34 @@ export function buildFormulaExpr<T extends object>(
   );
 }
 
+const formulaExprCache = new WeakMap<
+  object,
+  { ctx: SchemaContext | undefined; byColumnId: Map<string, FormulaExpr<string, string>> }
+>();
+
+// A table keeps one `columns` array and one context for all its rows. The formula callback
+// only sees DSL helpers and that context, so its expression is built once per table, not per row.
+export function getTableFormulaExpr<T extends object>(
+  columns: ResolvedColumn<T>[],
+  column: ResolvedColumn<T>,
+  formula: NonNullable<ResolvedColumn<T>["formula"]>,
+  ctx: SchemaContext | undefined,
+): FormulaExpr<string, string> {
+  let entry = formulaExprCache.get(columns);
+  if (!entry || entry.ctx !== ctx) {
+    entry = { ctx, byColumnId: new Map() };
+    formulaExprCache.set(columns, entry);
+  }
+
+  let expr = entry.byColumnId.get(column.id);
+  if (!expr) {
+    expr = buildFormulaExpr(formula, ctx);
+    entry.byColumnId.set(column.id, expr);
+  }
+
+  return expr;
+}
+
 export function invokeRowTransform<T extends object>(params: {
   transform: NonNullable<ResolvedColumn<T>["transform"]>;
   value: unknown;

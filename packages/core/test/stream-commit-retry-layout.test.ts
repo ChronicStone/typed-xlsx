@@ -6,31 +6,28 @@ import { unzipWorkbookEntries } from "./support/xlsx";
 
 type Line = { name: string; amounts: number[]; customer: { city: string }; when?: Date };
 
-// Styles are workbook-wide and a failed batch keeps the ones it registered (unused, but they shift
-// style ids), so only `styledSchema` lets a batch register a style the retry does not need.
-const buildSchema = (styled: boolean) =>
-  createExcelSchema<Line>()
-    .column("name", {
-      accessor: "name",
-      style: (line) => (styled && line.amounts.length > 1 ? { font: { bold: true } } : {}),
-    })
-    .column("city", { accessor: "customer.city" })
-    .column("amount", {
-      accessor: (line) => line.amounts,
-      summary: (s) => [
-        s.formula("sum"),
-        s.formula(({ column }) => column.rows().sum((row) => row.cells().average())),
-        s.cell({
-          init: () => 0,
-          step: (acc: number, line) => acc + line.amounts.length,
-          finalize: (acc) => acc,
-        }),
-      ],
-    })
-    .column("when", { accessor: ({ when }) => when ?? null })
-    .build();
-const styledSchema = buildSchema(true);
-const plainSchema = buildSchema(false);
+// `styledSchema` gives records with sub-rows a bold name, so a failed batch can register a style
+// the retry does not need.
+const styledSchema = createExcelSchema<Line>()
+  .column("name", {
+    accessor: "name",
+    style: (line) => (line.amounts.length > 1 ? { font: { bold: true } } : {}),
+  })
+  .column("city", { accessor: "customer.city" })
+  .column("amount", {
+    accessor: (line) => line.amounts,
+    summary: (s) => [
+      s.formula("sum"),
+      s.formula(({ column }) => column.rows().sum((row) => row.cells().average())),
+      s.cell({
+        init: () => 0,
+        step: (acc: number, line) => acc + line.amounts.length,
+        finalize: (acc) => acc,
+      }),
+    ],
+  })
+  .column("when", { accessor: ({ when }) => when ?? null })
+  .build();
 
 const line = (index: number, amounts: number[] = [index]): Line => ({
   name: `line-${index}`,
@@ -95,24 +92,31 @@ describe("stream commit retry in a titled side-by-side layout", () => {
     expect(sheet).toContain("<mergeCell ");
   });
 
+  it("registers a style again when the retry needs one the failed batch added", async () => {
+    // The bold style the failed batch registered is dropped, so the retry must not reuse its id.
+    const rows = [line(4, [4, 40]), line(5)];
+    const clean = await write([{ table: "left", rows }]);
+    const retried = await write([
+      { table: "left", rows: [line(4, [4, 40]), badLine(5)], fails: true },
+      { table: "left", rows },
+    ]);
+
+    expectSameParts(retried, clean);
+  });
+
   it("writes the same workbook when the retry no longer has the failed batch's sub-rows", async () => {
-    const clean = await write(
-      [
-        { table: "left", rows: single(1, 3) },
-        { table: "left", rows: single(4, 3) },
-        { table: "right", rows: single(100, 2) },
-      ],
-      plainSchema,
-    );
-    const retried = await write(
-      [
-        { table: "left", rows: single(1, 3) },
-        { table: "left", rows: [line(4, [4, 40, 400]), badLine(5)], fails: true },
-        { table: "left", rows: single(4, 3) },
-        { table: "right", rows: single(100, 2) },
-      ],
-      plainSchema,
-    );
+    // The failed batch registered a bold style for its record with sub-rows; the retry drops it.
+    const clean = await write([
+      { table: "left", rows: single(1, 3) },
+      { table: "left", rows: single(4, 3) },
+      { table: "right", rows: single(100, 2) },
+    ]);
+    const retried = await write([
+      { table: "left", rows: single(1, 3) },
+      { table: "left", rows: [line(4, [4, 40, 400]), badLine(5)], fails: true },
+      { table: "left", rows: single(4, 3) },
+      { table: "right", rows: single(100, 2) },
+    ]);
 
     expectSameParts(retried, clean);
   });
