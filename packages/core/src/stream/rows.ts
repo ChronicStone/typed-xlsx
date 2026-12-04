@@ -19,7 +19,12 @@ import {
   type SubRowGroups,
 } from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
-import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
+import {
+  estimateRowHeight,
+  measurePrimitiveValue,
+  resolveColumnWidth,
+  staticColumnNumFmt,
+} from "../planner/metrics";
 import { withPaddingWidth } from "../styles/padding";
 import type { CellStyle, FontStyle } from "../styles/types";
 import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
@@ -482,7 +487,11 @@ export function updateColumnWidthStats<T extends object>(params: {
     const paddingWidth = params.paddingWidths?.get(column.id) ?? 0;
     const measured = Math.max(
       ...(params.expandedRow.valuesByColumn[columnIndex] ?? []).map((value) =>
-        withPaddingWidth(measurePrimitiveValue(getCellPrimitiveValue(value)), value, paddingWidth),
+        withPaddingWidth(
+          measurePrimitiveValue(getCellPrimitiveValue(value), staticColumnNumFmt(column)),
+          value,
+          paddingWidth,
+        ),
       ),
       ...(params.expandedRow.imagesByColumn?.[columnIndex] ?? []).map((image) =>
         image ? imageWidthToColumnWidth(image) : 0,

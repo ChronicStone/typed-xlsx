@@ -19,7 +19,12 @@ import {
 import { createSummaryRuntime } from "../summary/runtime";
 import { normalizeSummaryInput } from "../summary/builder";
 import { withPaddingWidth } from "../styles/padding";
-import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "./metrics";
+import {
+  estimateRowHeight,
+  measurePrimitiveValue,
+  resolveColumnWidth,
+  staticColumnNumFmt,
+} from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
 import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
@@ -672,7 +677,7 @@ export function planRows<T extends object>(
       const measuredWidth = Math.max(
         ...values.map((value) =>
           withPaddingWidth(
-            measurePrimitiveValue(getCellPrimitiveValue(value)),
+            measurePrimitiveValue(getCellPrimitiveValue(value), staticColumnNumFmt(column)),
             value,
             paddingWidth,
           ),
