@@ -17,19 +17,23 @@ import {
   pivotValueOf,
   type WorksheetExtras,
 } from "./internal/pivots";
+import { PIVOT_TABLE_RELATIONSHIP, writePivotTableRelationshipsXml } from "../ooxml/pivot";
+import { writeWorkbookXml, type WorkbookSheetEntry } from "../ooxml/workbook";
+import { writeWorksheetPrintSetup, writeWorksheetProperties } from "../ooxml/print";
+import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import {
-  PIVOT_TABLE_RELATIONSHIP,
-  writePivotTableRelationshipsXml,
-  writeWorkbookPivotCachesXml,
-} from "../ooxml/pivot";
+  buildPrintTitlesDefinedName,
+  resolveSheetSetup,
+  type SheetSetupInput,
+  type WorkbookDefinedName,
+} from "./internal/sheet-setup";
 import {
   writeExcelTableXml,
   writeWorksheetRelationshipsXml,
   writeWorksheetTableParts,
   type WorksheetTablePart,
 } from "../ooxml/table";
-import { xmlDocument, xmlElement, xmlSelfClosing, xstring } from "../ooxml/xml";
-import { hashExcelProtectionPassword } from "../ooxml/protection";
+import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
 import { appendExpandedRowXml, expandCommittedRow, updateColumnWidthStats } from "../stream/rows";
 import type {
   PrimitiveCellValue,
@@ -43,7 +47,6 @@ import type {
   PlannedSummaryCell,
   ResolvedSheetProtectionOptions,
   SheetLayoutOptions,
-  SheetProtectionInput,
   SheetViewOptions,
   StreamSheetSpool,
   StreamSpoolFactory,
@@ -54,11 +57,7 @@ import type {
   TableSelection,
   WorkbookProtectionInput,
 } from "./types";
-import {
-  resolveSheetProtection,
-  resolveWorkbookProtection,
-  serializeExcelTotalsRowFormula,
-} from "./types";
+import { resolveWorkbookProtection, serializeExcelTotalsRowFormula } from "./types";
 import { applyColumnSelection } from "./internal/selection";
 import type { SummaryResolvedValue } from "../summary/runtime";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
@@ -273,6 +272,8 @@ interface StreamSheetFinalization {
   pivots: StreamPivotPlan[];
   protection?: ResolvedSheetProtectionOptions;
   view?: SheetViewOptions;
+  state?: SheetVisibility;
+  print?: SheetPrintOptions;
 }
 
 function buildPositionedConditionalFormatting(
@@ -919,6 +920,8 @@ class StreamSheetBuilder {
     private readonly view?: SheetViewOptions,
     private readonly protection?: ResolvedSheetProtectionOptions,
     private readonly excelTableNames = createExcelTableNameRegistry(),
+    private readonly state?: SheetVisibility,
+    private readonly print?: SheetPrintOptions,
   ) {}
 
   async table<
@@ -1015,6 +1018,8 @@ class StreamSheetBuilder {
       name: this.name,
       protection: this.protection,
       view: this.view,
+      state: this.state,
+      print: this.print,
       tables,
       charts: [...this.charts],
       pivots: [...this.pivots],
@@ -1080,15 +1085,12 @@ export class StreamWorkbookBuilder {
     );
   }
 
-  sheet(
-    name: string,
-    options?: SheetLayoutOptions & SheetViewOptions & { protection?: SheetProtectionInput },
-  ) {
+  sheet(name: string, options?: SheetSetupInput) {
     if (this.disposed) {
       throw new Error("Stream workbook has been disposed.");
     }
 
-    const { tablesPerRow, tableColumnGap, tableRowGap, protection, ...view } = options ?? {};
+    const setup = resolveSheetSetup(name, options);
     const builder = new StreamSheetBuilder(
       name,
       this.spoolFactory,
@@ -1096,14 +1098,12 @@ export class StreamWorkbookBuilder {
       this.styles,
       this.stringMode,
       this.textOverflow,
-      {
-        tablesPerRow,
-        tableColumnGap,
-        tableRowGap,
-      },
-      view,
-      resolveSheetProtection(protection),
+      setup.layout,
+      setup.view,
+      setup.protection,
       this.excelTableNames,
+      setup.state,
+      setup.print,
     );
     this.sheets.push(builder);
     return builder;
@@ -1139,7 +1139,8 @@ export class StreamWorkbookBuilder {
     const finalizedSheets = (await Promise.all(
       this.sheets.map((sheet) => sheet.finalize()),
     )) as StreamSheetFinalization[];
-    const workbookSheetDefs: Array<{ name: string; id: number }> = [];
+    const workbookSheetDefs: WorkbookSheetEntry[] = [];
+    const definedNames: WorkbookDefinedName[] = [];
     const worksheetParts: StreamWorksheetPart[] = [];
     const worksheetRelationshipParts: StreamWorksheetPart[] = [];
     const tableParts: StreamWorksheetPart[] = [];
@@ -1235,10 +1236,14 @@ export class StreamWorkbookBuilder {
           : undefined;
 
       const worksheetName = worksheetNames[worksheetIndex - 1] ?? `Sheet ${worksheetIndex}`;
-      workbookSheetDefs.push({
-        name: worksheetName,
-        id: worksheetIndex,
+      workbookSheetDefs.push({ name: worksheetName, state: sheet.state });
+      const printTitles = buildPrintTitlesDefinedName({
+        sheetIndex: worksheetIndex - 1,
+        worksheetName,
+        print: sheet.print,
+        positionedTables,
       });
+      if (printTitles) definedNames.push(printTitles);
       worksheetParts.push({
         path: `xl/worksheets/sheet${worksheetIndex}.xml`,
         source: streamWorksheetXml(
@@ -1303,7 +1308,12 @@ export class StreamWorkbookBuilder {
     const parts = [
       {
         path: "xl/workbook.xml",
-        source: writeStreamWorkbookXml(workbookSheetDefs, this.protection, pivotCount),
+        source: writeWorkbookXml({
+          sheets: workbookSheetDefs,
+          protection: this.protection,
+          definedNames,
+          pivotCount,
+        }),
       },
       {
         path: "xl/styles.xml",
@@ -1540,6 +1550,7 @@ async function* streamWorksheetXml(
   yield encodeXml(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<worksheet${writeWorksheetRootAttributes(sparklineGroups.length > 0)}>` +
+      writeWorksheetProperties({ tabColor: sheet.view?.tabColor, print: sheet.print }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
       `${writeWorksheetViews(sheet.view)}` +
       `${xmlSelfClosing("sheetFormatPr", { defaultRowHeight: getDefaultRowHeight() })}` +
@@ -1567,7 +1578,7 @@ async function* streamWorksheetXml(
   }
 
   yield encodeXml(
-    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
+    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
   );
 }
 
@@ -1920,48 +1931,6 @@ function getSummaryStyleIndex(table: StreamTableFinalization, target: PlannedSum
   );
 
   return index >= 0 ? table.summaryStyleIndexes[index] : undefined;
-}
-
-function writeStreamWorkbookXml(
-  sheets: Array<{ name: string; id: number }>,
-  protection?: StreamWorkbookProtection,
-  pivotCount = 0,
-) {
-  return xmlDocument(
-    "workbook",
-    {
-      xmlns: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-      "xmlns:r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-    },
-    [
-      protection
-        ? xmlSelfClosing("workbookProtection", {
-            lockStructure: protection.lockStructure ? 1 : undefined,
-            lockWindows: protection.lockWindows ? 1 : undefined,
-            workbookPassword: protection.workbookPassword
-              ? hashExcelProtectionPassword(protection.workbookPassword)
-              : undefined,
-          })
-        : "",
-      xmlElement(
-        "sheets",
-        undefined,
-        sheets.map((sheet) =>
-          xmlSelfClosing("sheet", {
-            name: xstring(sheet.name),
-            sheetId: sheet.id,
-            "r:id": `rId${sheet.id}`,
-          }),
-        ),
-      ),
-      xmlSelfClosing("calcPr", {
-        calcMode: "auto",
-        fullCalcOnLoad: 1,
-        forceFullCalc: 1,
-      }),
-      writeWorkbookPivotCachesXml(pivotCount),
-    ],
-  );
 }
 
 function writeStreamColumns(

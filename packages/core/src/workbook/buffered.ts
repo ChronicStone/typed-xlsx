@@ -9,13 +9,14 @@ import type {
   BufferedTablePlan,
   BufferedWorkbookPlan,
   SheetLayoutOptions,
-  SheetProtectionInput,
   SheetViewOptions,
   WorkbookProtectionInput,
   WorksheetHyperlink,
   WorksheetImage,
 } from "./types";
 import { resolveSheetProtection as resolveProtection, resolveWorkbookProtection } from "./types";
+import { resolveSheetSetup, type SheetSetupInput } from "./internal/sheet-setup";
+import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import { applyColumnSelection } from "./internal/selection";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
@@ -217,21 +218,21 @@ class BufferedSheetBuilder {
   private layout: SheetLayoutOptions | undefined;
   private view: SheetViewOptions | undefined;
   private protection: ReturnType<typeof resolveProtection> | undefined;
+  private state: SheetVisibility | undefined;
+  private print: SheetPrintOptions | undefined;
 
   constructor(
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
   ) {}
 
-  options(options: SheetLayoutOptions & SheetViewOptions & { protection?: SheetProtectionInput }) {
-    const { tablesPerRow, tableColumnGap, tableRowGap, protection, ...view } = options;
-    this.layout = {
-      tablesPerRow,
-      tableColumnGap,
-      tableRowGap,
-    };
-    this.view = view;
-    this.protection = resolveProtection(protection);
+  options(options: SheetSetupInput) {
+    const setup = resolveSheetSetup(this.name, options);
+    this.layout = setup.layout;
+    this.view = setup.view;
+    this.protection = setup.protection;
+    this.state = setup.state;
+    this.print = setup.print;
     return this;
   }
 
@@ -266,6 +267,8 @@ class BufferedSheetBuilder {
       layout: this.layout,
       view: this.view,
       protection: this.protection,
+      ...(this.state ? { state: this.state } : {}),
+      ...(this.print ? { print: this.print } : {}),
       tables,
       ...(this.charts.length > 0 ? { charts: [...this.charts] } : {}),
       ...(this.pivots.length > 0 ? { pivots: [...this.pivots] } : {}),

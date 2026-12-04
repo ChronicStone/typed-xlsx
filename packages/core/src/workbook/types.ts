@@ -12,7 +12,8 @@ import type { PlannerResult } from "../planner/rows";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { SummaryResolvedValue } from "../summary/runtime";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
-import type { CellStyle } from "../styles/types";
+import type { CellStyle, ColorStyle } from "../styles/types";
+import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
@@ -242,6 +243,12 @@ export interface SheetLayoutOptions {
 export interface SheetViewOptions {
   rightToLeft?: boolean;
   freezePane?: FreezePane;
+  /** Shows the cell gridlines on screen. @defaultValue true */
+  showGridLines?: boolean;
+  /** Zoom in percent, from 10 to 400. @defaultValue 100 */
+  zoom?: number;
+  /** Color of the sheet's tab, as hex: `{ rgb: "1F6FEB" }`. */
+  tabColor?: ColorStyle;
 }
 
 export interface SheetProtectionOptions {
@@ -399,6 +406,8 @@ export interface BufferedSheetPlan {
   layout?: SheetLayoutOptions;
   view?: SheetViewOptions;
   protection?: ResolvedSheetProtectionOptions;
+  state?: SheetVisibility;
+  print?: SheetPrintOptions;
   tables: BufferedTablePlan<any>[];
   charts?: ChartPlan[];
   pivots?: PivotPlan[];

@@ -154,6 +154,17 @@ export type {
   TypedPath,
 } from "./index-internal";
 export { conditionalStyle } from "./styles/conditional-types";
+export { headerFooter } from "./print/types";
+export type {
+  HeaderFooterField,
+  HeaderFooterSections,
+  HeaderFooterText,
+  PaperSize,
+  PrintFitTo,
+  PrintMargins,
+  SheetPrintOptions,
+  SheetVisibility,
+} from "./print/types";
 export { validation } from "./validation/types";
 export { defineSpreadsheetTheme, spreadsheetThemes } from "./styles/theme";
 export type {

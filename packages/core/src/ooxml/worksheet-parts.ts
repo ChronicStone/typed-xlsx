@@ -38,8 +38,17 @@ export function writeWorksheetViews(view?: SheetViewOptions) {
     workbookViewId: 0,
   };
 
+  if (view?.showGridLines === false) {
+    attributes.showGridLines = 0;
+  }
+
   if (view?.rightToLeft) {
     attributes.rightToLeft = 1;
+  }
+
+  if (view?.zoom !== undefined) {
+    attributes.zoomScale = view.zoom;
+    attributes.zoomScaleNormal = view.zoom;
   }
 
   const children: string[] = [];

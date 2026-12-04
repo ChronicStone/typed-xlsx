@@ -37,6 +37,7 @@ import {
 } from "./worksheet-parts";
 import { writeExcelTableXml, writeWorksheetTableParts, type WorksheetTablePart } from "./table";
 import { writeWorksheetDrawing } from "./drawing";
+import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
 import {
   buildWorksheetSparklineGroups,
   worksheetSparklineNamespaceAttributes,
@@ -178,6 +179,7 @@ export function serializeWorksheet(
         ...worksheetSparklineNamespaceAttributes(sparklineGroups.length > 0),
       },
       [
+        writeWorksheetProperties({ tabColor: sheet.view?.tabColor, print: sheet.print }),
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
@@ -193,6 +195,7 @@ export function serializeWorksheet(
         writeWorksheetConditionalFormatting(conditionalFormatting, styles),
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
+        writeWorksheetPrintSetup(sheet.print),
         writeWorksheetDrawing(
           images.length > 0 || (sheet.charts?.length ?? 0) > 0 ? "rIdDrawing1" : undefined,
         ),

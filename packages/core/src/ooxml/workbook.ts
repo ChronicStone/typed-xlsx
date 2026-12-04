@@ -2,7 +2,14 @@ import type { BufferedWorkbookPlan, ResolvedWorkbookProtectionOptions } from "..
 import { createSharedStringsCollector, writeSharedStringsXml } from "./shared-strings";
 import { serializeWorksheet } from "./worksheet";
 import { StylesCollector } from "../styles/collector";
-import { xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
+import { formulaText, xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
+import type { SheetVisibility } from "../print/types";
+import {
+  assertVisibleSheet,
+  buildPrintTitlesDefinedName,
+  type WorkbookDefinedName,
+} from "../workbook/internal/sheet-setup";
+import { layoutTables } from "../workbook/internal/layout";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
 import { hashExcelProtectionPassword } from "./protection";
@@ -40,12 +47,24 @@ export interface BufferedWorkbookXml {
   binaryParts: WorkbookBinaryPart[];
 }
 
-function writeWorkbookXml(plan: BufferedWorkbookPlan, pivotCount: number) {
-  const sheetNames = buildWorksheetNames(plan.sheets.map((sheet) => sheet.name));
-  const sheets = sheetNames.map((sheetName, index) =>
+export interface WorkbookSheetEntry {
+  name: string;
+  state?: SheetVisibility;
+}
+
+/** `xl/workbook.xml` for both builders. Sheet names are the final, cleaned ones. */
+export function writeWorkbookXml(params: {
+  sheets: WorkbookSheetEntry[];
+  protection?: ResolvedWorkbookProtectionOptions;
+  definedNames?: WorkbookDefinedName[];
+  pivotCount: number;
+}) {
+  assertVisibleSheet(params.sheets);
+  const sheets = params.sheets.map((sheet, index) =>
     xmlSelfClosing("sheet", {
-      name: xstring(sheetName),
+      name: xstring(sheet.name),
       sheetId: index + 1,
+      state: sheet.state && sheet.state !== "visible" ? sheet.state : undefined,
       "r:id": `rId${index + 1}`,
     }),
   );
@@ -57,11 +76,45 @@ function writeWorkbookXml(plan: BufferedWorkbookPlan, pivotCount: number) {
       "xmlns:r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     },
     [
-      writeWorkbookProtectionXml(plan.protection),
+      writeWorkbookProtectionXml(params.protection),
+      writeWorkbookViewsXml(params.sheets),
       xmlElement("sheets", undefined, sheets),
+      writeDefinedNamesXml(params.definedNames ?? []),
       writeWorkbookCalculationXml(),
-      writeWorkbookPivotCachesXml(pivotCount),
+      writeWorkbookPivotCachesXml(params.pivotCount),
     ],
+  );
+}
+
+/** Excel opens on the active tab, which must be visible: point it at the first visible sheet. */
+function writeWorkbookViewsXml(sheets: WorkbookSheetEntry[]) {
+  const firstVisible = sheets.findIndex((sheet) => !sheet.state || sheet.state === "visible");
+  if (firstVisible <= 0) return "";
+
+  return xmlElement(
+    "bookViews",
+    undefined,
+    xmlSelfClosing("workbookView", { firstSheet: firstVisible, activeTab: firstVisible }),
+  );
+}
+
+function writeDefinedNamesXml(definedNames: WorkbookDefinedName[]) {
+  if (definedNames.length === 0) return "";
+
+  return xmlElement(
+    "definedNames",
+    undefined,
+    definedNames.map((definedName) =>
+      xmlElement(
+        "definedName",
+        {
+          name: definedName.name,
+          localSheetId: definedName.localSheetId,
+          hidden: definedName.hidden ? 1 : undefined,
+        },
+        formulaText(definedName.value),
+      ),
+    ),
   );
 }
 
@@ -187,6 +240,16 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     tableIndex += serialized.tableParts.length;
   });
 
+  const definedNames = plan.sheets.flatMap((sheet, sheetIndex) => {
+    const printTitles = buildPrintTitlesDefinedName({
+      sheetIndex,
+      worksheetName: sheetNames[sheetIndex]!,
+      print: sheet.print,
+      positionedTables: layoutTables({ layout: sheet.layout, tables: sheet.tables }),
+    });
+    return printTitles ? [printTitles] : [];
+  });
+
   const featurePropertyBagParts: WorkbookXmlPart[] = styles.hasFeaturePropertyBag()
     ? [
         {
@@ -200,7 +263,15 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     parts: [
       {
         path: "xl/workbook.xml",
-        xml: writeWorkbookXml(plan, pivotCount),
+        xml: writeWorkbookXml({
+          sheets: plan.sheets.map((sheet, sheetIndex) => ({
+            name: sheetNames[sheetIndex]!,
+            state: sheet.state,
+          })),
+          protection: plan.protection,
+          definedNames,
+          pivotCount,
+        }),
       },
       {
         path: "xl/styles.xml",
