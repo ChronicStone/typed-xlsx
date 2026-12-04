@@ -549,7 +549,7 @@ export function createSummaryBindings<T extends object>(
 
 export function planRows<T extends object>(
   schema: SchemaDefinition<T, any, any, any, any, any>,
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
   schema: {
@@ -559,11 +559,11 @@ export function planRows<T extends object>(
     context?: SchemaContext;
     textOverflow?: TextOverflowPolicy;
   },
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
   schema: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T> {
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
   const excelTableName = isResolvedColumnsInput(schema) ? schema.excelTableName : undefined;

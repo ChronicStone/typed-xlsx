@@ -64,7 +64,7 @@ export function groupSummaryRows(summaries: PlannedSummaryCell[]) {
 
 export function computeSummaries<T extends object>(
   columns: ResolvedColumn<T>[],
-  rows: T[],
+  rows: readonly T[],
   context?: unknown,
 ): PlannedSummaryCell[] {
   const summaryBindings = createSummaryBindings(columns);

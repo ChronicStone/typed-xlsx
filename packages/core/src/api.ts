@@ -385,7 +385,7 @@ export type WorkbookStreamResolvedTableOptions<
     : never;
 
 export interface WorkbookCommitBatch<TRow extends object> {
-  rows: TRow[];
+  rows: readonly TRow[];
 }
 
 /**
