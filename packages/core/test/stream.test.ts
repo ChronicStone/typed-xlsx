@@ -109,7 +109,7 @@ describe("stream builder", () => {
     await workbook.dispose();
   });
 
-  it("preserves already processed rows when a later row fails", async () => {
+  it("writes none of a batch's rows when a later row fails", async () => {
     const schema = Internal.SchemaBuilder.create<{ name: string }>()
       .column("name", {
         accessor: (row) => {
@@ -128,6 +128,8 @@ describe("stream builder", () => {
     await expect(table.commit({ rows: [{ name: "first" }, { name: "invalid" }] })).rejects.toThrow(
       "Invalid row",
     );
+    expect(spoolFactory.spools.get("Rows:rows")!.toString()).not.toContain("<t>first</t>");
+    await table.commit({ rows: [{ name: "first" }] });
     expect(spoolFactory.spools.get("Rows:rows")!.toString()).toContain("<t>first</t>");
     await workbook.dispose();
   });

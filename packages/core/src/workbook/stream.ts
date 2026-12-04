@@ -312,6 +312,10 @@ class StreamTableBuilder<
   private readonly bodyStyles: TableBodyStyles;
   private readonly pivots: PivotAccumulator[] = [];
   private sealed = false;
+  /** Set when a commit failed after rows reached the spool: the table cannot be written any more. */
+  private failure: { error: unknown } | undefined;
+  /** Spool writes of committed batches, chained so batches land in call order. */
+  private writes: Promise<void> = Promise.resolve();
   private sheetName = "";
   private headerRows: number | undefined;
 
@@ -452,12 +456,14 @@ class StreamTableBuilder<
     assertColumnCount(sheetName, this.state.columns.length);
   }
 
+  /**
+   * Commits one batch atomically. Every row is expanded and serialized before anything reaches the
+   * spool, so a batch that throws (a bad value, a limit, a callback) leaves the table as it was and
+   * can be retried. A failure while writing to the spool cannot be undone: the table then rejects
+   * every later commit, and the workbook refuses to finish, both naming the original cause.
+   */
   async commit(batch: StreamTableCommit<T>) {
-    if (this.sealed) {
-      throw new Error(
-        `Cannot commit rows to table '${this.state.tableId}': the workbook has already been finalized.`,
-      );
-    }
+    this.assertWritable();
 
     const headerRows = (this.headerRows ??= this.state.excelTable
       ? 1
@@ -466,13 +472,12 @@ class StreamTableBuilder<
           title: this.state.title,
           render: this.state.render,
         }).headerHeight);
+    const chunks: Uint8Array[] = [];
+    const pivotRows: Array<(column: number) => ReturnType<typeof pivotValueOf>> = [];
     let pendingXml = "";
-    const flush = async () => {
-      if (!pendingXml) return;
-      const chunk = encodeRowChunk(pendingXml);
-      pendingXml = "";
-      await this.state.spool.append(chunk);
-    };
+    // Everything below is synchronous until the batch is fully planned, so concurrent commits
+    // cannot interleave their state changes.
+    const checkpoint = this.checkpoint();
 
     try {
       for (const row of batch.rows) {
@@ -498,9 +503,7 @@ class StreamTableBuilder<
               `Pivot "${this.pivots[0]!.definition.id}": table "${this.state.tableId}" expands rows into sub-rows, which pivots do not support.`,
             );
           }
-          for (const pivot of this.pivots) {
-            pivot.add((column) => pivotValueOf(expanded.valuesByColumn[column]?.[0]));
-          }
+          pivotRows.push((column) => pivotValueOf(expanded.valuesByColumn[column]?.[0]));
         }
         this.state.logicalRowBounds?.push({
           logicalRowHeight: expanded.height,
@@ -595,12 +598,97 @@ class StreamTableBuilder<
         this.state.committedLogicalRows += 1;
         this.state.committedPhysicalRows += expanded.height;
         if (pendingXml.length >= ROW_CHUNK_CHARACTERS) {
-          await flush();
+          chunks.push(encodeRowChunk(pendingXml));
+          pendingXml = "";
         }
       }
-    } finally {
-      await flush();
+      if (pendingXml) chunks.push(encodeRowChunk(pendingXml));
+    } catch (error) {
+      this.restore(checkpoint);
+      throw error;
     }
+
+    const write = this.writes.then(async () => {
+      // A batch planned before the workbook was sealed still lands; only a failed write stops it.
+      if (this.failure) this.assertWritable();
+      try {
+        for (const chunk of chunks) {
+          await this.state.spool.append(chunk);
+        }
+        for (const pivot of this.pivots) {
+          for (const valueOf of pivotRows) pivot.add(valueOf);
+        }
+      } catch (error) {
+        this.failure ??= { error };
+        throw error;
+      }
+    });
+    this.writes = write.catch(() => {});
+    await write;
+  }
+
+  /** Resolves once every commit already started has reached the spool. */
+  async drain() {
+    await this.writes;
+  }
+
+  private assertWritable() {
+    if (this.failure) {
+      const cause = this.failure.error;
+      throw new Error(
+        `Cannot use table '${this.state.tableId}': an earlier commit failed while writing rows (${cause instanceof Error ? cause.message : String(cause)}). Start a new workbook.`,
+        { cause },
+      );
+    }
+    if (this.sealed) {
+      throw new Error(
+        `Cannot commit rows to table '${this.state.tableId}': the workbook has already been finalized.`,
+      );
+    }
+  }
+
+  /** Captures what a batch changes, so a batch that throws can be undone. Cost is per column, not per row. */
+  private checkpoint() {
+    const state = this.state;
+    return {
+      committedLogicalRows: state.committedLogicalRows,
+      committedPhysicalRows: state.committedPhysicalRows,
+      logicalRowBounds: state.logicalRowBounds?.length,
+      merges: state.merges.length,
+      hyperlinks: state.hyperlinks.length,
+      images: state.images.length,
+      autoFilter: state.autoFilter,
+      // Reducers return the next accumulator, so keeping the previous values is enough.
+      accumulators: state.summaryBindings.map((binding) => binding.runtime.accumulator),
+      columnWidths: new Map(state.stats.columnWidths),
+      totalsRowStats: [...state.totalsRowStatsByColumnId.values()].map((stats) => ({
+        stats,
+        copy: { ...stats },
+        values: stats.values?.length,
+      })),
+      sharedStrings: this.sharedStrings.checkpoint(),
+    };
+  }
+
+  private restore(checkpoint: ReturnType<typeof this.checkpoint>) {
+    const state = this.state;
+    state.committedLogicalRows = checkpoint.committedLogicalRows;
+    state.committedPhysicalRows = checkpoint.committedPhysicalRows;
+    if (state.logicalRowBounds) state.logicalRowBounds.length = checkpoint.logicalRowBounds ?? 0;
+    state.merges.length = checkpoint.merges;
+    state.hyperlinks.length = checkpoint.hyperlinks;
+    state.images.length = checkpoint.images;
+    state.autoFilter = checkpoint.autoFilter;
+    state.summaryBindings.forEach((binding, index) => {
+      binding.runtime.accumulator = checkpoint.accumulators[index];
+    });
+    state.stats.columnWidths.clear();
+    checkpoint.columnWidths.forEach((width, id) => state.stats.columnWidths.set(id, width));
+    for (const { stats, copy, values } of checkpoint.totalsRowStats) {
+      Object.assign(stats, copy);
+      if (stats.values && values !== undefined) stats.values.length = values;
+    }
+    this.sharedStrings.rollback(checkpoint.sharedStrings);
   }
 
   finalizeSummaries(): PlannedSummaryCell[] {
@@ -612,6 +700,7 @@ class StreamTableBuilder<
   }
 
   getFinalization(): StreamTableFinalization {
+    if (this.failure) this.assertWritable();
     const summaries = this.finalizeSummaries();
     return {
       tableId: this.state.tableId,
@@ -849,6 +938,7 @@ class StreamSheetBuilder {
   async finalize() {
     for (const table of this.tables) {
       table.seal();
+      await table.drain();
     }
 
     const tables = this.tables.map((table) => ({
@@ -1759,6 +1849,8 @@ const tablelessSharedStrings: SharedStringsCollector = {
   add: () => 0,
   count: () => 0,
   values: () => [],
+  checkpoint: () => 0,
+  rollback: () => {},
 };
 
 function createDisabledSharedStrings(): SharedStringsCollector {

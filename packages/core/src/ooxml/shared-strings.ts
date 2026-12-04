@@ -4,6 +4,10 @@ export interface SharedStringsCollector {
   add(value: string): number;
   count(): number;
   values(): string[];
+  /** Marks the current state, so strings added by a batch that fails can be dropped. */
+  checkpoint(): number;
+  /** Drops every string added since `checkpoint()`. */
+  rollback(checkpoint: number): void;
 }
 
 export function createSharedStringsCollector(): SharedStringsCollector {
@@ -25,6 +29,15 @@ export function createSharedStringsCollector(): SharedStringsCollector {
     },
     values() {
       return [...values];
+    },
+    checkpoint() {
+      return values.length;
+    },
+    rollback(checkpoint: number) {
+      for (let next = checkpoint; next < values.length; next += 1) {
+        index.delete(values[next]!);
+      }
+      values.length = checkpoint;
     },
   };
 }
