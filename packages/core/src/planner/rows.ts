@@ -20,6 +20,7 @@ import { createSummaryRuntime } from "../summary/runtime";
 import { normalizeSummaryInput } from "../summary/builder";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "./metrics";
 import type { CellStyle } from "../styles/types";
+import { reuseCellStyle } from "../styles/internal";
 import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
@@ -197,6 +198,9 @@ function invokeRowFormat<T extends object>(params: {
   });
 }
 
+// The merged style of a column whose style and number format do not depend on the row.
+const staticColumnStyles = new WeakMap<object, CellStyle | undefined>();
+
 export function resolveColumnCellStyle<T extends object>(params: {
   column: ResolvedColumn<T>;
   row: T;
@@ -204,6 +208,12 @@ export function resolveColumnCellStyle<T extends object>(params: {
   subRowIndex: number;
   ctx?: SchemaContext;
 }): CellStyle | undefined {
+  const isStatic =
+    typeof params.column.style !== "function" && typeof params.column.format !== "function";
+  if (isStatic && staticColumnStyles.has(params.column)) {
+    return staticColumnStyles.get(params.column);
+  }
+
   const baseStyle =
     typeof params.column.style === "function"
       ? invokeRowStyle({
@@ -225,14 +235,21 @@ export function resolveColumnCellStyle<T extends object>(params: {
         })
       : params.column.format;
 
-  if (!baseStyle && !numberFormat) {
-    return undefined;
+  // Without a number format the style is used as returned; writers only read it.
+  const style =
+    !baseStyle && !numberFormat
+      ? undefined
+      : numberFormat
+        ? { ...(baseStyle ?? {}), numFmt: numberFormat }
+        : baseStyle;
+
+  if (isStatic) {
+    const reused = style && reuseCellStyle({ ...style });
+    staticColumnStyles.set(params.column, reused);
+    return reused;
   }
 
-  return {
-    ...(baseStyle ?? {}),
-    ...(numberFormat ? { numFmt: numberFormat } : {}),
-  };
+  return style;
 }
 
 function invokeRowImageValue<T extends object>(params: {

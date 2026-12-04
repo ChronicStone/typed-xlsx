@@ -19,7 +19,7 @@ import {
 } from "../styles/conditional-types";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
-import { withCellControl } from "../styles/internal";
+import { reuseCellStyle, withCellControl } from "../styles/internal";
 import { deepMerge } from "../styles/merge";
 import type { LazyText } from "../text";
 import type { ValidationInput } from "../validation/types";
@@ -1673,11 +1673,24 @@ function normalizeBadgeStyle<T extends object, TContext extends SchemaContext>(
   variants?: Partial<Record<string, BadgeVariantDefinition<T, any, TContext>>>,
   defaultVariant?: BadgeVariantDefinition<T, any, TContext>,
 ): CellStyle | StyleFn<T, TContext> {
+  // With a fixed column style, each variant always merges to the same style: build it once.
+  const styleByVariant = new Map<BadgeVariantDefinition<T, any, TContext> | undefined, CellStyle>();
+
   return (context) => {
     const value = accessor
       ? resolveAccessor(context.row, accessor as Accessor<T, unknown, TContext>, context.ctx)
       : undefined;
     const variant = resolveBadgeVariant(value, variants, defaultVariant);
+    if (typeof style !== "function") {
+      let merged = styleByVariant.get(variant);
+      if (!merged) {
+        merged = reuseCellStyle(
+          deepMerge<CellStyle>(DEFAULT_BADGE_STYLE, style, resolveBadgeVariantStyle(variant)),
+        );
+        styleByVariant.set(variant, merged);
+      }
+      return merged;
+    }
 
     return deepMerge<CellStyle>(
       DEFAULT_BADGE_STYLE,
@@ -1705,6 +1718,13 @@ function normalizeCheckboxTransform<
 function normalizeCheckboxStyle<T extends object, TContext extends SchemaContext>(
   style: CellStyle | StyleFn<T, TContext> | undefined,
 ): CellStyle | StyleFn<T, TContext> {
+  if (typeof style !== "function") {
+    const merged = reuseCellStyle(
+      withCellControl(deepMerge<CellStyle>(DEFAULT_CHECKBOX_STYLE, style), "checkbox"),
+    );
+    return () => merged;
+  }
+
   return (context) =>
     withCellControl(
       deepMerge<CellStyle>(DEFAULT_CHECKBOX_STYLE, resolveRendererStyle(style, context)),
