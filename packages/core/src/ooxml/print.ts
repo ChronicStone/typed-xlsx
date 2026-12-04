@@ -5,6 +5,7 @@ import {
   type SheetPrintOptions,
 } from "../print/types";
 import type { ColorStyle } from "../styles/types";
+import { toArgbColor } from "../styles/color";
 import { xmlElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
 
 const DEFAULT_MARGINS = {
@@ -26,7 +27,7 @@ export function writeWorksheetProperties(params: {
   if (!params.tabColor && !fitToPage && !params.outline) return "";
 
   return xmlElement("sheetPr", undefined, [
-    params.tabColor ? xmlSelfClosing("tabColor", { rgb: argb(params.tabColor.rgb) }) : "",
+    params.tabColor ? xmlSelfClosing("tabColor", { rgb: toArgbColor(params.tabColor.rgb) }) : "",
     params.outline
       ? xmlSelfClosing("outlinePr", { summaryBelow: params.outline.summaryBelow ? 1 : 0 })
       : "",
@@ -100,11 +101,6 @@ function serializeHeaderFooterText(text: HeaderFooterText | undefined) {
   return items
     .map((item) => (typeof item === "string" ? item.replaceAll("&", "&&") : item.code))
     .join("");
-}
-
-function argb(rgb: string) {
-  const hex = rgb.startsWith("#") ? rgb.slice(1) : rgb;
-  return hex.length === 6 ? `FF${hex}` : hex;
 }
 
 function definedOnly<T extends object>(value: T) {

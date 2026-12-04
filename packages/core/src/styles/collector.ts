@@ -1,3 +1,4 @@
+import { toArgbColor } from "./color";
 import type { BorderSideStyle, BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
@@ -62,7 +63,7 @@ interface TableStyleEntry {
 
 function colorRgb(value?: { rgb: string }) {
   if (!value?.rgb) return undefined;
-  return value.rgb.length === 6 ? `FF${value.rgb}` : value.rgb;
+  return toArgbColor(value.rgb);
 }
 
 function fontKey(font?: FontStyle) {

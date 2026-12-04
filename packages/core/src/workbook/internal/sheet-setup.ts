@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import { resolveSheetProtection } from "../types";
 import { buildReportChrome } from "./report-chrome";
+import { toArgbColor } from "../../styles/color";
 import type { LayoutTableLike, PositionedTable } from "./layout";
 
 /** Options both builders take in `.sheet(name, options)`. */
@@ -53,13 +54,14 @@ function assertSheetView(sheetName: string, view: SheetViewOptions) {
       `Sheet '${sheetName}' has zoom ${String(view.zoom)}. Use a whole percentage from 10 to 400.`,
     );
   }
-  if (
-    view.tabColor !== undefined &&
-    !/^#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(view.tabColor.rgb)
-  ) {
-    throw new Error(
-      `Sheet '${sheetName}' has tabColor '${view.tabColor.rgb}'. Use a hex color such as "1F6FEB".`,
-    );
+  if (view.tabColor !== undefined) {
+    try {
+      toArgbColor(view.tabColor.rgb);
+    } catch (error) {
+      throw new Error(`Sheet '${sheetName}' has an invalid tabColor. ${(error as Error).message}`, {
+        cause: error,
+      });
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import { toArgbColor } from "../styles/color";
 import { toCellRef } from "../ooxml/cells";
 import { xmlElement, xmlSelfClosing } from "../ooxml/xml";
 import type {
@@ -259,15 +260,7 @@ function normalizeRgb(color: string | undefined) {
     return undefined;
   }
 
-  const normalized = color.replace(/^#/, "").toUpperCase();
-  if (/^[0-9A-F]{6}$/.test(normalized)) {
-    return `FF${normalized}`;
-  }
-  if (/^[0-9A-F]{8}$/.test(normalized)) {
-    return normalized;
-  }
-
-  return color;
+  return toArgbColor(color).toUpperCase();
 }
 
 function writeSparklineColor(name: string, color: string | undefined) {

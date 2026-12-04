@@ -6,6 +6,7 @@ import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/
 import { isFormulaCell, type CellData } from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
+import { toArgbColor } from "../styles/color";
 
 const EXCEL_MIN_DATE_MS = Date.UTC(1900, 0, 1);
 const EXCEL_MAX_DATE_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
@@ -220,11 +221,7 @@ function writeRunProperties(font: FontStyle | undefined) {
     font.bold ? "<b/>" : "",
     font.italic ? "<i/>" : "",
     font.strike ? "<strike/>" : "",
-    font.color?.rgb
-      ? xmlSelfClosing("color", {
-          rgb: font.color.rgb.length === 6 ? `FF${font.color.rgb}` : font.color.rgb,
-        })
-      : "",
+    font.color?.rgb ? xmlSelfClosing("color", { rgb: toArgbColor(font.color.rgb) }) : "",
     font.size !== undefined ? xmlSelfClosing("sz", { val: font.size }) : "",
     font.underline ? "<u/>" : "",
   ].join("");
