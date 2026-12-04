@@ -1605,3 +1605,22 @@ async function _streamReadonlyRows() {
   await table.commit({ rows: [{ id: "1", status: "open" }] as const });
 }
 void _streamReadonlyRows;
+
+async function _commitPagesTypes() {
+  const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const table = await workbook.sheet("Pages").table("pages", { schema: readonlyInvoiceSchema });
+  const pages = {} as AsyncIterable<readonly ReadonlyInvoice[]>;
+  const cursor = {} as AsyncIterable<ReadonlyInvoice>;
+
+  const result: { pages: number; rows: number } = await table.commitPages(pages);
+  void result;
+  await table.commitPages([readonlyInvoices, constInvoices]);
+  await table.commitPages(cursor, { batchSize: 1_000, signal: AbortSignal.timeout(1_000) });
+  // @ts-expect-error - a source of single rows needs batchSize
+  await table.commitPages(cursor);
+  // @ts-expect-error - a source of pages takes no batchSize
+  await table.commitPages(pages, { batchSize: 1_000 });
+  // @ts-expect-error - pages must hold the schema's rows
+  await table.commitPages([[{ id: "1", status: "open" }]]);
+}
+void _commitPagesTypes;

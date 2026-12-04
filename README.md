@@ -134,9 +134,8 @@ import { createWorkbookStream } from "typed-xlsx";
 const workbook = createWorkbookStream();
 const table = await workbook.sheet("Invoices").table("invoices", { schema: invoices });
 
-for await (const batch of cursor) {
-  await table.commit({ rows: batch });
-}
+// cursor yields arrays of rows; for one row at a time pass { batchSize: 5_000 }
+await table.commitPages(cursor);
 
 await workbook.pipeToNode(response); // or writeToFile(), or a web ReadableStream
 ```

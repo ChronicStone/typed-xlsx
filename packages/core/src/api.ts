@@ -54,6 +54,11 @@ import type {
 import { createChartTable } from "./chart/table";
 import type { PivotChartSource, PivotShape, PivotSpec } from "./pivot/types";
 import { STREAM_PIVOT_SOURCE } from "./pivot/stream-source";
+import {
+  commitPages,
+  type CommitPagesOptions,
+  type CommitPagesResult as WorkbookCommitPagesResult,
+} from "./workbook/internal/commit-pages";
 
 /** How the writer treats text longer than Excel's per-cell limit. See `textOverflow`. */
 export type WorkbookTextOverflow = TextOverflowPolicy;
@@ -388,6 +393,13 @@ export interface WorkbookCommitBatch<TRow extends object> {
   rows: readonly TRow[];
 }
 
+export type { WorkbookCommitPagesResult };
+
+export interface WorkbookCommitPagesOptions {
+  /** Stops after the page being committed; pages committed before it stay written. */
+  signal?: AbortSignal;
+}
+
 /**
  * A streamed table. Besides committing rows, it creates chart marks from its rendered columns,
  * such as `sales.line({ x: "month", y: "revenue" })`, for `sheet.chart(...)`.
@@ -404,7 +416,33 @@ export interface WorkbookTableStream<
   // oxlint-disable-next-line typescript/no-explicit-any -- see above
   TDynamic extends string = any,
 > extends ChartTable<TColumns, TDynamic> {
+  /**
+   * Writes one batch. All or nothing: when a row throws, none of the batch is written, so it can
+   * be retried.
+   */
   commit(batch: WorkbookCommitBatch<TRow>): Promise<void>;
+  /**
+   * Commits every page of a source (an array, a generator, a paginated API or a `ReadableStream`),
+   * one at a time: the next page is only pulled once the previous commit resolves. Closes the
+   * source's iterator on abort or error. Resolves with the number of commits and rows.
+   *
+   * @example
+   * await table.commitPages(fetchOrderPages(), { signal: request.signal });
+   */
+  commitPages(
+    pages: Iterable<readonly TRow[]> | AsyncIterable<readonly TRow[]>,
+    options?: WorkbookCommitPagesOptions,
+  ): Promise<WorkbookCommitPagesResult>;
+  /**
+   * Commits a source that yields one row at a time (a database cursor), in pages of `batchSize`.
+   *
+   * @example
+   * await table.commitPages(db.orders.cursor(), { batchSize: 5_000 });
+   */
+  commitPages(
+    rows: Iterable<TRow> | AsyncIterable<TRow>,
+    options: WorkbookCommitPagesOptions & { batchSize: number },
+  ): Promise<WorkbookCommitPagesResult>;
 }
 
 type StreamTableOf<TSchema extends AnySchemaDefinition, TSelection> =
@@ -726,14 +764,19 @@ function createWorkbookTableStream<TRow extends object>(
   tableId: string,
 ): WorkbookTableStream<TRow, any, any> {
   const chartTable = createChartTable(sheetName, tableId);
-  return {
+  const handle: WorkbookTableStream<TRow, any, any> = {
     ...chartTable,
     pivot: (options: never) =>
       Object.assign(chartTable.pivot(options), { [STREAM_PIVOT_SOURCE]: table }) as never,
     async commit(batch: WorkbookCommitBatch<TRow>) {
       await table.commit(batch);
     },
+    // Goes through the handle's own `commit`, so each page gets exactly its semantics.
+    commitPages(source: never, options?: CommitPagesOptions) {
+      return commitPages<TRow>((rows) => handle.commit({ rows }), source, options);
+    },
   };
+  return handle;
 }
 
 class WorkbookSheetStreamAdapter implements WorkbookSheetStream {

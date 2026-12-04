@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vite-plus/test";
+import { createExcelSchema, createWorkbookStream } from "../src";
+import { MemoryWorkbookSink } from "./helpers";
+import { unzipWorkbookEntries } from "./support/xlsx";
+
+type Row = { id: number; when?: Date };
+
+const schema = createExcelSchema<Row>()
+  .column("id", { accessor: "id" })
+  .column("when", { accessor: (row) => row.when ?? null })
+  .build();
+
+const page = (from: number, count: number): Row[] =>
+  Array.from({ length: count }, (_, index) => ({ id: from + index }));
+
+async function openTable() {
+  const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const table = await workbook.sheet("Rows").table("rows", { schema });
+  const ids = async () => {
+    const sink = new MemoryWorkbookSink();
+    await workbook.pipeTo(
+      new WritableStream({ write: (chunk) => sink.write(chunk), close: () => sink.close() }),
+    );
+    const xml = unzipWorkbookEntries(sink.toUint8Array()).get("xl/worksheets/sheet1.xml")!;
+    return [...xml.matchAll(/<c r="A\d+"[^>]*><v>(\d+)<\/v>/g)].map((match) => Number(match[1]));
+  };
+  return { table, ids };
+}
+
+describe("commitPages", () => {
+  it("commits pages from an array, a sync generator and an async generator", async () => {
+    const { table, ids } = await openTable();
+    function* syncPages() {
+      yield page(4, 2);
+    }
+    async function* asyncPages() {
+      yield page(6, 1);
+      yield [];
+      yield page(7, 2);
+    }
+
+    expect(await table.commitPages([page(1, 3)])).toEqual({ pages: 1, rows: 3 });
+    expect(await table.commitPages(syncPages())).toEqual({ pages: 1, rows: 2 });
+    expect(await table.commitPages(asyncPages())).toEqual({ pages: 2, rows: 3 });
+    expect(await ids()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("commits a ReadableStream of pages", async () => {
+    const { table, ids } = await openTable();
+    const stream = new ReadableStream<Row[]>({
+      start(controller) {
+        controller.enqueue(page(1, 2));
+        controller.enqueue(page(3, 1));
+        controller.close();
+      },
+    });
+
+    expect(await table.commitPages(stream)).toEqual({ pages: 2, rows: 3 });
+    expect(await ids()).toEqual([1, 2, 3]);
+  });
+
+  it("groups a cursor of single rows into pages of batchSize", async () => {
+    const { table, ids } = await openTable();
+    const committed: number[] = [];
+    async function* cursor() {
+      for (let id = 1; id <= 7; id += 1) yield { id };
+    }
+    const original = table.commit.bind(table);
+    table.commit = async (batch) => {
+      committed.push(batch.rows.length);
+      await original(batch);
+    };
+
+    expect(await table.commitPages(cursor(), { batchSize: 3 })).toEqual({ pages: 3, rows: 7 });
+    expect(committed).toEqual([3, 3, 1]);
+    expect(await ids()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("does not pull the next page before the previous commit resolves", async () => {
+    const { table } = await openTable();
+    const events: string[] = [];
+    async function* pages() {
+      for (let index = 0; index < 3; index += 1) {
+        events.push(`pull ${index}`);
+        yield page(index * 10, 2);
+      }
+    }
+    const original = table.commit.bind(table);
+    table.commit = async (batch) => {
+      events.push(`commit ${batch.rows[0]!.id}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await original(batch);
+      events.push(`done ${batch.rows[0]!.id}`);
+    };
+
+    await table.commitPages(pages());
+    expect(events).toEqual([
+      "pull 0",
+      "commit 0",
+      "done 0",
+      "pull 1",
+      "commit 10",
+      "done 10",
+      "pull 2",
+      "commit 20",
+      "done 20",
+    ]);
+  });
+
+  it("closes the source and keeps earlier pages when a page fails, which can then be retried", async () => {
+    const { table, ids } = await openTable();
+    let closed = false;
+    async function* pages() {
+      try {
+        yield page(1, 2);
+        yield [{ id: 3 }, { id: 4, when: new Date(Number.NaN) }];
+        yield page(5, 1);
+      } finally {
+        closed = true;
+      }
+    }
+
+    await expect(table.commitPages(pages())).rejects.toThrow(/invalid Date/);
+    expect(closed).toBe(true);
+    await table.commitPages([page(3, 3)]);
+    expect(await ids()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("stops on abort between pages and closes the source", async () => {
+    const { table, ids } = await openTable();
+    const controller = new AbortController();
+    let closed = false;
+    async function* pages() {
+      try {
+        yield page(1, 2);
+        controller.abort(new Error("client went away"));
+        yield page(3, 2);
+      } finally {
+        closed = true;
+      }
+    }
+
+    await expect(table.commitPages(pages(), { signal: controller.signal })).rejects.toThrow(
+      "client went away",
+    );
+    expect(closed).toBe(true);
+    expect(await ids()).toEqual([1, 2]);
+  });
+
+  it("rejects at once when aborted while the source is waiting", async () => {
+    const { table } = await openTable();
+    const controller = new AbortController();
+    const never: AsyncIterable<Row[]> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => new Promise<IteratorResult<Row[]>>(() => {}),
+        return: async () => ({ done: true, value: undefined }),
+      }),
+    };
+
+    const result = table.commitPages(never, { signal: controller.signal });
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("rejects an already aborted signal and a bad batchSize without pulling the source", async () => {
+    const { table } = await openTable();
+    let pulled = false;
+    function* pages() {
+      pulled = true;
+      yield page(1, 1);
+    }
+
+    await expect(
+      table.commitPages(pages(), { signal: AbortSignal.abort(new Error("stop")) }),
+    ).rejects.toThrow("stop");
+    await expect(table.commitPages([{ id: 1 }], { batchSize: 0 })).rejects.toThrow(
+      "batchSize must be a positive integer",
+    );
+    expect(pulled).toBe(false);
+  });
+});

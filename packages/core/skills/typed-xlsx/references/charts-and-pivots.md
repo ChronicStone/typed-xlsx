@@ -182,7 +182,7 @@ export async function streamSales(pages: AsyncIterable<Sale[]>) {
   );
   analysis.chart("trend", { marks: [byRegion.bar({ stack: true })] });
 
-  for await (const rows of pages) await sales.commit({ rows });
+  await sales.commitPages(pages);
   await workbook.writeToFile("./sales.xlsx");
 }
 ```

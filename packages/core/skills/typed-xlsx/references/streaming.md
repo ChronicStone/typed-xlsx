@@ -39,9 +39,7 @@ export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) 
     const table = await workbook
       .sheet("Orders", { freezePane: { rows: 1 } })
       .table("orders", { schema: orders });
-    for await (const page of pages) {
-      await table.commit({ rows: page });
-    }
+    await table.commitPages(pages);
     await workbook.writeToFile(path);
   } catch (error) {
     await workbook.dispose();
@@ -51,6 +49,8 @@ export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) 
 ```
 
 - `.table()` is awaited and returns a table handle; `select` and `context` go in its options as usual.
+- `commitPages(source)` commits every page of an array, generator, async generator or `ReadableStream`, one at a time, and resolves with `{ pages, rows }`. A source that yields single rows (a database cursor) needs `{ batchSize }`. `{ signal }` stops it and closes the source; pages already committed stay.
+- A `commit()` is all or nothing: when a row throws, none of the batch is written, so the batch can be retried. After a failed write to temp storage, the table and the workbook reject every later call.
 - Await each `commit()` before the next on the same table. Tables on different sheets can be filled concurrently.
 - Commit the pages your source returns; 1,000 to 10,000 rows each is a good range.
 - Summary rows, totals rows, charts and pivots are written at the end. `summary.cell()` reducers run across all commits.
@@ -76,7 +76,7 @@ const rowsSchema = createExcelSchema<{ name: string }>()
 export async function handle(pages: AsyncIterable<Array<{ name: string }>>): Promise<Response> {
   const workbook = createWorkbookStream({ tempStorage: "memory" });
   const table = await workbook.sheet("Data").table("rows", { schema: rowsSchema });
-  for await (const page of pages) await table.commit({ rows: page });
+  await table.commitPages(pages);
 
   return new Response(workbook.toReadableStream(), {
     headers: {

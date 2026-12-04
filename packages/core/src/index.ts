@@ -19,6 +19,8 @@ export {
   type WorkbookStreamTableOptions,
   type WorkbookStreamResolvedTableOptions,
   type WorkbookCommitBatch,
+  type WorkbookCommitPagesOptions,
+  type WorkbookCommitPagesResult,
   type WorkbookTableStream,
   type WorkbookSheetStream,
 } from "./api";
