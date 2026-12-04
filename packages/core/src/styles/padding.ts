@@ -20,13 +20,20 @@ const INDENT_WIDTH_PER_LEVEL = 2;
 /** Side a cell's padding goes on; `"none"` for a value Excel centres, such as a boolean. */
 export type PaddingSide = "left" | "right" | "none";
 
+/** Side a column's value pads on, by column id, for the formulas that reference it. */
+export type ColumnPaddingSide = (columnId: string) => PaddingSide | undefined;
+
 /**
  * Side a formula's result shows on when the file holds no cached result, read from its expression:
  * arithmetic, aggregates, `abs` and `round` give numbers (right), a text literal gives text (left),
- * comparisons and `and`, `or`, `not` give booleans (none). `if` takes the side of its branches.
- * A bare reference to another column gives `undefined`: the column's number format decides.
+ * comparisons and `and`, `or`, `not` give booleans (none). A reference to another column takes that
+ * column's side, from `columnSide`. `if` takes its branches' side when they agree. Anything else
+ * is unknown (`undefined`), and the cell keeps general alignment, unpadded.
  */
-export function formulaPaddingSide(expr: FormulaExpr): PaddingSide | undefined {
+export function formulaPaddingSide(
+  expr: FormulaExpr,
+  columnSide?: ColumnPaddingSide,
+): PaddingSide | undefined {
   switch (expr.kind) {
     case "literal":
       return typeof expr.value === "string"
@@ -36,7 +43,7 @@ export function formulaPaddingSide(expr: FormulaExpr): PaddingSide | undefined {
           : "none";
     case "ref":
     case "series":
-      return undefined;
+      return columnSide?.(expr.columnId);
     case "collection-aggregate":
     case "scope-aggregate":
       return "right";
@@ -46,20 +53,34 @@ export function formulaPaddingSide(expr: FormulaExpr): PaddingSide | undefined {
         : "none";
     case "function":
       if (expr.name === "IF") {
-        return (
-          (expr.args[1] && formulaPaddingSide(expr.args[1])) ??
-          (expr.args[2] && formulaPaddingSide(expr.args[2]))
-        );
+        const whenTrue = expr.args[1] && formulaPaddingSide(expr.args[1], columnSide);
+        const whenFalse = expr.args[2] && formulaPaddingSide(expr.args[2], columnSide);
+        return whenTrue === whenFalse ? whenTrue : undefined;
       }
       return expr.name === "AND" || expr.name === "OR" || expr.name === "NOT" ? "none" : "right";
   }
 }
 
+/** Side a value shows on with general alignment: text left, numbers and dates right, else none. */
+export function valuePaddingSide(value: CellData | undefined): PaddingSide | undefined {
+  const primitive = getCellPrimitiveValue(value);
+  if (typeof primitive === "string") return "left";
+  if (typeof primitive === "number" || primitive instanceof Date) return "right";
+  if (typeof primitive === "boolean") return "none";
+  return undefined;
+}
+
+/** Side a number format implies: text for `@`, a number for any other format. */
+export function numberFormatPaddingSide(numFmt: string | undefined): PaddingSide | undefined {
+  if (numFmt === undefined) return undefined;
+  return numFmt === "@" ? "left" : "right";
+}
+
 /**
  * Side a cell with general alignment shows its value on: text on the left, numbers and dates on
  * the right. Booleans and errors are centred, and an empty cell shows nothing, so they get none.
- * A formula with no cached result takes the side its column's expression gives, else its number
- * format's: a number format other than text means a number.
+ * A formula with no cached result takes the side its expression gives (`formulaSide`), else its
+ * number format's. When neither tells, it stays unpadded.
  */
 function generalAlignmentSide(
   value: CellData,
@@ -71,9 +92,7 @@ function generalAlignmentSide(
   if (typeof primitive === "string") return "left";
   if (typeof primitive === "number" || primitive instanceof Date) return "right";
   if (!isFormulaCell(value) || primitive != null) return undefined;
-  if (formulaSide) return formulaSide;
-  if (style.numFmt === "@") return "left";
-  return "right";
+  return formulaSide ?? numberFormatPaddingSide(style.numFmt);
 }
 
 /**

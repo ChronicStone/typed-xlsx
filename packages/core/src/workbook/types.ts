@@ -10,7 +10,8 @@ import type {
 } from "../schema/builder";
 import type { PlannerResult } from "../planner/rows";
 import type { SpreadsheetTheme } from "../styles/theme";
-import type { CellPadding, PaddingSide } from "../styles/padding";
+import type { CellPadding } from "../styles/padding";
+import type { TableCellPaddingPlan } from "../styles/defaults";
 import type { SummaryResolvedValue } from "../summary/runtime";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
 import type { CellStyle, ColorStyle } from "../styles/types";
@@ -400,8 +401,8 @@ export interface BufferedTablePlan<T extends object> {
   rowCount: number;
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;
-  /** Side each formula column's results pad on when the file holds no cached result. */
-  formulaPaddingSides?: ReadonlyArray<PaddingSide | undefined>;
+  /** How the table pads its body cells. */
+  cellPadding?: TableCellPaddingPlan;
   theme?: SpreadsheetTheme;
   summaries: PlannedSummaryCell[];
   conditionalFormatting?: WorksheetConditionalFormattingBlock[];

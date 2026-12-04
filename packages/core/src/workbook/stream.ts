@@ -448,6 +448,8 @@ class StreamTableBuilder<
       totalsRow?: boolean;
       groupSubRows?: boolean | { collapsed?: boolean };
       notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
+      /** The table sits on a right-to-left sheet. */
+      rightToLeft?: boolean;
     },
   ) {
     this.notes = options?.notes;
@@ -462,9 +464,10 @@ class StreamTableBuilder<
       schemaTheme: schema.theme,
       tableTheme: options?.theme,
       defaults: options?.defaults,
+      rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
-    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding.formulaSides);
+    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding);
     const resolvedExcelTable =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
@@ -645,6 +648,10 @@ class StreamTableBuilder<
                 style,
                 hyperlink: expanded.hyperlinksByColumn[columnIndex]?.[subRowIndex],
                 value: expanded.valuesByColumn[columnIndex]?.[subRowIndex],
+                rowValue: (index) => {
+                  const values = expanded.valuesByColumn[index];
+                  return values?.[subRowIndex] ?? values?.[0];
+                },
               }),
             ),
           ),
@@ -1094,6 +1101,7 @@ class StreamSheetBuilder {
               name: params.name,
               style: params.style,
               totalsRow: params.totalsRow,
+              rightToLeft: this.view?.rightToLeft,
             }
           : {
               defaults: params.defaults,
@@ -1102,6 +1110,7 @@ class StreamSheetBuilder {
               title: params.title,
               render: params.render,
               groupSubRows: params.groupSubRows,
+              rightToLeft: this.view?.rightToLeft,
             }),
         // Notes go to their own spool, created on the first note.
         notes: {

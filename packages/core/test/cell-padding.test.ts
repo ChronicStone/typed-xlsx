@@ -78,16 +78,28 @@ function decode(bytes: Uint8Array): Built {
 }
 
 const builders = {
-  buffered: async (schema: any, rowsToWrite: any[], options: Record<string, unknown> = {}) =>
+  buffered: async (
+    schema: any,
+    rowsToWrite: any[],
+    options: Record<string, unknown> = {},
+    sheetOptions?: Record<string, unknown>,
+  ) =>
     decode(
       createWorkbook()
-        .sheet("S")
+        .sheet("S", sheetOptions as never)
         .table("t", { schema, rows: rowsToWrite, ...options } as never)
         .toUint8Array(),
     ),
-  stream: async (schema: any, rowsToWrite: any[], options: Record<string, unknown> = {}) => {
+  stream: async (
+    schema: any,
+    rowsToWrite: any[],
+    options: Record<string, unknown> = {},
+    sheetOptions?: Record<string, unknown>,
+  ) => {
     const workbook = createWorkbookStream({ tempStorage: "memory" });
-    const table = await workbook.sheet("S").table("t", { schema, ...options } as never);
+    const table = await workbook
+      .sheet("S", sheetOptions as never)
+      .table("t", { schema, ...options } as never);
     await table.commit({ rows: rowsToWrite });
     return decode(await readStream(workbook));
   },
@@ -264,6 +276,58 @@ describe.each(Object.entries(builders))("cell padding in the %s builder", (_name
     // Unpadded, each column has a plain and an urgent style. Padded, the value column splits
     // further by side (text left, numbers right): two more styles at most.
     expect(padded - unpadded).toBeLessThanOrEqual(2);
+  });
+
+  it("pads a formula that copies a column like the value it copies", async () => {
+    type Copy = { name: string; note: string | null; amount: number; done: boolean };
+    const schema = createExcelSchema<Copy>()
+      .column("name", { header: "Name", accessor: "name" })
+      .column("note", { header: "Note", accessor: "note" })
+      .column("amount", { header: "Amount", accessor: "amount" })
+      .column("done", { header: "Done", accessor: "done", type: "checkbox" })
+      .column("copyName", { header: "Copy", formula: ({ refs }) => refs.column("name") })
+      .column("copyAmount", { header: "Copy", formula: ({ refs }) => refs.column("amount") })
+      .column("copyDone", { header: "Copy", formula: ({ refs }) => refs.column("done") })
+      .column("pick", {
+        header: "Pick",
+        formula: ({ refs, fx }) =>
+          fx.if(refs.column("amount").gt(100), refs.column("name"), refs.column("note")),
+      })
+      .column("mixed", {
+        header: "Mixed",
+        formula: ({ refs, fx }) => fx.if(refs.column("amount").gt(100), "big", 0),
+      })
+      .build();
+    const built = await build(schema, [
+      { name: "Acme Incorporated", note: null, amount: 500, done: true },
+      { name: "Northwind", note: "late", amount: 5, done: false },
+    ]);
+
+    // Text copied from a text column goes left, a number right, a checkbox gets no indent.
+    expect(alignmentOf(built, "E2")).toBe(
+      '<alignment horizontal="left" vertical="center" indent="1"/>',
+    );
+    expect(alignmentOf(built, "F2")).toBe(
+      '<alignment horizontal="right" vertical="center" indent="1"/>',
+    );
+    expect(alignmentOf(built, "G2")).toBe('<alignment vertical="center"/>');
+    // Both branches text: left. One branch empty, so its type is unknown: no indent, as before.
+    expect(alignmentOf(built, "H3")).toBe(
+      '<alignment horizontal="left" vertical="center" indent="1"/>',
+    );
+    expect(alignmentOf(built, "H2")).toBe('<alignment vertical="center"/>');
+    // Text in one branch and a number in the other: unknown, so no indent.
+    expect(alignmentOf(built, "I2")).toBe('<alignment vertical="center"/>');
+  });
+
+  it("does not pad tables on a right-to-left sheet", async () => {
+    const built = await build(reportSchema, rows, {}, { rightToLeft: true });
+    const unpadded = await build(reportSchema, rows, { defaults: { cellPadding: 0 } });
+
+    expect(built.styles).not.toContain("indent=");
+    expect(columnWidths(built)).toEqual(columnWidths(unpadded));
+    // The view still comes from the sheet: only the padding is left out.
+    expect(built.sheet).toContain('rightToLeft="1"');
   });
 
   it("pads native Excel table cells and its totals row", async () => {

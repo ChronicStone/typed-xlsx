@@ -108,12 +108,14 @@ function planTable<
   id: string,
   table: BufferedTableInput<T, TColumnId, TSchemaContext>,
   textOverflow: TextOverflowPolicy | undefined,
+  rightToLeft?: boolean,
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
     schemaTheme: table.schema.theme,
     tableTheme: table.theme,
     defaults: table.defaults,
+    rightToLeft,
   });
   const selectedColumns = applyColumnSelection(
     resolveColumns(table.schema, context, table.select),
@@ -171,7 +173,7 @@ function planTable<
       rowCount: table.rows.length,
       planner,
       defaults,
-      formulaPaddingSides: cellPadding.formulaSides,
+      cellPadding,
       theme: table.theme ?? table.schema.theme,
       summaries: [],
       hyperlinks: collectPlannerHyperlinks(planner),
@@ -207,7 +209,7 @@ function planTable<
     rowCount: table.rows.length,
     planner,
     defaults,
-    formulaPaddingSides: cellPadding.formulaSides,
+    cellPadding,
     theme: table.theme ?? table.schema.theme,
     summaries,
     hyperlinks: collectPlannerHyperlinks(planner),
@@ -287,7 +289,9 @@ class BufferedSheetBuilder {
   }
 
   build(): BufferedSheetPlan {
-    const tables = this.tables.map((table) => planTable(table.id, table.input, this.textOverflow));
+    const tables = this.tables.map((table) =>
+      planTable(table.id, table.input, this.textOverflow, this.view?.rightToLeft),
+    );
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
 
     return {

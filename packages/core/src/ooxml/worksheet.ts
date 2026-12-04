@@ -470,7 +470,7 @@ function writeTableIntoRowMap(
 
   // The style callback still runs per cell; merging defaults and registering the style only run
   // when a column's resolved style changes.
-  const bodyStyles = new TableBodyStyles(styles, table.defaults, table.formulaPaddingSides);
+  const bodyStyles = new TableBodyStyles(styles, table.defaults, table.cellPadding);
 
   table.planner.rows.forEach((row, rowIndex) => {
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
@@ -504,6 +504,7 @@ function writeTableIntoRowMap(
             style: resolveDataCellStyle(table.planner.columns[columnIndex], cell, table.context),
             hyperlink: cell.hyperlink,
             value: cell.value,
+            rowValue: (index) => row.cells[index]?.value,
           }),
           cell.hyperlink,
           textOverflow,

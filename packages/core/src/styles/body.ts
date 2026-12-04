@@ -1,9 +1,14 @@
-import { isRichText } from "../rich-text";
-import type { CellData } from "../cell-data";
+import { isFormulaCell, type CellData } from "../cell-data";
 import type { PlannedHyperlink } from "../planner/rows";
+import { isRichText } from "../rich-text";
 import type { TableStyleDefaults } from "../workbook/types";
 import type { StylesCollector } from "./collector";
-import { withTableDefaultBodyStyle, withTableDefaultHyperlinkBodyStyle } from "./defaults";
+import {
+  withTableDefaultBodyStyle,
+  withTableDefaultHyperlinkBodyStyle,
+  type RowCellValue,
+  type TableCellPaddingPlan,
+} from "./defaults";
 import { isReusedCellStyle } from "./internal";
 import {
   DEFAULT_CELL_PADDING,
@@ -29,18 +34,29 @@ export class TableBodyStyles {
   constructor(
     private readonly styles: StylesCollector,
     private readonly defaults?: TableStyleDefaults,
-    /** Side each formula column's results pad on when the file holds no cached result. */
-    private readonly formulaSides: ReadonlyArray<PaddingSide | undefined> = [],
+    /** How formula columns pad when the file holds no cached result. */
+    private readonly paddingPlan?: Pick<TableCellPaddingPlan, "formulaSide">,
   ) {
     this.padding = defaults?.cellPadding ?? DEFAULT_CELL_PADDING;
   }
 
   resolve(
     columnIndex: number,
-    cell: { style?: CellStyle; hyperlink?: PlannedHyperlink; value?: CellData },
+    cell: {
+      style?: CellStyle;
+      hyperlink?: PlannedHyperlink;
+      value?: CellData;
+      /** The other cells of the row, which a formula's references read. */
+      rowValue?: RowCellValue;
+    },
   ) {
+    // A formula with no cached result pads by what it references in this row.
+    const formulaSide =
+      this.padding && isFormulaCell(cell.value) && cell.value.value == null
+        ? this.paddingPlan?.formulaSide(columnIndex, cell.rowValue)
+        : undefined;
     // The padded side follows the value's type, so it is part of the key when padding is on.
-    const kind = this.padding ? paddingKind(cell.value) : "";
+    const kind = this.padding ? `${paddingKind(cell.value)}${formulaSide ?? ""}` : "";
 
     // Unstyled cells and styles typed-xlsx built once never change, so their identity is the key.
     if (!cell.hyperlink && (!cell.style || isReusedCellStyle(cell.style))) {
@@ -54,8 +70,8 @@ export class TableBodyStyles {
       if (index === undefined) {
         index = this.addPaddedStyle(
           withTableDefaultBodyStyle(this.defaults, cell.style),
-          columnIndex,
           cell.value,
+          formulaSide,
         );
         byStyle.set(cell.style, index);
       }
@@ -72,7 +88,7 @@ export class TableBodyStyles {
       const style = cell.hyperlink
         ? withTableDefaultHyperlinkBodyStyle(this.defaults, cell.style, cell.hyperlink.style)
         : withTableDefaultBodyStyle(this.defaults, cell.style);
-      index = this.addPaddedStyle(style, columnIndex, cell.value);
+      index = this.addPaddedStyle(style, cell.value, formulaSide);
       if (byKey.size < MAX_STYLE_KEYS_PER_COLUMN) byKey.set(key, index);
     }
 
@@ -92,10 +108,12 @@ export class TableBodyStyles {
     for (const byKind of this.indexByReusedStyleByColumn) byKind?.forEach(forget);
   }
 
-  private addPaddedStyle(style: CellStyle, columnIndex: number, value: CellData | undefined) {
-    return this.styles.addStyle(
-      withCellPadding(style, this.padding, value ?? null, this.formulaSides[columnIndex]),
-    );
+  private addPaddedStyle(
+    style: CellStyle,
+    value: CellData | undefined,
+    formulaSide: PaddingSide | undefined,
+  ) {
+    return this.styles.addStyle(withCellPadding(style, this.padding, value ?? null, formulaSide));
   }
 }
 
@@ -104,7 +122,7 @@ function paddingKind(value: CellData | undefined): string {
   if (typeof value === "string" || isRichText(value)) return "s";
   if (typeof value === "number" || value instanceof Date) return "n";
   if (typeof value === "boolean") return "b";
-  // A formula: its cached value decides, or its number format when there is none.
+  // A formula: its cached value decides, or what it references when there is none.
   const cached = value.value;
   return cached === null || cached === undefined ? "f" : `f${paddingKind(cached)}`;
 }
