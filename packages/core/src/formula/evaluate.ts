@@ -332,15 +332,15 @@ function roundWith(
 }
 
 /**
- * Value as Excel turns it into text. Numbers only when they are integers: other numbers print
- * with Excel's 15-digit general format, which is not reproduced here.
+ * Value as Excel turns it into text. Numbers only when they are integers below 1E+15: other
+ * numbers print with Excel's 15-digit general format (`1.5`, `1E+15`), which is not reproduced here.
  */
 function toText(value: PrimitiveCellValue): string | Unknown {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   const number = value instanceof Date ? toExcelSerial(value) : value;
-  return Number.isSafeInteger(number) ? String(number) : UNKNOWN;
+  return Number.isSafeInteger(number) && Math.abs(number) < 1e15 ? String(number) : UNKNOWN;
 }
 
 function sliceText(

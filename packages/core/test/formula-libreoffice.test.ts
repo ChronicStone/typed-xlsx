@@ -80,6 +80,7 @@ const cases: Case[] = [
     expected: "2",
   },
   { id: "call", build: (fx, r) => fx.call("SIGN", r.column("qty").mul(-1)), expected: "-1" },
+  { id: "concatBig", build: (fx) => fx.concat("x", 999999999999999), expected: "x999999999999999" },
   // A formula that reads an empty cell is 0 for Excel, not an empty cell.
   { id: "copyEmpty", build: (_fx, r) => r.column("empty"), expected: "0" },
   {
