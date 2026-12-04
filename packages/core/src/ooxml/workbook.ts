@@ -2,7 +2,15 @@ import type { BufferedWorkbookPlan, ResolvedWorkbookProtectionOptions } from "..
 import { createSharedStringsCollector, writeSharedStringsXml } from "./shared-strings";
 import { serializeWorksheet } from "./worksheet";
 import { StylesCollector } from "../styles/collector";
-import { xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
+import { formulaText, xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
+import type { SheetVisibility } from "../print/types";
+import {
+  assertVisibleSheet,
+  buildPrintTitlesDefinedName,
+  type WorkbookDefinedName,
+} from "../workbook/internal/sheet-setup";
+import { layoutTables } from "../workbook/internal/layout";
+import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
 import { hashExcelProtectionPassword } from "./protection";
@@ -23,6 +31,13 @@ import {
   writeWorkbookPivotCachesXml,
 } from "./pivot";
 import { writeChartXml } from "./chart";
+import {
+  createNoteAuthors,
+  createVmlShapeBlocks,
+  writeNoteParts,
+  writeNoteRelationships,
+  type WorksheetNote,
+} from "./comments";
 
 export interface WorkbookXmlPart {
   path: string;
@@ -40,12 +55,24 @@ export interface BufferedWorkbookXml {
   binaryParts: WorkbookBinaryPart[];
 }
 
-function writeWorkbookXml(plan: BufferedWorkbookPlan, pivotCount: number) {
-  const sheetNames = buildWorksheetNames(plan.sheets.map((sheet) => sheet.name));
-  const sheets = sheetNames.map((sheetName, index) =>
+export interface WorkbookSheetEntry {
+  name: string;
+  state?: SheetVisibility;
+}
+
+/** `xl/workbook.xml` for both builders. Sheet names are the final, cleaned ones. */
+export function writeWorkbookXml(params: {
+  sheets: WorkbookSheetEntry[];
+  protection?: ResolvedWorkbookProtectionOptions;
+  definedNames?: WorkbookDefinedName[];
+  pivotCount: number;
+}) {
+  assertVisibleSheet(params.sheets);
+  const sheets = params.sheets.map((sheet, index) =>
     xmlSelfClosing("sheet", {
-      name: xstring(sheetName),
+      name: xstring(sheet.name),
       sheetId: index + 1,
+      state: sheet.state && sheet.state !== "visible" ? sheet.state : undefined,
       "r:id": `rId${index + 1}`,
     }),
   );
@@ -57,11 +84,45 @@ function writeWorkbookXml(plan: BufferedWorkbookPlan, pivotCount: number) {
       "xmlns:r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     },
     [
-      writeWorkbookProtectionXml(plan.protection),
+      writeWorkbookProtectionXml(params.protection),
+      writeWorkbookViewsXml(params.sheets),
       xmlElement("sheets", undefined, sheets),
+      writeDefinedNamesXml(params.definedNames ?? []),
       writeWorkbookCalculationXml(),
-      writeWorkbookPivotCachesXml(pivotCount),
+      writeWorkbookPivotCachesXml(params.pivotCount),
     ],
+  );
+}
+
+/** Excel opens on the active tab, which must be visible: point it at the first visible sheet. */
+function writeWorkbookViewsXml(sheets: WorkbookSheetEntry[]) {
+  const firstVisible = sheets.findIndex((sheet) => !sheet.state || sheet.state === "visible");
+  if (firstVisible <= 0) return "";
+
+  return xmlElement(
+    "bookViews",
+    undefined,
+    xmlSelfClosing("workbookView", { firstSheet: firstVisible, activeTab: firstVisible }),
+  );
+}
+
+function writeDefinedNamesXml(definedNames: WorkbookDefinedName[]) {
+  if (definedNames.length === 0) return "";
+
+  return xmlElement(
+    "definedNames",
+    undefined,
+    definedNames.map((definedName) =>
+      xmlElement(
+        "definedName",
+        {
+          name: definedName.name,
+          localSheetId: definedName.localSheetId,
+          hidden: definedName.hidden ? 1 : undefined,
+        },
+        formulaText(definedName.value),
+      ),
+    ),
   );
 }
 
@@ -90,7 +151,15 @@ function writeWorkbookProtectionXml(protection?: ResolvedWorkbookProtectionOptio
 export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): BufferedWorkbookXml {
   const sharedStrings = createSharedStringsCollector();
   const styles = new StylesCollector();
-  const sheetNames = buildWorksheetNames(plan.sheets.map((sheet) => sheet.name));
+  const lookupLists = createLookupListRegistry();
+  lookupLists.resolve(
+    plan.sheets.flatMap((sheet) => sheet.tables.flatMap((table) => table.dataValidations ?? [])),
+  );
+  // The lookup sheet comes last, so the index of every other sheet stays the same.
+  const sheetNames = buildWorksheetNames([
+    ...plan.sheets.map((sheet) => sheet.name),
+    ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
+  ]);
   const worksheetParts: WorkbookXmlPart[] = [];
   const tableParts: WorkbookXmlPart[] = [];
   const drawingParts: WorkbookXmlPart[] = [];
@@ -105,6 +174,8 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   let tableIndex = 0;
   let drawingIndex = 0;
   let pictureIndex = 0;
+  const noteAuthors = createNoteAuthors();
+  const sheetNotes: WorksheetNote[][] = [];
 
   plan.sheets.forEach((sheet, sheetIndex) => {
     const serialized = serializeWorksheet(
@@ -115,7 +186,9 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       sheetNames[sheetIndex],
       mergePivotExtras(objects.pivots[sheetIndex] ?? []),
       plan.textOverflow,
+      noteAuthors,
     );
+    const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
       pivotCount += 1;
       pivotParts.push(
@@ -156,7 +229,8 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       serialized.tableParts.length > 0 ||
       partitionedHyperlinks.externalRelationships.length > 0 ||
       drawing ||
-      sheetPivots.length > 0
+      sheetPivots.length > 0 ||
+      noteIndex
     ) {
       worksheetParts.push({
         path: `xl/worksheets/_rels/sheet${sheetIndex + 1}.xml.rels`,
@@ -165,6 +239,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
           hyperlinks: partitionedHyperlinks.externalRelationships,
           drawing,
           pivots: sheetPivots,
+          noteIndex,
         }),
       });
       tableParts.push(...serialized.tableParts.map((part) => ({ path: part.path, xml: part.xml })));
@@ -187,6 +262,39 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     tableIndex += serialized.tableParts.length;
   });
 
+  // Notes are written once every sheet is done, so each comments part lists all the authors.
+  const shapeBlocks = createVmlShapeBlocks();
+  const noteParts: WorkbookXmlPart[] = sheetNotes.flatMap((notes, index) => {
+    const written = writeNoteParts(notes, noteAuthors.names(), shapeBlocks.allocate(notes.length));
+    return [
+      { path: `xl/comments${index + 1}.xml`, xml: written.commentsXml },
+      { path: `xl/drawings/vmlDrawing${index + 1}.vml`, xml: written.vmlXml },
+    ];
+  });
+
+  const definedNames = plan.sheets.flatMap((sheet, sheetIndex) => {
+    const printTitles = buildPrintTitlesDefinedName({
+      sheetIndex,
+      worksheetName: sheetNames[sheetIndex]!,
+      print: sheet.print,
+      positionedTables: layoutTables({ layout: sheet.layout, tables: sheet.tables }),
+    });
+    return printTitles ? [printTitles] : [];
+  });
+  const workbookSheets: WorkbookSheetEntry[] = plan.sheets.map((sheet, sheetIndex) => ({
+    name: sheetNames[sheetIndex]!,
+    state: sheet.state,
+  }));
+  if (lookupLists.hasLists()) {
+    const lookupSheetName = sheetNames[plan.sheets.length]!;
+    workbookSheets.push({ name: lookupSheetName, state: "veryHidden" });
+    definedNames.push(...lookupLists.definedNames(lookupSheetName));
+    worksheetParts.push({
+      path: `xl/worksheets/sheet${plan.sheets.length + 1}.xml`,
+      xml: lookupLists.worksheetXml(plan.textOverflow),
+    });
+  }
+
   const featurePropertyBagParts: WorkbookXmlPart[] = styles.hasFeaturePropertyBag()
     ? [
         {
@@ -200,7 +308,12 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     parts: [
       {
         path: "xl/workbook.xml",
-        xml: writeWorkbookXml(plan, pivotCount),
+        xml: writeWorkbookXml({
+          sheets: workbookSheets,
+          protection: plan.protection,
+          definedNames,
+          pivotCount,
+        }),
       },
       {
         path: "xl/styles.xml",
@@ -216,6 +329,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       ...drawingParts,
       ...chartParts,
       ...pivotParts,
+      ...noteParts,
     ],
     binaryParts,
   };
@@ -226,8 +340,14 @@ function writeWorksheetObjectRelationshipsXml(params: {
   hyperlinks: Array<{ relId: string; target: string }>;
   drawing?: WorksheetDrawingPart;
   pivots?: Array<{ relId: string; target: string }>;
+  noteIndex?: number;
 }) {
-  if (params.hyperlinks.length === 0 && !params.drawing && !params.pivots?.length) {
+  if (
+    params.hyperlinks.length === 0 &&
+    !params.drawing &&
+    !params.pivots?.length &&
+    !params.noteIndex
+  ) {
     return writeWorksheetRelationshipsXml(params.tableParts);
   }
 
@@ -267,6 +387,7 @@ function writeWorksheetObjectRelationshipsXml(params: {
           TargetMode: "External",
         }),
       ),
+      ...(params.noteIndex ? writeNoteRelationships(params.noteIndex) : []),
     ],
   );
 }

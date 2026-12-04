@@ -80,21 +80,15 @@ export function clipCellText(text: string) {
   return text.slice(0, end) + ELLIPSIS;
 }
 
-export function assertInlineListFits(columnId: string, values: ReadonlyArray<string | number>) {
+/**
+ * Whether a dropdown list can be written inline in the validation formula. Excel splits an inline
+ * list at commas and caps it at 255 characters; other lists are written to a lookup sheet.
+ */
+export function fitsInlineList(values: ReadonlyArray<string | number>) {
   const items = values.map(String);
-  const commaItem = items.find((item) => item.includes(","));
-  if (commaItem !== undefined) {
-    throw new Error(
-      `Dropdown list on column '${columnId}' has the item '${commaItem}', which contains a comma. Excel splits an inline list at commas: remove the comma from the item.`,
-    );
-  }
-
-  const length = items.join(",").length;
-  if (length > EXCEL_MAX_LIST_FORMULA) {
-    throw new Error(
-      `Dropdown list on column '${columnId}' is ${length} characters long; Excel allows ${EXCEL_MAX_LIST_FORMULA} for an inline list. Shorten the list.`,
-    );
-  }
+  return (
+    !items.some((item) => item.includes(",")) && items.join(",").length <= EXCEL_MAX_LIST_FORMULA
+  );
 }
 
 export function assertValidationMessageFits(

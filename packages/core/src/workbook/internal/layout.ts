@@ -3,11 +3,12 @@ import type { PlannedMergeRange } from "../../planner/rows";
 import type { SheetLayoutOptions } from "../types";
 import type { PlannedSummaryCell } from "../types";
 import { buildReportChrome } from "./report-chrome";
+import type { RichText } from "../../rich-text";
 
 export interface LayoutTableLike {
   autoFilter: boolean;
   excelTable?: { totalsRow?: boolean };
-  title?: string;
+  title?: string | RichText;
   render?: { groupHeaders?: boolean };
   planner: {
     columns: Array<{ id: string; groupPath?: Array<{ id: string; headerLabel: string }> }>;
@@ -109,4 +110,30 @@ export function positionTableMerges<TTable extends LayoutTableLike>(
     startCol: positioned.columnOffset + merge.startCol,
     endCol: positioned.columnOffset + merge.endCol,
   })) satisfies PositionedMergeRange[];
+}
+
+/**
+ * Row outlines apply to whole sheet rows: a table grouping its sub-rows would fold the rows of a
+ * table beside it too. Such a table must have its sheet rows to itself.
+ */
+export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
+  sheetName: string,
+  positionedTables: PositionedTable<TTable>[],
+  tableIdOf: (table: TTable) => string,
+  groupsSubRows: (table: TTable) => boolean,
+) {
+  for (const grouped of positionedTables) {
+    if (!groupsSubRows(grouped.table)) continue;
+    const neighbour = positionedTables.find(
+      (other) =>
+        other !== grouped &&
+        other.rowOffset < grouped.rowOffset + grouped.height &&
+        grouped.rowOffset < other.rowOffset + other.height,
+    );
+    if (neighbour) {
+      throw new Error(
+        `Table '${tableIdOf(grouped.table)}' on sheet '${sheetName}' groups its sub-rows, but table '${tableIdOf(neighbour.table)}' sits beside it on the same rows. Excel folds whole sheet rows, so it would hide that table's rows too. Stack the tables (tablesPerRow: 1) or put them on separate sheets.`,
+      );
+    }
+  }
 }

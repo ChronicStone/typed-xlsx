@@ -1,4 +1,5 @@
 import type { PrimitiveCellValue } from "./schema/builder";
+import { isRichText, type RichText } from "./rich-text";
 
 // Private brand: only cells built by `formulaCell` are written as formulas. A row value that merely
 // looks like `{ kind: "formula", formula: "..." }` must never become a live formula.
@@ -11,7 +12,7 @@ export interface FormulaCell {
   readonly [FORMULA_CELL]: true;
 }
 
-export type CellData = PrimitiveCellValue | FormulaCell;
+export type CellData = PrimitiveCellValue | FormulaCell | RichText;
 
 // The brand sits on the prototype, so it is not an own property of each cell.
 class BrandedFormulaCell implements FormulaCell {
@@ -37,6 +38,8 @@ export function isFormulaCell(value: unknown): value is FormulaCell {
   return typeof value === "object" && value !== null && FORMULA_CELL in value;
 }
 
+/** The value a cell reads as: a formula's cached value, or the plain text of rich text. */
 export function getCellPrimitiveValue(value: CellData): PrimitiveCellValue {
-  return isFormulaCell(value) ? (value.value ?? null) : value;
+  if (isFormulaCell(value)) return value.value ?? null;
+  return isRichText(value) ? value.text : value;
 }

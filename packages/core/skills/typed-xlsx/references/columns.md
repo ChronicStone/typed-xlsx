@@ -13,6 +13,8 @@
 - [Checkboxes](#checkboxes)
 - [Hyperlinks](#hyperlinks)
 - [Data validation](#data-validation)
+- [Notes](#notes)
+- [Rich text](#rich-text)
 - [Sparklines](#sparklines)
 - [Images](#images)
 
@@ -35,6 +37,8 @@
 | `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                        |
 | `validation`                                 | builder                                                           | native data validation                                              |
 | `hyperlink`                                  | string, object or function                                        | link on the cell                                                    |
+| `note`                                       | text, `{ text, author }` or `({ row, value, ctx }) => …`          | Excel note on body cells                                            |
+| `headerNote`                                 | text or `{ text, author }`                                        | Excel note on the header cell                                       |
 | `expansion`                                  | `"auto" \| "single" \| "expand"`                                  | where a formula goes on sub-rows                                    |
 | `width`, `minWidth`, `maxWidth`, `autoWidth` | numbers, boolean                                                  | column width in characters                                          |
 | `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                  |
@@ -250,6 +254,58 @@ export const plans = createExcelSchema<Plan>()
 ```
 
 Custom rules follow the formula rules: they can reference the column itself and earlier columns.
+
+`list()` takes any number of items, with commas or quotes in them. A list over 255 characters in all, or with a comma in an item, is written to a very hidden `_lists` sheet and the dropdown points at it; shorter lists stay inline. Nothing to configure.
+
+## Notes
+
+Excel notes (the yellow box on hover). `headerNote` explains a column; `note` flags cells. The callback runs per cell with `{ row, rowIndex, subRowIndex, ctx, value }`; return `undefined` for no note.
+
+```ts
+import { createExcelSchema } from "typed-xlsx";
+
+type Invoice = { id: string; amount: number; previousAmount?: number };
+
+export const invoices = createExcelSchema<Invoice>()
+  .column("id", { accessor: "id" })
+  .column("amount", {
+    accessor: "amount",
+    headerNote: "EUR, excluding VAT",
+    note: ({ row }) =>
+      row.previousAmount === undefined
+        ? undefined
+        : { text: `Was ${row.previousAmount}`, author: "Finance" },
+  })
+  .build();
+```
+
+Streams spool notes to a temp file per table, so they don't grow memory.
+
+## Rich text
+
+`richText(runs)` puts several fonts in one cell. A run is a string (the cell's font) or `{ text, font }` with `CellStyle` font options. It is a cell value (accessor, `transform`, `defaultValue`) and a report table `title`; headers, sheet names and dropdown items stay plain strings.
+
+```ts
+import { createExcelSchema, richText } from "typed-xlsx";
+
+type Invoice = { id: string; dueInDays: number };
+
+export const invoices = createExcelSchema<Invoice>()
+  .column("id", { accessor: "id" })
+  .column("status", {
+    accessor: "dueInDays",
+    transform: ({ value }) =>
+      value < 0
+        ? richText([
+            { text: "Overdue", font: { bold: true, color: { rgb: "B91C1C" } } },
+            ` ${-value} days`,
+          ])
+        : "On time",
+  })
+  .build();
+```
+
+Widths, pivots and totals read the plain text.
 
 ## Sparklines
 

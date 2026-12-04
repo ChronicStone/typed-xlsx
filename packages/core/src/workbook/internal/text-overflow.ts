@@ -1,4 +1,6 @@
 import { formulaCell, isFormulaCell, type CellData } from "../../cell-data";
+import { isRichText } from "../../rich-text";
+import { clipRichText } from "../../ooxml/cells";
 import type { ResolvedColumn } from "../../planner/rows";
 import { clipCellText, EXCEL_MAX_CELL_TEXT, type TextOverflowPolicy } from "./limits";
 
@@ -18,6 +20,8 @@ export function clipCellDataText(
     let next = value;
     if (typeof value === "string") {
       next = clipCellText(value);
+    } else if (isRichText(value)) {
+      next = clipRichText(value);
     } else if (isFormulaCell(value) && typeof value.value === "string") {
       const text = clipCellText(value.value);
       if (text !== value.value) next = formulaCell(value.formula, text);

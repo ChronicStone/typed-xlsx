@@ -9,13 +9,14 @@ import type {
   BufferedTablePlan,
   BufferedWorkbookPlan,
   SheetLayoutOptions,
-  SheetProtectionInput,
   SheetViewOptions,
   WorkbookProtectionInput,
   WorksheetHyperlink,
   WorksheetImage,
 } from "./types";
 import { resolveSheetProtection as resolveProtection, resolveWorkbookProtection } from "./types";
+import { resolveSheetSetup, type SheetSetupInput } from "./internal/sheet-setup";
+import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import { applyColumnSelection } from "./internal/selection";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
@@ -29,8 +30,10 @@ import {
 } from "./internal/limits";
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
+import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
+import type { TableNote } from "./internal/notes";
 import { resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
-import { resolveLazyText } from "../text";
+import { resolveLazyRichText, resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
 import { createChartRefs } from "../chart/refs";
 import type { ChartPlan, ChartRefs, ChartSpec } from "../chart/types";
@@ -82,6 +85,17 @@ function collectPlannerImages<T extends object>(
             },
           ]
         : [],
+    ),
+  );
+}
+
+function collectPlannerNotes<T extends object>(
+  planner: ReturnType<typeof planRows<T>>,
+): TableNote[] | undefined {
+  if (!planner.columns.some((column) => column.note !== undefined)) return undefined;
+  return planner.rows.flatMap((row) =>
+    row.cells.flatMap((cell, columnIndex) =>
+      cell.note ? [{ ...cell.note, row: row.physicalRowIndex + 1, column: columnIndex }] : [],
     ),
   );
 }
@@ -153,6 +167,7 @@ function planTable<
       summaries: [],
       hyperlinks: collectPlannerHyperlinks(planner),
       images: collectPlannerImages(planner),
+      notes: collectPlannerNotes(planner),
       conditionalFormatting: buildWorksheetConditionalFormatting({
         columns: resolvedColumns,
         rowStart: 1,
@@ -173,7 +188,7 @@ function planTable<
   }
 
   const reportTable = table;
-  const title = resolveLazyText(reportTable.title, { ctx: context as never });
+  const title = resolveLazyRichText(reportTable.title, { ctx: context as never });
   const summaries = computeSummaries(resolvedColumns, table.rows, context);
   return {
     id,
@@ -187,6 +202,7 @@ function planTable<
     summaries,
     hyperlinks: collectPlannerHyperlinks(planner),
     images: collectPlannerImages(planner),
+    notes: collectPlannerNotes(planner),
     conditionalFormatting: buildWorksheetConditionalFormatting({
       columns: resolvedColumns,
       rowStart: 1,
@@ -207,6 +223,9 @@ function planTable<
       tableId: id,
       mode: "buffered",
     }),
+    ...(reportTable.groupSubRows
+      ? { subRowGroups: resolveSubRowGroups(reportTable.groupSubRows) }
+      : {}),
   };
 }
 
@@ -217,21 +236,21 @@ class BufferedSheetBuilder {
   private layout: SheetLayoutOptions | undefined;
   private view: SheetViewOptions | undefined;
   private protection: ReturnType<typeof resolveProtection> | undefined;
+  private state: SheetVisibility | undefined;
+  private print: SheetPrintOptions | undefined;
 
   constructor(
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
   ) {}
 
-  options(options: SheetLayoutOptions & SheetViewOptions & { protection?: SheetProtectionInput }) {
-    const { tablesPerRow, tableColumnGap, tableRowGap, protection, ...view } = options;
-    this.layout = {
-      tablesPerRow,
-      tableColumnGap,
-      tableRowGap,
-    };
-    this.view = view;
-    this.protection = resolveProtection(protection);
+  options(options: SheetSetupInput) {
+    const setup = resolveSheetSetup(this.name, options);
+    this.layout = setup.layout;
+    this.view = setup.view;
+    this.protection = setup.protection;
+    this.state = setup.state;
+    this.print = setup.print;
     return this;
   }
 
@@ -266,6 +285,8 @@ class BufferedSheetBuilder {
       layout: this.layout,
       view: this.view,
       protection: this.protection,
+      ...(this.state ? { state: this.state } : {}),
+      ...(this.print ? { print: this.print } : {}),
       tables,
       ...(this.charts.length > 0 ? { charts: [...this.charts] } : {}),
       ...(this.pivots.length > 0 ? { pivots: [...this.pivots] } : {}),

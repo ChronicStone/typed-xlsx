@@ -3,7 +3,7 @@ import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedColumn } from "../planner/rows";
 import { toCellRef } from "../ooxml/cells";
 import { relativeColumnRef } from "../ooxml/relative-refs";
-import { assertInlineListFits, assertValidationMessageFits } from "../workbook/internal/limits";
+import { assertValidationMessageFits, fitsInlineList } from "../workbook/internal/limits";
 import type { ResolvedValidationMessage } from "../text";
 import type { ResolvedValidationRule, ValidationOperator, ValidationType } from "./types";
 
@@ -17,6 +17,8 @@ export interface WorksheetDataValidation {
   showDropDown?: boolean;
   prompt?: ResolvedValidationMessage;
   error?: ResolvedValidationMessage;
+  /** List values written to the workbook's lookup sheet; `formula1` is set when it is written. */
+  lookupList?: ReadonlyArray<string | number>;
 }
 
 export function buildWorksheetDataValidations<T extends object>(params: {
@@ -36,9 +38,12 @@ export function buildWorksheetDataValidations<T extends object>(params: {
       return [];
     }
 
-    if (validation.type === "list" && Array.isArray(validation.source)) {
-      assertInlineListFits(column.id, validation.source);
-    }
+    const lookupList =
+      validation.type === "list" &&
+      Array.isArray(validation.source) &&
+      !fitsInlineList(validation.source)
+        ? validation.source
+        : undefined;
     assertValidationMessageFits(column.id, "Prompt", validation.prompt);
     assertValidationMessageFits(column.id, "Error", validation.error);
 
@@ -50,14 +55,17 @@ export function buildWorksheetDataValidations<T extends object>(params: {
         ref,
         type: validation.type,
         operator: validation.operator,
-        formula1: serializeValidationFormula(
-          validation.type === "list" ? validation.source : validation.formula1,
-          params.columns,
-          columnIndex,
-          params.mode,
-          params.columnOffset,
-          validation.type,
-        ),
+        formula1: lookupList
+          ? undefined
+          : serializeValidationFormula(
+              validation.type === "list" ? validation.source : validation.formula1,
+              params.columns,
+              columnIndex,
+              params.mode,
+              params.columnOffset,
+              validation.type,
+            ),
+        ...(lookupList ? { lookupList } : {}),
         formula2: serializeValidationFormula(
           validation.formula2,
           params.columns,

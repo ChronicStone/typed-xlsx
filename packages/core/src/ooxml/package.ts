@@ -9,6 +9,7 @@ import { serializeBufferedWorkbookPlan } from "./workbook";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "./xml";
 import type { ImageMediaType } from "../image/types";
 import { CHART_CONTENT_TYPE } from "./chart";
+import { COMMENTS_CONTENT_TYPE, VML_DRAWING_CONTENT_TYPE } from "./comments";
 import {
   PIVOT_CACHE_CONTENT_TYPE,
   PIVOT_CACHE_RELATIONSHIP,
@@ -35,6 +36,7 @@ export function writeContentTypesXml(
   hasFeaturePropertyBag = false,
   chartCount = 0,
   pivotCount = 0,
+  commentCount = 0,
 ) {
   const uniqueMediaTypes = [...new Set(mediaTypes)];
   const overrides = [
@@ -97,6 +99,12 @@ export function writeContentTypesXml(
         ContentType: PIVOT_TABLE_CONTENT_TYPE,
       }),
     ]).flat(),
+    ...Array.from({ length: commentCount }, (_, index) =>
+      xmlSelfClosing("Override", {
+        PartName: `/xl/comments${index + 1}.xml`,
+        ContentType: COMMENTS_CONTENT_TYPE,
+      }),
+    ),
   ];
 
   return xmlDocument(
@@ -118,6 +126,9 @@ export function writeContentTypesXml(
         : []),
       ...(uniqueMediaTypes.includes("image/jpeg")
         ? [xmlSelfClosing("Default", { Extension: "jpeg", ContentType: "image/jpeg" })]
+        : []),
+      ...(commentCount > 0
+        ? [xmlSelfClosing("Default", { Extension: "vml", ContentType: VML_DRAWING_CONTENT_TYPE })]
         : []),
       ...overrides,
     ],
@@ -236,7 +247,10 @@ type XlsxPackageOptions = Parameters<typeof createXlsxZip>[1];
 
 function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
   const xml = serializeBufferedWorkbookPlan(plan);
-  const worksheetCount = plan.sheets.length;
+  // Counted from the parts: the workbook can add a hidden lookup sheet after the planned ones.
+  const worksheetCount = xml.parts.filter((part) =>
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(part.path),
+  ).length;
   const hasSharedStrings = xml.parts.some((part) => part.path === "xl/sharedStrings.xml");
   const tableCount = xml.parts.filter((part) => part.path.startsWith("xl/tables/")).length;
   const drawingCount = xml.parts.filter((part) =>
@@ -247,7 +261,9 @@ function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
     part.path.startsWith("xl/pivotCache/pivotCacheDefinition"),
   ).length;
   const hasFeaturePropertyBag = xml.parts.some((part) => part.path === FEATURE_PROPERTY_BAG_PATH);
+  const commentCount = xml.parts.filter((part) => /^xl\/comments\d+\.xml$/.test(part.path)).length;
   const options: XlsxPackageOptions = {
+    commentCount,
     worksheetCount,
     hasSharedStrings,
     tableCount,
@@ -288,6 +304,7 @@ function createXlsxZip(
     drawingCount?: number;
     chartCount?: number;
     pivotCount?: number;
+    commentCount?: number;
     hasFeaturePropertyBag?: boolean;
     mediaTypes?: ImageMediaType[];
     binaryParts?: WorkbookBinaryPart[];
@@ -311,6 +328,7 @@ function createXlsxZip(
         hasFeaturePropertyBag,
         options.chartCount ?? 0,
         options.pivotCount ?? 0,
+        options.commentCount ?? 0,
       ),
     ),
   );
@@ -349,6 +367,7 @@ export async function writeXlsxPackageToSink(
     drawingCount?: number;
     chartCount?: number;
     pivotCount?: number;
+    commentCount?: number;
     hasFeaturePropertyBag?: boolean;
     mediaTypes?: ImageMediaType[];
   },
@@ -370,6 +389,7 @@ export async function writeXlsxPackageToSink(
       hasFeaturePropertyBag,
       options.chartCount ?? 0,
       options.pivotCount ?? 0,
+      options.commentCount ?? 0,
     ),
   );
   await zip.add("_rels/.rels", writeRootRelationshipsXml());

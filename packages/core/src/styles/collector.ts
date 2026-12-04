@@ -1,3 +1,4 @@
+import { toArgbColor } from "./color";
 import type { BorderSideStyle, BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
@@ -62,7 +63,7 @@ interface TableStyleEntry {
 
 function colorRgb(value?: { rgb: string }) {
   if (!value?.rgb) return undefined;
-  return value.rgb.length === 6 ? `FF${value.rgb}` : value.rgb;
+  return toArgbColor(value.rgb);
 }
 
 function fontKey(font?: FontStyle) {
@@ -224,6 +225,12 @@ export class StylesCollector {
         `typed-xlsx: a ${kind} was registered after styles.xml was written. This is a bug in typed-xlsx; please report it.`,
       );
     }
+  }
+
+  /** The font of a registered cell style, which rich text runs build on. */
+  fontOfStyle(styleIndex: number | undefined): FontStyle | undefined {
+    const xf = styleIndex ? this.xfs[styleIndex] : undefined;
+    return xf ? this.fonts[xf.fontId]?.value : undefined;
   }
 
   addStyle(style?: CellStyle) {

@@ -24,6 +24,9 @@ import {
 import {
   createWorksheetRowNode,
   partitionWorksheetHyperlinks,
+  resolveSubRowOutline,
+  writeWorksheetFormatProperties,
+  type WorksheetRowOutline,
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
   writeWorksheetConditionalFormatting,
@@ -37,6 +40,9 @@ import {
 } from "./worksheet-parts";
 import { writeExcelTableXml, writeWorksheetTableParts, type WorksheetTablePart } from "./table";
 import { writeWorksheetDrawing } from "./drawing";
+import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
+import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
+import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
 import {
   buildWorksheetSparklineGroups,
   worksheetSparklineNamespaceAttributes,
@@ -45,6 +51,7 @@ import {
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
+  assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
   type PositionedMergeRange,
@@ -70,10 +77,18 @@ export function serializeWorksheet(
   worksheetName = sheet.name,
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
+  noteAuthors: NoteAuthors = createNoteAuthors(),
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
+  const rowOutlines = new Map<number, WorksheetRowOutline>();
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+  assertSubRowGroupsOwnTheirRows(
+    worksheetName,
+    positionedTables,
+    (table) => table.id,
+    (table) => table.subRowGroups !== undefined,
+  );
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
   const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);
@@ -99,6 +114,30 @@ export function serializeWorksheet(
     ),
   );
   const partitionedHyperlinks = partitionWorksheetHyperlinks(hyperlinks);
+  const notes = positionedTables.flatMap((positioned) => {
+    const chrome = getReportChrome(positioned.table);
+    const bodyRowOffset = positioned.rowOffset + chrome.bodyRowOffset - 1;
+    return [
+      ...positionHeaderNotes({
+        columns: positioned.table.planner.columns,
+        headerRow: positioned.rowOffset + chrome.leafHeaderRowOffset,
+        columnOffset: positioned.columnOffset,
+        authors: noteAuthors,
+        textOverflow,
+      }),
+      ...(positioned.table.notes ?? []).map((note) =>
+        toWorksheetNote(
+          {
+            ...note,
+            row: note.row + bodyRowOffset,
+            column: note.column + positioned.columnOffset,
+          },
+          noteAuthors,
+          textOverflow,
+        ),
+      ),
+    ];
+  });
   const images = positionedTables.flatMap((positioned) =>
     buildPositionedImages(
       positioned.table.images ?? [],
@@ -126,6 +165,7 @@ export function serializeWorksheet(
     writeTableIntoRowMap(
       rowMap,
       rowHeights,
+      rowOutlines,
       positioned,
       sharedStrings,
       styles,
@@ -162,8 +202,10 @@ export function serializeWorksheet(
       rowIndex,
       rowMap.unorderedRows.has(rowIndex) ? sortWorksheetCells(cells) : cells,
       rowHeights.get(rowIndex),
+      rowOutlines.get(rowIndex),
     ),
   );
+  const groupsRows = sheet.tables.some((table) => table.subRowGroups);
   const endRow = sortedRows.length > 0 ? sortedRows[sortedRows.length - 1]![0] : 0;
   const endCol = positionedTables.reduce((max, positioned) => {
     return Math.max(max, positioned.columnOffset + positioned.width - 1);
@@ -178,11 +220,16 @@ export function serializeWorksheet(
         ...worksheetSparklineNamespaceAttributes(sparklineGroups.length > 0),
       },
       [
+        writeWorksheetProperties({
+          tabColor: sheet.view?.tabColor,
+          print: sheet.print,
+          outline: groupsRows ? { summaryBelow: false } : undefined,
+        }),
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
         writeWorksheetViews(sheet.view),
-        xmlSelfClosing("sheetFormatPr", { defaultRowHeight: getDefaultRowHeight() }),
+        writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
           mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
         ),
@@ -193,9 +240,11 @@ export function serializeWorksheet(
         writeWorksheetConditionalFormatting(conditionalFormatting, styles),
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
+        writeWorksheetPrintSetup(sheet.print),
         writeWorksheetDrawing(
           images.length > 0 || (sheet.charts?.length ?? 0) > 0 ? "rIdDrawing1" : undefined,
         ),
+        writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
         writeWorksheetSparklines(sparklineGroups),
       ],
@@ -203,6 +252,7 @@ export function serializeWorksheet(
     tableParts,
     hyperlinks: partitionedHyperlinks.worksheetHyperlinks,
     images,
+    notes,
   };
 }
 
@@ -316,6 +366,7 @@ function shiftRef(ref: string, columnOffset: number, rowOffset: number) {
 function writeTableIntoRowMap(
   rowMap: WorksheetRowMap,
   rowHeights: Map<number, number>,
+  rowOutlines: Map<number, WorksheetRowOutline>,
   positioned: PositionedTable<BufferedTablePlan<any>>,
   sharedStrings: SharedStringsCollector,
   styles: StylesCollector,
@@ -324,6 +375,7 @@ function writeTableIntoRowMap(
 ) {
   const { table, rowOffset, columnOffset } = positioned;
   const reportChrome = getReportChrome(table);
+  const fontOfStyle = (styleIndex: number | undefined) => styles.fontOfStyle(styleIndex);
 
   if (table.title) {
     rowHeights.set(rowOffset, getDefaultRowHeight());
@@ -340,6 +392,7 @@ function writeTableIntoRowMap(
           titleStyleIndex,
           undefined,
           textOverflow,
+          fontOfStyle,
         ),
       ),
     );
@@ -401,6 +454,12 @@ function writeTableIntoRowMap(
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
     const bodyRowHeight = Math.max(row.height, table.defaults?.rowHeight ?? 0);
     rowHeights.set(sheetRowIndex, Math.max(rowHeights.get(sheetRowIndex) ?? 0, bodyRowHeight));
+    const outline = resolveSubRowOutline(
+      table.subRowGroups,
+      row.physicalRowIndex - row.logicalRowStartIndex,
+      row.logicalRowHeight,
+    );
+    if (outline) rowOutlines.set(sheetRowIndex, outline);
     writeCells(
       rowMap,
       sheetRowIndex,
@@ -425,6 +484,7 @@ function writeTableIntoRowMap(
           }),
           cell.hyperlink,
           textOverflow,
+          fontOfStyle,
         ),
       ),
     );

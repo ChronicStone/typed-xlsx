@@ -1,4 +1,4 @@
-import { createExcelSchema, createWorkbook } from "../../../src";
+import { createExcelSchema, createWorkbook, headerFooter } from "../../../src";
 import {
   createKitchenSinkOrders,
   createKitchenSinkOrderLineRows,
@@ -19,6 +19,7 @@ import {
   kitchenSinkRegionSummarySchema,
   kitchenSinkSchema,
   kitchenSinkSparklineGallerySchema,
+  kitchenSinkOffices,
   kitchenSinkValidationSchema,
   sparklineGalleryDefaults,
 } from "./schema";
@@ -38,6 +39,7 @@ type KitchenSinkProtectedInputRow = {
 
 type KitchenSinkValidationRow = {
   amount: number;
+  office: string;
   owner: string;
   startDate: Date;
   status: "draft" | "active" | "archived";
@@ -146,6 +148,8 @@ function buildKitchenSinkBufferedWorkbook() {
       title: "Operations View",
       schema: kitchenSinkSchema,
       rows: orders,
+      // Each order's extra line items fold under its first line.
+      groupSubRows: true,
       select: {
         exclude: ["email", "tagList"],
       },
@@ -204,6 +208,16 @@ function buildKitchenSinkBufferedWorkbook() {
   workbook
     .sheet("Formula Columns", {
       freezePane: { rows: 1 },
+      showGridLines: false,
+      zoom: 90,
+      tabColor: { rgb: "2563EB" },
+      print: {
+        orientation: "landscape",
+        paperSize: "A4",
+        fitTo: "width",
+        footer: { right: ["Page ", headerFooter.pageNumber, " of ", headerFooter.pageCount] },
+        repeatHeaderRows: true,
+      },
     })
     .table("formula-column-orders", {
       title: "Formula Column Snapshot",
@@ -235,11 +249,12 @@ function buildKitchenSinkBufferedWorkbook() {
     .table("validation-orders", {
       title: "Validation Snapshot",
       rows: orders.slice(0, 5).map(
-        (order) =>
+        (order, index) =>
           ({
             amount: Math.round(
               order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
             ),
+            office: kitchenSinkOffices[index % kitchenSinkOffices.length]!,
             owner: order.customer.name,
             startDate: order.createdAt,
             status:

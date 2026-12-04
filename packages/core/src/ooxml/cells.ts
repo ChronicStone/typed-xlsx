@@ -1,9 +1,12 @@
 import { toExcelSerial } from "../excel-date";
-import { formulaText, textElement, xmlElement, xmlEscape, xstring } from "./xml";
+import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
-import { fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
+import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
 import { isFormulaCell, type CellData } from "../cell-data";
+import { isRichText, richText, type RichText } from "../rich-text";
+import type { FontStyle } from "../styles/types";
+import { toArgbColor } from "../styles/color";
 
 const EXCEL_MIN_DATE_MS = Date.UTC(1900, 0, 1);
 const EXCEL_MAX_DATE_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
@@ -95,10 +98,22 @@ export function serializeCell(
   styleIndex?: number,
   _hyperlink?: import("../planner/rows").PlannedHyperlink,
   textOverflow?: TextOverflowPolicy,
+  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
 ) {
   const ref = toCellRef(row, column);
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
   const opening = `<c r="${ref}"${style}`;
+
+  if (isRichText(value)) {
+    return serializeRichTextCell(
+      row,
+      column,
+      value,
+      styleIndex,
+      textOverflow,
+      fontOfStyle?.(styleIndex),
+    );
+  }
 
   if (isFormulaCell(value)) {
     return serializeFormulaCell(
@@ -181,4 +196,73 @@ export function serializeInlineStringCell(
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
   const text = fitCellText(ref, value, textOverflow);
   return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(text)}</is></c>`;
+}
+
+/**
+ * A cell of rich text. It is always written inline (`<is>`), in buffered and streamed workbooks
+ * alike, so shared strings only ever hold plain text.
+ */
+export function serializeRichTextCell(
+  row: number,
+  column: number,
+  value: RichText,
+  styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
+  cellFont?: FontStyle,
+) {
+  const ref = toCellRef(row, column);
+  const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
+  return `<c r="${ref}" t="inlineStr"${style}><is>${writeRichTextRuns(fitRichText(ref, value, textOverflow), cellFont)}</is></c>`;
+}
+
+/**
+ * Runs of rich text, as `<r>` elements for `<is>` or `<si>`. A run's properties replace the cell's
+ * font rather than adding to it, so each run carries the cell's font with its own options on top.
+ */
+export function writeRichTextRuns(value: RichText, cellFont?: FontStyle) {
+  return value.runs
+    .map((run) => {
+      const font = cellFont ? { ...cellFont, ...run.font } : run.font;
+      return `<r>${writeRunProperties(font)}${textElement(run.text)}</r>`;
+    })
+    .join("");
+}
+
+// Run properties follow the schema's order: rFont, b, i, strike, color, sz, u.
+function writeRunProperties(font: FontStyle | undefined) {
+  if (!font) return "";
+  const properties = [
+    font.name ? xmlSelfClosing("rFont", { val: font.name }) : "",
+    font.bold ? "<b/>" : "",
+    font.italic ? "<i/>" : "",
+    font.strike ? "<strike/>" : "",
+    font.color?.rgb ? xmlSelfClosing("color", { rgb: toArgbColor(font.color.rgb) }) : "",
+    font.size !== undefined ? xmlSelfClosing("sz", { val: font.size }) : "",
+    font.underline ? "<u/>" : "",
+  ].join("");
+  return properties ? `<rPr>${properties}</rPr>` : "";
+}
+
+/** Rich text a cell can hold: within the limit as is; longer, it throws or is cut, per policy. */
+export function fitRichText(ref: string, value: RichText, textOverflow?: TextOverflowPolicy) {
+  if (value.text === fitCellText(ref, value.text, textOverflow)) return value;
+  return clipRichText(value);
+}
+
+/** Cuts rich text to Excel's cell limit, ending with an ellipsis, keeping each run's font. */
+export function clipRichText(value: RichText): RichText {
+  const clipped = clipCellText(value.text);
+  if (clipped === value.text) return value;
+  const keep = clipped.length - 1;
+  const runs: Array<{ text: string; font?: FontStyle }> = [];
+  let length = 0;
+  for (const run of value.runs) {
+    if (length >= keep) break;
+    const text = run.text.slice(0, keep - length);
+    runs.push({ text, font: run.font });
+    length += text.length;
+  }
+  const last = runs.at(-1);
+  if (last) last.text = clipped.slice(length - last.text.length);
+  return richText(runs);
 }

@@ -1,3 +1,4 @@
+import type { RichText } from "../../rich-text";
 import { getCellPrimitiveValue } from "../../cell-data";
 import {
   ChartTableIndex,
@@ -33,7 +34,7 @@ export interface WorkbookObjects {
 function bodyRowOffset(table: {
   excelTable?: unknown;
   planner: { columns: Array<{ groupPath?: Array<{ id: string; headerLabel: string }> }> };
-  title?: string;
+  title?: string | RichText;
   render?: { groupHeaders?: boolean };
 }) {
   if (table.excelTable) return 1;
@@ -254,7 +255,7 @@ export function resolveBufferedWorkbookObjects(
 
 export interface StreamChartTableInput {
   tableId: string;
-  title?: string;
+  title?: string | RichText;
   render?: { groupHeaders?: boolean };
   excelTable?: { name: string };
   columns: Array<{

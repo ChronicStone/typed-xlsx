@@ -12,11 +12,15 @@ import type { PlannerResult } from "../planner/rows";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { SummaryResolvedValue } from "../summary/runtime";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
-import type { CellStyle } from "../styles/types";
+import type { CellStyle, ColorStyle } from "../styles/types";
+import type { SheetPrintOptions, SheetVisibility } from "../print/types";
+import type { SubRowGroups } from "../ooxml/worksheet-parts";
+import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
-import type { LazyText } from "../text";
+import type { LazyRichText, LazyText } from "../text";
+import type { RichText } from "../rich-text";
 
 export interface WorksheetHyperlink {
   ref: string;
@@ -190,7 +194,7 @@ export interface BufferedReportTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
+  title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
@@ -199,6 +203,11 @@ export interface BufferedReportTableInput<
   autoFilter?: boolean | TableAutoFilterOptions;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
+  /**
+   * Groups each record's sub-rows (from an accessor that returns an array) under its first row, so
+   * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
+   */
+  groupSubRows?: boolean | { collapsed?: boolean };
 }
 
 export interface BufferedExcelTableInput<
@@ -242,6 +251,12 @@ export interface SheetLayoutOptions {
 export interface SheetViewOptions {
   rightToLeft?: boolean;
   freezePane?: FreezePane;
+  /** Shows the cell gridlines on screen. @defaultValue true */
+  showGridLines?: boolean;
+  /** Zoom in percent, from 10 to 400. @defaultValue 100 */
+  zoom?: number;
+  /** Color of the sheet's tab, as hex: `{ rgb: "1F6FEB" }`. */
+  tabColor?: ColorStyle;
 }
 
 export interface SheetProtectionOptions {
@@ -371,7 +386,7 @@ export interface PlannedSummaryCell {
 
 export interface BufferedTablePlan<T extends object> {
   id: string;
-  title?: string;
+  title?: string | RichText;
   context?: SchemaContext;
   render?: ReportTableRenderOptions;
   rowCount: number;
@@ -385,6 +400,8 @@ export interface BufferedTablePlan<T extends object> {
   images?: WorksheetImage[];
   autoFilter: boolean;
   excelTable?: ResolvedExcelTableOptions;
+  subRowGroups?: SubRowGroups;
+  notes?: TableNote[];
 }
 
 export interface BufferedExcelTablePart {
@@ -399,6 +416,8 @@ export interface BufferedSheetPlan {
   layout?: SheetLayoutOptions;
   view?: SheetViewOptions;
   protection?: ResolvedSheetProtectionOptions;
+  state?: SheetVisibility;
+  print?: SheetPrintOptions;
   tables: BufferedTablePlan<any>[];
   charts?: ChartPlan[];
   pivots?: PivotPlan[];
@@ -455,13 +474,18 @@ export interface StreamReportTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > extends StreamTableInput<T, TSelectableId> {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
+  title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
   autoFilter?: boolean | TableAutoFilterOptions;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
+  /**
+   * Groups each record's sub-rows (from an accessor that returns an array) under its first row, so
+   * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
+   */
+  groupSubRows?: boolean | { collapsed?: boolean };
 }
 
 export interface StreamExcelTableInput<

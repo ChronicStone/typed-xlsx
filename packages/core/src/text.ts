@@ -1,4 +1,12 @@
+import type { RichText } from "./rich-text";
+
 export type LazyText<TContext = void> = string | ((context: TContext) => string);
+
+/** Text that may also be rich text, such as a table title. */
+export type LazyRichText<TContext = void> =
+  | string
+  | RichText
+  | ((context: TContext) => string | RichText);
 
 export interface ValidationMessage<TContext = void> {
   title?: LazyText<TContext>;
@@ -42,4 +50,11 @@ export function resolveValidationMessage<TContext>(
     title: resolveLazyText(message.title, context),
     message: resolvedMessage,
   };
+}
+
+export function resolveLazyRichText<TContext>(
+  value: LazyRichText<TContext> | undefined,
+  context: TContext,
+): string | RichText | undefined {
+  return typeof value === "function" ? value(context) : value;
 }

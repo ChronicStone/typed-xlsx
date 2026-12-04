@@ -1,3 +1,5 @@
+import type { HeaderNoteInput, NoteInput } from "../notes/types";
+import type { RichText } from "../rich-text";
 import {
   resolveAccessor,
   type Accessor,
@@ -53,7 +55,8 @@ import type {
 } from "../formula/expr";
 
 export type PrimitiveCellValue = string | number | boolean | Date | null | undefined;
-export type CellValue = PrimitiveCellValue | PrimitiveCellValue[];
+/** What a column writes in a cell: a primitive or rich text, or one of them per sub-row. */
+export type CellValue = PrimitiveCellValue | RichText | Array<PrimitiveCellValue | RichText>;
 export type SchemaContext = unknown;
 export type SchemaKind = "report" | "excel-table";
 export type ColumnExpansion = "auto" | "single" | "expand";
@@ -400,6 +403,13 @@ export interface ColumnDefinition<
   formula?: FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext>;
   expansion?: ColumnExpansion;
   totalsRow?: ExcelTableTotalsRowDefinition<TContext>;
+  /**
+   * Note on the column's body cells, shown when the pointer rests on a cell: the same text on every
+   * cell, or one per cell from `({ row, value }) => ...`. Return `undefined` for no note.
+   */
+  note?: NoteInput<T, TContext>;
+  /** Note on the column's header cell. */
+  headerNote?: HeaderNoteInput;
 }
 
 type AccessorColumnInput<

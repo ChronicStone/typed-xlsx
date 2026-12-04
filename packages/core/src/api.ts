@@ -29,6 +29,7 @@ import type {
   WorkbookProtectionInput,
 } from "./workbook/types";
 import { MemorySpoolFactory } from "./workbook/internal/memory";
+import type { SheetPrintOptions, SheetVisibility } from "./print/types";
 import type { TextOverflowPolicy } from "./workbook/internal/limits";
 import { writeFileChunk } from "./workbook/internal/file-write";
 import {
@@ -147,6 +148,15 @@ type StreamExcelTableKeys =
 
 export interface WorkbookSheetOptions extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
+  /**
+   * `"hidden"` hides the sheet's tab; readers can unhide it from Excel. `"veryHidden"` hides it so
+   * it can only be shown again from VBA. At least one sheet of the workbook must stay visible.
+   *
+   * @defaultValue "visible"
+   */
+  state?: SheetVisibility;
+  /** Page setup used when the sheet is printed or saved as PDF. */
+  print?: SheetPrintOptions;
 }
 
 export type WorkbookTableDefaults = TableStyleDefaults;
@@ -342,6 +352,15 @@ export type WorkbookStreamMemoryProfile = "balanced" | "low-memory" | "compact-f
 
 export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
+  /**
+   * `"hidden"` hides the sheet's tab; readers can unhide it from Excel. `"veryHidden"` hides it so
+   * it can only be shown again from VBA. At least one sheet of the workbook must stay visible.
+   *
+   * @defaultValue "visible"
+   */
+  state?: SheetVisibility;
+  /** Page setup used when the sheet is printed or saved as PDF. */
+  print?: SheetPrintOptions;
 }
 
 export interface WorkbookStreamTableOptions<
