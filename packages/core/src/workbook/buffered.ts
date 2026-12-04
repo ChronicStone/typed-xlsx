@@ -30,6 +30,7 @@ import {
 } from "./internal/limits";
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
+import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
 import { resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
 import { resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
@@ -208,6 +209,9 @@ function planTable<
       tableId: id,
       mode: "buffered",
     }),
+    ...(reportTable.groupSubRows
+      ? { subRowGroups: resolveSubRowGroups(reportTable.groupSubRows) }
+      : {}),
   };
 }
 

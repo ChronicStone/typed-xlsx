@@ -24,6 +24,9 @@ import {
 import {
   createWorksheetRowNode,
   partitionWorksheetHyperlinks,
+  resolveSubRowOutline,
+  writeWorksheetFormatProperties,
+  type WorksheetRowOutline,
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
   writeWorksheetConditionalFormatting,
@@ -74,6 +77,7 @@ export function serializeWorksheet(
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
+  const rowOutlines = new Map<number, WorksheetRowOutline>();
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
@@ -127,6 +131,7 @@ export function serializeWorksheet(
     writeTableIntoRowMap(
       rowMap,
       rowHeights,
+      rowOutlines,
       positioned,
       sharedStrings,
       styles,
@@ -163,8 +168,10 @@ export function serializeWorksheet(
       rowIndex,
       rowMap.unorderedRows.has(rowIndex) ? sortWorksheetCells(cells) : cells,
       rowHeights.get(rowIndex),
+      rowOutlines.get(rowIndex),
     ),
   );
+  const groupsRows = sheet.tables.some((table) => table.subRowGroups);
   const endRow = sortedRows.length > 0 ? sortedRows[sortedRows.length - 1]![0] : 0;
   const endCol = positionedTables.reduce((max, positioned) => {
     return Math.max(max, positioned.columnOffset + positioned.width - 1);
@@ -179,12 +186,16 @@ export function serializeWorksheet(
         ...worksheetSparklineNamespaceAttributes(sparklineGroups.length > 0),
       },
       [
-        writeWorksheetProperties({ tabColor: sheet.view?.tabColor, print: sheet.print }),
+        writeWorksheetProperties({
+          tabColor: sheet.view?.tabColor,
+          print: sheet.print,
+          outline: groupsRows ? { summaryBelow: false } : undefined,
+        }),
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
         writeWorksheetViews(sheet.view),
-        xmlSelfClosing("sheetFormatPr", { defaultRowHeight: getDefaultRowHeight() }),
+        writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
           mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
         ),
@@ -319,6 +330,7 @@ function shiftRef(ref: string, columnOffset: number, rowOffset: number) {
 function writeTableIntoRowMap(
   rowMap: WorksheetRowMap,
   rowHeights: Map<number, number>,
+  rowOutlines: Map<number, WorksheetRowOutline>,
   positioned: PositionedTable<BufferedTablePlan<any>>,
   sharedStrings: SharedStringsCollector,
   styles: StylesCollector,
@@ -404,6 +416,12 @@ function writeTableIntoRowMap(
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
     const bodyRowHeight = Math.max(row.height, table.defaults?.rowHeight ?? 0);
     rowHeights.set(sheetRowIndex, Math.max(rowHeights.get(sheetRowIndex) ?? 0, bodyRowHeight));
+    const outline = resolveSubRowOutline(
+      table.subRowGroups,
+      row.physicalRowIndex - row.logicalRowStartIndex,
+      row.logicalRowHeight,
+    );
+    if (outline) rowOutlines.set(sheetRowIndex, outline);
     writeCells(
       rowMap,
       sheetRowIndex,

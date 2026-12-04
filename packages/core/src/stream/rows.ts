@@ -13,6 +13,11 @@ import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell, serializeInlineStringCell } from "../ooxml/cells";
 import { xmlElement } from "../ooxml/xml";
+import {
+  resolveSubRowOutline,
+  worksheetRowOutlineAttributes,
+  type SubRowGroups,
+} from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
 import type { CellStyle } from "../styles/types";
@@ -386,6 +391,7 @@ export function appendExpandedRowXml<T extends object>(params: {
   textOverflow?: TextOverflowPolicy;
   styleIndexesByRow?: number[][];
   rowHeight?: number;
+  subRowGroups?: SubRowGroups;
 }) {
   const fragments: string[] = [];
 
@@ -415,6 +421,9 @@ export function appendExpandedRowXml<T extends object>(params: {
           r: physicalRowIndex + 1,
           ht: rowHeight,
           customHeight: 1,
+          ...worksheetRowOutlineAttributes(
+            resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
+          ),
         },
         cells,
       ),

@@ -14,6 +14,7 @@ import type { SummaryResolvedValue } from "../summary/runtime";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
 import type { CellStyle, ColorStyle } from "../styles/types";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
+import type { SubRowGroups } from "../ooxml/worksheet-parts";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
@@ -200,6 +201,11 @@ export interface BufferedReportTableInput<
   autoFilter?: boolean | TableAutoFilterOptions;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
+  /**
+   * Groups each record's sub-rows (from an accessor that returns an array) under its first row, so
+   * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
+   */
+  groupSubRows?: boolean | { collapsed?: boolean };
 }
 
 export interface BufferedExcelTableInput<
@@ -392,6 +398,7 @@ export interface BufferedTablePlan<T extends object> {
   images?: WorksheetImage[];
   autoFilter: boolean;
   excelTable?: ResolvedExcelTableOptions;
+  subRowGroups?: SubRowGroups;
 }
 
 export interface BufferedExcelTablePart {
@@ -471,6 +478,11 @@ export interface StreamReportTableInput<
   autoFilter?: boolean | TableAutoFilterOptions;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
+  /**
+   * Groups each record's sub-rows (from an accessor that returns an array) under its first row, so
+   * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
+   */
+  groupSubRows?: boolean | { collapsed?: boolean };
 }
 
 export interface StreamExcelTableInput<

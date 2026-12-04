@@ -34,7 +34,7 @@ import {
   writeWorksheetTableParts,
   type WorksheetTablePart,
 } from "../ooxml/table";
-import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
+import { xmlDocument, xmlSelfClosing } from "../ooxml/xml";
 import { appendExpandedRowXml, expandCommittedRow, updateColumnWidthStats } from "../stream/rows";
 import type {
   PrimitiveCellValue,
@@ -64,6 +64,12 @@ import type { SummaryResolvedValue } from "../summary/runtime";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
 import type { PlannedMergeRange } from "../planner/rows";
 import {
+  createWorksheetRowNode,
+  parseWorksheetRowOutline,
+  resolveSubRowGroups,
+  writeWorksheetFormatProperties,
+  type SubRowGroups,
+  type WorksheetRowOutline,
   partitionWorksheetHyperlinks,
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
@@ -88,7 +94,6 @@ import { serializeCell, serializeInlineStringCell, toCellRef } from "../ooxml/ce
 import type { TextOverflowPolicy } from "./internal/limits";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
-import { getDefaultRowHeight } from "../planner/metrics";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
 import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
@@ -173,6 +178,7 @@ interface StreamTableState<
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
   totalsRowStatsByColumnId: Map<string, ExcelTotalsRowStats>;
+  subRowGroups?: SubRowGroups;
 }
 
 interface StreamTableFinalization {
@@ -207,6 +213,7 @@ interface StreamTableFinalization {
   view?: SheetViewOptions;
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
+  subRowGroups?: SubRowGroups;
   totalsRowValuesByColumnId: Map<string, PrimitiveCellValue>;
   conditionalFormatting: import("../styles/conditional-runtime").WorksheetConditionalFormattingBlock[];
   dataValidations: import("../validation/runtime").WorksheetDataValidation[];
@@ -394,6 +401,7 @@ class StreamTableBuilder<
       name?: string;
       style?: import("./types").ExcelTableStyle;
       totalsRow?: boolean;
+      groupSubRows?: boolean | { collapsed?: boolean };
     },
   ) {
     const selected = applySelection(resolveColumns(schema, context, selection), selection);
@@ -459,6 +467,7 @@ class StreamTableBuilder<
       spool,
       autoFilter: false,
       excelTable: resolvedExcelTable,
+      subRowGroups: resolveSubRowGroups(options?.groupSubRows),
       totalsRowStatsByColumnId: new Map(
         resolvedExcelTable?.totalsRow
           ? columns.flatMap((column) =>
@@ -587,6 +596,7 @@ class StreamTableBuilder<
             ),
           ),
           rowHeight: this.state.defaults?.rowHeight,
+          subRowGroups: this.state.subRowGroups,
         });
 
         pendingXml += fragment;
@@ -812,6 +822,7 @@ class StreamTableBuilder<
       spool: this.state.spool,
       autoFilter: this.state.autoFilter,
       excelTable: this.state.excelTable,
+      subRowGroups: this.state.subRowGroups,
       totalsRowValuesByColumnId: finalizeExcelTotalsRowValuesByColumnId(
         this.state.excelTable,
         this.state.totalsRowStatsByColumnId,
@@ -966,6 +977,7 @@ class StreamSheetBuilder {
             reportAutoFilter: params.autoFilter,
             title: params.title,
             render: params.render,
+            groupSubRows: params.groupSubRows,
           },
     );
     builder.bindToSheet(this.name);
@@ -1512,6 +1524,7 @@ async function* streamWorksheetXml(
   const lastCol = toWorksheetCol(lastColIndex);
   const rowMap = new Map<number, string[]>();
   const rowHeights = new Map<number, number>();
+  const groupsRows = positionedTables.some((positioned) => positioned.table.subRowGroups);
   const orderedTables = [...positionedTables].sort(
     (left, right) => left.rowOffset - right.rowOffset,
   );
@@ -1570,10 +1583,14 @@ async function* streamWorksheetXml(
   yield encodeXml(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<worksheet${writeWorksheetRootAttributes(sparklineGroups.length > 0)}>` +
-      writeWorksheetProperties({ tabColor: sheet.view?.tabColor, print: sheet.print }) +
+      writeWorksheetProperties({
+        tabColor: sheet.view?.tabColor,
+        print: sheet.print,
+        outline: groupsRows ? { summaryBelow: false } : undefined,
+      }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
       `${writeWorksheetViews(sheet.view)}` +
-      `${xmlSelfClosing("sheetFormatPr", { defaultRowHeight: getDefaultRowHeight() })}` +
+      writeWorksheetFormatProperties(groupsRows ? 1 : 0) +
       `${writeStreamColumns(positionedTables, extras)}` +
       `<sheetData>`,
   );
@@ -1975,13 +1992,14 @@ function writeStreamColumns(
   );
 }
 
+/** Header, summary and pivot rows. Body rows come from the spool with their own attributes. */
 function* flushWorksheetRows(rowMap: Map<number, string[]>, rowHeights: Map<number, number>) {
   for (const rowIndex of [...rowMap.keys()].sort((left, right) => left - right)) {
     yield encodeXml(
-      xmlElement(
-        "row",
-        { r: rowIndex + 1, ht: rowHeights.get(rowIndex) ?? getDefaultRowHeight(), customHeight: 1 },
+      createWorksheetRowNode(
+        rowIndex,
         sortWorksheetCells(rowMap.get(rowIndex) ?? []),
+        rowHeights.get(rowIndex),
       ),
     );
   }
@@ -2004,7 +2022,8 @@ const WORKSHEET_ROW_OR_CELL_REF = /<(row|c) r="([A-Z]*)(\d+)"/g;
 
 /**
  * Moves complete spooled `<row>` elements by a row and column offset. Rows and cells keep their
- * attribute order and their cells stay in column order, so only the references change.
+ * attribute order and their cells stay in column order, so only the references change. Grouped
+ * sub-rows keep their outline attributes.
  */
 function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset: number) {
   if (rowOffset === 0 && columnOffset === 0) {
@@ -2057,6 +2076,7 @@ async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGe
 interface WorksheetRowPart {
   rowIndex: number;
   rowHeight?: number;
+  outline?: WorksheetRowOutline;
   cells: string;
 }
 
@@ -2078,6 +2098,8 @@ function parseWorksheetRows(content: string) {
     rows.push({
       rowIndex: Number(rowNumber) - 1,
       rowHeight: Number.isFinite(parsedHeight) ? parsedHeight : undefined,
+      // Grouped sub-rows keep their outline when the row is written again with other tables' cells.
+      outline: parseWorksheetRowOutline(open),
       cells: content.slice(openEnd + 1, end),
     });
     position = end + "</row>".length;
@@ -2169,12 +2191,14 @@ async function* mergeWorksheetRows(
 
     parts.length = 0;
     let rowHeight: number | undefined;
+    let outline: WorksheetRowOutline | undefined;
     for (const cursor of cursors) {
       const part = await cursor.peek();
       if (part?.rowIndex !== rowIndex) continue;
       parts.push(part);
       cursor.take();
       if (part.rowHeight !== undefined) rowHeight = Math.max(rowHeight ?? 0, part.rowHeight);
+      outline ??= part.outline;
     }
 
     let cells: string | string[] = parts.map((part) => part.cells).join("");
@@ -2186,10 +2210,11 @@ async function* mergeWorksheetRows(
       cells = sortWorksheetCells(rowCells);
     }
 
-    pending += xmlElement(
-      "row",
-      { r: rowIndex + 1, ht: rowHeight ?? getDefaultRowHeight(), customHeight: 1 },
-      cells,
+    pending += createWorksheetRowNode(
+      rowIndex,
+      typeof cells === "string" ? [cells] : cells,
+      rowHeight,
+      outline,
     );
     if (pending.length >= ROW_CHUNK_CHARACTERS) {
       yield encodeXml(pending);

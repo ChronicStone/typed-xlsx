@@ -66,7 +66,62 @@ export function writeWorksheetViews(view?: SheetViewOptions) {
   );
 }
 
-export function createWorksheetRowNode(rowIndex: number, cells: string[], rowHeight?: number) {
+/** Outline of one worksheet row: its group level, and whether it is hidden or collapsed. */
+export interface WorksheetRowOutline {
+  level: number;
+  hidden?: boolean;
+  collapsed?: boolean;
+}
+
+/** Sub-row groups of a table: the rows after a record's first row form a group under it. */
+export interface SubRowGroups {
+  collapsed: boolean;
+}
+
+export function resolveSubRowGroups(
+  input: boolean | { collapsed?: boolean } | undefined,
+): SubRowGroups | undefined {
+  if (!input) return undefined;
+  return { collapsed: input === true ? false : input.collapsed === true };
+}
+
+/** The outline of one physical row of a record that spans `height` rows. */
+export function resolveSubRowOutline(
+  groups: SubRowGroups | undefined,
+  subRowIndex: number,
+  height: number,
+): WorksheetRowOutline | undefined {
+  if (!groups || height <= 1) return undefined;
+  if (subRowIndex === 0) return groups.collapsed ? { level: 0, collapsed: true } : undefined;
+  return { level: 1, hidden: groups.collapsed || undefined };
+}
+
+export function worksheetRowOutlineAttributes(outline: WorksheetRowOutline | undefined) {
+  if (!outline) return {};
+  return {
+    hidden: outline.hidden ? 1 : undefined,
+    outlineLevel: outline.level > 0 ? outline.level : undefined,
+    collapsed: outline.collapsed ? 1 : undefined,
+  };
+}
+
+/** Reads the outline back from a written `<row ...>` start tag. */
+export function parseWorksheetRowOutline(startTag: string): WorksheetRowOutline | undefined {
+  if (!startTag.includes("outlineLevel=") && !startTag.includes("collapsed=")) return undefined;
+  const level = Number(/\boutlineLevel="(\d+)"/.exec(startTag)?.[1] ?? 0);
+  return {
+    level,
+    hidden: /\bhidden="(1|true)"/.test(startTag) || undefined,
+    collapsed: /\bcollapsed="(1|true)"/.test(startTag) || undefined,
+  };
+}
+
+export function createWorksheetRowNode(
+  rowIndex: number,
+  cells: string[],
+  rowHeight?: number,
+  outline?: WorksheetRowOutline,
+) {
   const defaultRowHeight = getDefaultRowHeight();
   const resolvedRowHeight = rowHeight ?? defaultRowHeight;
 
@@ -76,9 +131,18 @@ export function createWorksheetRowNode(rowIndex: number, cells: string[], rowHei
       r: rowIndex + 1,
       ht: resolvedRowHeight,
       customHeight: 1,
+      ...worksheetRowOutlineAttributes(outline),
     },
     cells,
   );
+}
+
+/** `<sheetFormatPr>`, with the deepest row outline level when the sheet groups rows. */
+export function writeWorksheetFormatProperties(outlineLevelRow = 0) {
+  return xmlSelfClosing("sheetFormatPr", {
+    defaultRowHeight: getDefaultRowHeight(),
+    outlineLevelRow: outlineLevelRow > 0 ? outlineLevelRow : undefined,
+  });
 }
 
 export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
