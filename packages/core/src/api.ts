@@ -154,7 +154,7 @@ export interface WorkbookSheetOptions extends SheetLayoutOptions, SheetViewOptio
    *
    * @defaultValue "visible"
    */
-  state?: SheetVisibility;
+  visibility?: SheetVisibility;
   /** Page setup used when the sheet is printed or saved as PDF. */
   print?: SheetPrintOptions;
 }
@@ -358,7 +358,7 @@ export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetVie
    *
    * @defaultValue "visible"
    */
-  state?: SheetVisibility;
+  visibility?: SheetVisibility;
   /** Page setup used when the sheet is printed or saved as PDF. */
   print?: SheetPrintOptions;
 }

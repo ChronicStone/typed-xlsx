@@ -69,7 +69,7 @@ A formula column has no accessor. Its value type (number, text, boolean) is infe
 | `fx.roundUp(x, 2)`, `fx.roundDown`, `fx.int`, `fx.mod(a, b)`, `fx.power`, `fx.sqrt` | `ROUNDUP`, `ROUNDDOWN`, `INT`, `MOD`, `POWER`, `SQRT`              |
 | `fx.concat(a, b, …)`, `fx.text(x, "0.00")`, `fx.left`, `fx.right`, `fx.len`         | `CONCATENATE`, `TEXT`, `LEFT`, `RIGHT`, `LEN`                      |
 | `fx.upper`, `fx.lower`, `fx.trim`                                                   | `UPPER`, `LOWER`, `TRIM`                                           |
-| `fx.date(y, m, d)`, `fx.year`, `fx.month`, `fx.day`, `fx.eomonth(d, n)`             | `DATE`, `YEAR`, `MONTH`, `DAY`, `EOMONTH` (serials: set a format)  |
+| `fx.date(y, m, d)`, `fx.year`, `fx.month`, `fx.day`, `fx.eoMonth(d, n)`             | `DATE`, `YEAR`, `MONTH`, `DAY`, `EOMONTH` (serials: set a format)  |
 | `fx.today()`, `fx.now()`                                                            | `TODAY()`, `NOW()`: recomputed every time the file opens           |
 | `fx.countA(refs.group("g"))`, `fx.countA(a, b, …)`                                  | `COUNTA`: non-empty cells or values                                |
 | `range.countIf(">0")`, `.sumIf(c)`, `.averageIf(c)`, `.countA()`, `.countBlank()`   | on `row.series(id)` and summary `column.cells()` / `row.cells()`   |

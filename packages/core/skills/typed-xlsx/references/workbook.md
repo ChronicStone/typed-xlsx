@@ -67,7 +67,7 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 | `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                             |
 | `rightToLeft`                                   | mirrored sheet for RTL languages                                                                     |
 | `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                           |
-| `state`                                         | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                   |
+| `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                   |
 | `print`                                         | page setup, see below                                                                                |
 | `protection`                                    | `true` or permissions                                                                                |
 

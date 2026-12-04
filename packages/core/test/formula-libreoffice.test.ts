@@ -73,7 +73,7 @@ const cases: Case[] = [
   { id: "year", build: (fx, r) => fx.year(r.column("due")), expected: "2024" },
   { id: "month", build: (fx, r) => fx.month(r.column("due")), expected: "1" },
   { id: "day", build: (fx, r) => fx.day(r.column("due")), expected: "31" },
-  { id: "eomonth", build: (fx, r) => fx.eomonth(r.column("due"), 1), expected: "45351" },
+  { id: "eomonth", build: (fx, r) => fx.eoMonth(r.column("due"), 1), expected: "45351" },
   {
     id: "countA",
     build: (fx, r) => fx.countA(r.column("qty"), r.column("empty"), "a"),

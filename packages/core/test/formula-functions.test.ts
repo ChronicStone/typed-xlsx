@@ -51,7 +51,7 @@ const reportSchema = createExcelSchema<Row>()
   .column("year", { formula: ({ refs, fx }) => fx.year(refs.column("due")) })
   .column("month", { formula: ({ refs, fx }) => fx.month(refs.column("due")) })
   .column("day", { formula: ({ refs, fx }) => fx.day(refs.column("due")) })
-  .column("eomonth", { formula: ({ refs, fx }) => fx.eomonth(refs.column("due"), 1) })
+  .column("eomonth", { formula: ({ refs, fx }) => fx.eoMonth(refs.column("due"), 1) })
   .column("today", { formula: ({ fx }) => fx.today() })
   .column("now", { formula: ({ fx }) => fx.now() })
   .column("countA", { formula: ({ row }) => row.series("line").countA(), expansion: "single" })
@@ -171,7 +171,7 @@ describe("formula functions", () => {
         header: "Guarded",
         formula: ({ refs, fx }) => fx.ifError(refs.column("divided"), 0),
       })
-      .column("eom", { header: "Eom", formula: ({ fx }) => fx.eomonth(fx.date(2024, 1, 31), 1) })
+      .column("eom", { header: "Eom", formula: ({ fx }) => fx.eoMonth(fx.date(2024, 1, 31), 1) })
       .column("today", { header: "Today", formula: ({ fx }) => fx.today() })
       .column("called", {
         header: "Called",
