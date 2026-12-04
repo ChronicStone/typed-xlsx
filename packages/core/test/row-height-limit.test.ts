@@ -174,3 +174,33 @@ describe("side-by-side row heights", () => {
     expect(rowHeights(buffered)).toEqual(rowHeights(stream));
   });
 });
+
+describe("group header filler cells", () => {
+  type Item = { sku: string; name: string; qty: number };
+  const grouped = createExcelSchema<Item>()
+    .column("sku", { accessor: "sku" })
+    .group("item", { header: "Item" }, (group) =>
+      group.column("name", { accessor: "name" }).column("qty", { accessor: "qty" }),
+    )
+    .build();
+  const rows = [{ sku: "A-1", name: "a", qty: 1 }];
+
+  it("writes the cell above an ungrouped header as a blank, styled cell in both builders", async () => {
+    const buffered = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: grouped, rows })
+      .toUint8Array();
+    const stream = await streamed(async (workbook) => {
+      const table = await workbook.sheet("S").table("t", { schema: grouped });
+      await table.commit({ rows });
+    });
+    const fillerCell = (bytes: Uint8Array) =>
+      unzipWorkbookEntries(bytes)
+        .get("xl/worksheets/sheet1.xml")!
+        .match(/<c r="A1"[^>]*?(\/>|>.*?<\/c>)/)?.[0];
+
+    // Style ids are numbered in a different order by each builder; the cell holds no value in both.
+    expect(fillerCell(buffered)).toMatch(/^<c r="A1" s="\d+"\/>$/);
+    expect(fillerCell(stream)).toMatch(/^<c r="A1" s="\d+"\/>$/);
+  });
+});
