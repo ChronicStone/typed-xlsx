@@ -12,7 +12,8 @@ export interface LayoutTableLike {
   planner: {
     columns: Array<{ id: string; groupPath?: Array<{ id: string; headerLabel: string }> }>;
     merges: PlannedMergeRange[];
-    rows: Array<unknown>;
+    /** Only the body row count is read. */
+    rows: { length: number };
     stats: {
       columnWidths: Map<string, number>;
     };

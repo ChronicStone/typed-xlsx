@@ -164,11 +164,8 @@ interface StreamTableState<
   defaults?: import("./types").TableStyleDefaults;
   committedLogicalRows: number;
   committedPhysicalRows: number;
-  logicalRowBounds?: Array<{
-    logicalRowHeight: number;
-    logicalRowIndex: number;
-    logicalRowStartIndex: number;
-  }>;
+  /** Set when the table has a summary formula, which may need each record's rows. */
+  logicalRows?: LogicalRowStarts;
   merges: PlannedMergeRange[];
   hyperlinks: import("./types").WorksheetHyperlink[];
   images: import("./types").WorksheetImage[];
@@ -198,11 +195,7 @@ interface StreamTableFinalization {
   }>;
   committedLogicalRows: number;
   committedPhysicalRows: number;
-  logicalRowBounds: Array<{
-    logicalRowHeight: number;
-    logicalRowIndex: number;
-    logicalRowStartIndex: number;
-  }>;
+  logicalRows?: LogicalRowStarts;
   merges: PlannedMergeRange[];
   summaries: PlannedSummaryCell[];
   hyperlinks: import("./types").WorksheetHyperlink[];
@@ -220,11 +213,45 @@ interface StreamTableFinalization {
   planner: {
     columns: Array<{ id: string; groupPath: Array<{ id: string; headerLabel: string }> }>;
     merges: PlannedMergeRange[];
-    rows: Array<unknown>;
+    rows: { length: number };
     stats: {
       columnWidths: Map<string, number>;
     };
   };
+}
+
+/**
+ * First body row of each committed record, for row-aware summary formulas. While every record
+ * fills one row, record `i` starts at row `i` and nothing is stored. The first record that spans
+ * sub-rows switches to one 32-bit start per record.
+ */
+class LogicalRowStarts {
+  private starts: Uint32Array | undefined;
+
+  record(logicalRowIndex: number, startRow: number, height: number) {
+    if (!this.starts) {
+      if (height === 1) return;
+      this.starts = new Uint32Array(Math.max(1024, 2 ** Math.ceil(Math.log2(logicalRowIndex + 1))));
+      for (let index = 0; index < logicalRowIndex; index += 1) this.starts[index] = index;
+    }
+    if (logicalRowIndex >= this.starts.length) {
+      const grown = new Uint32Array(this.starts.length * 2);
+      grown.set(this.starts);
+      this.starts = grown;
+    }
+    this.starts[logicalRowIndex] = startRow;
+  }
+
+  /** Each record's sheet rows, for a body that starts at `firstRow`. */
+  toRanges(firstRow: number, logicalRowCount: number, physicalRowCount: number) {
+    const starts = this.starts;
+    return Array.from({ length: logicalRowCount }, (_, index) => {
+      const start = starts ? starts[index]! : index;
+      const end =
+        index + 1 < logicalRowCount ? (starts ? starts[index + 1]! : index + 1) : physicalRowCount;
+      return { startRow: firstRow + start, endRow: firstRow + end - 1 };
+    });
+  }
 }
 
 interface StreamWorksheetPart {
@@ -421,8 +448,8 @@ class StreamTableBuilder<
       defaults,
       committedLogicalRows: 0,
       committedPhysicalRows: 0,
-      logicalRowBounds: summaryBindings.some((binding) => binding.definition.formula)
-        ? []
+      logicalRows: summaryBindings.some((binding) => binding.definition.formula)
+        ? new LogicalRowStarts()
         : undefined,
       merges: [],
       hyperlinks: [],
@@ -507,11 +534,7 @@ class StreamTableBuilder<
           }
           pivotRows.push((column) => pivotValueOf(expanded.valuesByColumn[column]?.[0]));
         }
-        this.state.logicalRowBounds?.push({
-          logicalRowHeight: expanded.height,
-          logicalRowIndex: this.state.committedLogicalRows,
-          logicalRowStartIndex: startRow,
-        });
+        this.state.logicalRows?.record(this.state.committedLogicalRows, startRow, expanded.height);
 
         updateColumnWidthStats({
           columns: this.state.columns,
@@ -686,7 +709,6 @@ class StreamTableBuilder<
     return {
       committedLogicalRows: state.committedLogicalRows,
       committedPhysicalRows: state.committedPhysicalRows,
-      logicalRowBounds: state.logicalRowBounds?.length,
       merges: state.merges.length,
       hyperlinks: state.hyperlinks.length,
       images: state.images.length,
@@ -707,7 +729,8 @@ class StreamTableBuilder<
     const state = this.state;
     state.committedLogicalRows = checkpoint.committedLogicalRows;
     state.committedPhysicalRows = checkpoint.committedPhysicalRows;
-    if (state.logicalRowBounds) state.logicalRowBounds.length = checkpoint.logicalRowBounds ?? 0;
+    // `logicalRows` needs no undo: it is indexed by record, and the next batch overwrites the
+    // starts of the records restored away here.
     state.merges.length = checkpoint.merges;
     state.hyperlinks.length = checkpoint.hyperlinks;
     state.images.length = checkpoint.images;
@@ -770,7 +793,7 @@ class StreamTableBuilder<
       })),
       committedLogicalRows: this.state.committedLogicalRows,
       committedPhysicalRows: this.state.committedPhysicalRows,
-      logicalRowBounds: this.state.logicalRowBounds ? [...this.state.logicalRowBounds] : [],
+      logicalRows: this.state.logicalRows,
       merges: [...this.state.merges],
       summaries,
       hyperlinks: [...this.state.hyperlinks],
@@ -811,7 +834,7 @@ class StreamTableBuilder<
           groupPath: column.groupPath,
         })),
         merges: [...this.state.merges],
-        rows: Array.from({ length: this.state.committedPhysicalRows }),
+        rows: { length: this.state.committedPhysicalRows },
         stats: {
           columnWidths: this.state.stats.columnWidths,
         },
@@ -1624,6 +1647,7 @@ function appendTableTrailerRows(
 ) {
   const chrome = getStreamReportChrome(positioned.table);
   const summaryRows = groupSummaryRows(positioned.table.summaries);
+  let logicalRows: Array<{ startRow: number; endRow: number }> | undefined;
 
   for (const [summaryRowIndex, summaryRow] of summaryRows.entries()) {
     const summaryRowNumber =
@@ -1659,15 +1683,15 @@ function appendTableTrailerRows(
                   positioned.table.committedPhysicalRows -
                   1,
                 column: positioned.columnOffset + columnIndex,
-                logicalRows: positioned.table.logicalRowBounds.map((row) => ({
-                  startRow: positioned.rowOffset + chrome.bodyRowOffset + row.logicalRowStartIndex,
-                  endRow:
-                    positioned.rowOffset +
-                    chrome.bodyRowOffset +
-                    row.logicalRowStartIndex +
-                    row.logicalRowHeight -
-                    1,
-                })),
+                // Only row-aware summary formulas read this, once per table.
+                get logicalRows() {
+                  return (logicalRows ??=
+                    positioned.table.logicalRows?.toRanges(
+                      positioned.rowOffset + chrome.bodyRowOffset,
+                      positioned.table.committedLogicalRows,
+                      positioned.table.committedPhysicalRows,
+                    ) ?? []);
+                },
               },
             }),
             getSummaryStyleIndex(positioned.table, summary),
