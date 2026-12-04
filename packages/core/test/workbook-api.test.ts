@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import {
   createExcelSchema,
   createWorkbook,
@@ -10,7 +10,7 @@ import {
   type ExcelTableSchemaDefinition,
   type TableSelection,
 } from "../src";
-import { workbookArchiveText } from "./support/xlsx";
+import { unzipWorkbookEntries, workbookArchiveText } from "./support/xlsx";
 
 describe("public buffered api", () => {
   it("infers selection ids from the schema and preserves transform value types", () => {
@@ -865,5 +865,64 @@ describe("public buffered api", () => {
     expect(content).toContain("<hyperlinks>");
     expect(content).toContain('Target="https://example.com/customers/c_1"');
     expect(content).not.toContain('Target="https://example.com/customers/c_2"');
+  });
+});
+
+describe("toBlob", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  type Row = { id: number; name: string };
+  const schema = createExcelSchema<Row>({ mode: "report" })
+    .column("id", { accessor: "id" })
+    .column("name", { accessor: "name" })
+    .build();
+  const rows = Array.from({ length: 2_000 }, (_, index) => ({
+    id: index,
+    name: `Customer ${index}`,
+  }));
+
+  function buildWorkbook() {
+    const workbook = createWorkbook();
+    workbook.sheet("Orders").table("orders", { rows, schema });
+    return workbook;
+  }
+
+  it("resolves with an xlsx Blob that holds the same parts as toUint8Array()", async () => {
+    const workbook = buildWorkbook();
+    const blob = await workbook.toBlob();
+
+    expect(blob.type).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(unzipWorkbookEntries(new Uint8Array(await blob.arrayBuffer()))).toEqual(
+      unzipWorkbookEntries(workbook.toUint8Array()),
+    );
+  });
+
+  it("is available from a sheet too", async () => {
+    const blob = await createWorkbook().sheet("Orders").table("orders", { rows, schema }).toBlob();
+
+    expect(blob.size).toBeGreaterThan(0);
+  });
+
+  it("compresses without node:zlib, where toUint8Array() stores every entry", async () => {
+    const withZlib = buildWorkbook().toUint8Array();
+    vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
+
+    const workbook = buildWorkbook();
+    const stored = workbook.toUint8Array();
+    const blob = await workbook.toBlob();
+    const compressed = new Uint8Array(await blob.arrayBuffer());
+
+    expect(stored.length).toBeGreaterThan(withZlib.length * 4);
+    expect(compressed.length).toBeLessThan(withZlib.length * 1.1);
+    expect(unzipWorkbookEntries(compressed)).toEqual(unzipWorkbookEntries(withZlib));
+  });
+
+  it("explains toBuffer() when Buffer does not exist", () => {
+    const workbook = buildWorkbook();
+    vi.stubGlobal("Buffer", undefined);
+
+    expect(() => workbook.toBuffer()).toThrow("toBuffer() needs Node's Buffer");
   });
 });

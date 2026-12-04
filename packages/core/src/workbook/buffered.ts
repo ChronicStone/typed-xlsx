@@ -1,7 +1,7 @@
 import { planRows, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
-import { buildBufferedWorkbookXlsx } from "../ooxml/package";
+import { buildBufferedWorkbookXlsx, buildBufferedWorkbookXlsxAsync } from "../ooxml/package";
 import type {
   BufferedExcelTablePart,
   BufferedSheetPlan,
@@ -327,5 +327,9 @@ export class BufferedWorkbookBuilder {
 
   buildXlsx() {
     return buildBufferedWorkbookXlsx(this.buildPlan());
+  }
+
+  buildXlsxAsync() {
+    return buildBufferedWorkbookXlsxAsync(this.buildPlan());
   }
 }

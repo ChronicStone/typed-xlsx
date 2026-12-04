@@ -206,8 +206,23 @@ export interface Workbook {
     name: TName,
     options?: WorkbookSheetOptions,
   ): WorkbookSheet<ChartBookAddSheet<EmptyChartBook, TName>, TName>;
+  /**
+   * Builds the file as bytes. Compresses with `node:zlib` when the runtime has it (Node, Bun,
+   * Deno, Workers with `nodejs_compat`); in browsers and plain Workers every entry is stored
+   * uncompressed, several times larger. Use {@link toBlob} there.
+   */
   toUint8Array(): Uint8Array;
   toBuffer(): Buffer;
+  /**
+   * Builds the file and resolves with a `Blob` of type
+   * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
+   * `node:zlib` when present, otherwise with the Web `CompressionStream`, so the file is as small
+   * in browsers and Workers as in Node.
+   *
+   * @example
+   * const url = URL.createObjectURL(await workbook.toBlob());
+   */
+  toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -277,8 +292,23 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
     name: TName & ChartSheetNameGuard<TName, TBook>,
     options?: WorkbookSheetOptions,
   ): WorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
+  /**
+   * Builds the file as bytes. Compresses with `node:zlib` when the runtime has it (Node, Bun,
+   * Deno, Workers with `nodejs_compat`); in browsers and plain Workers every entry is stored
+   * uncompressed, several times larger. Use {@link toBlob} there.
+   */
   toUint8Array(): Uint8Array;
   toBuffer(): Buffer;
+  /**
+   * Builds the file and resolves with a `Blob` of type
+   * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
+   * `node:zlib` when present, otherwise with the Web `CompressionStream`, so the file is as small
+   * in browsers and Workers as in Node.
+   *
+   * @example
+   * const url = URL.createObjectURL(await workbook.toBlob());
+   */
+  toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -440,6 +470,8 @@ export interface WorkbookStream {
   toNodeReadable(): NodeJS.ReadableStream;
 }
 
+const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 const nodeProtocol = "node:";
 
 function importNodeFs() {
@@ -507,7 +539,12 @@ class LazyFileSpoolFactory implements StreamSpoolFactory {
         importNodeFsPromises(),
         importNodeOs(),
         importNodePath(),
-      ]);
+      ]).catch((cause) => {
+        throw new Error(
+          'The stream builder spools rows to temp files by default, which needs node:fs. Pass createWorkbookStream({ tempStorage: "memory" }) in browsers and Workers.',
+          { cause },
+        );
+      });
       const base = this.baseDirectory ?? os.tmpdir();
       if (this.baseDirectory) await fsp.mkdir(base, { recursive: true });
       return await fsp.mkdtemp(path.join(base, "typed-xlsx-"));
@@ -517,7 +554,8 @@ class LazyFileSpoolFactory implements StreamSpoolFactory {
   }
 
   async create(_sheetName: string): Promise<StreamSheetSpool> {
-    const [path, directory] = await Promise.all([importNodePath(), this.resolveDirectory()]);
+    const directory = await this.resolveDirectory();
+    const path = await importNodePath();
     this.fileCount += 1;
     return new LazyFileSheetSpool(path.join(directory, `table-${this.fileCount}.spool`));
   }
@@ -543,7 +581,14 @@ class LazyFileWorkbookSink implements StreamWorkbookSink {
   // never truncates or replaces the file that was there before.
   private async open() {
     this.handlePromise ??= (async () => {
-      const [fsp, path] = await Promise.all([importNodeFsPromises(), importNodePath()]);
+      const [fsp, path] = await Promise.all([importNodeFsPromises(), importNodePath()]).catch(
+        (cause) => {
+          throw new Error(
+            "writeToFile() needs a filesystem (node:fs). In browsers and Workers use await toBlob() or toReadableStream().",
+            { cause },
+          );
+        },
+      );
       await fsp.mkdir(path.dirname(this.filePath), { recursive: true });
       const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const tempPath = `${this.filePath}.${suffix}.tmp`;
@@ -612,6 +657,10 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
     return this.workbook.toBuffer();
   }
 
+  toBlob() {
+    return this.workbook.toBlob();
+  }
+
   async writeToFile(filePath: string) {
     await this.workbook.writeToFile(filePath);
   }
@@ -645,11 +694,28 @@ class PublicWorkbook implements Workbook {
   }
 
   toBuffer() {
+    if (typeof (globalThis as { Buffer?: unknown }).Buffer === "undefined") {
+      throw new Error(
+        "toBuffer() needs Node's Buffer. Use toUint8Array() or await toBlob() in browsers and Workers.",
+      );
+    }
+
     return Buffer.from(this.toUint8Array());
   }
 
+  async toBlob() {
+    const bytes = await this.workbook.buildXlsxAsync();
+
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: XLSX_CONTENT_TYPE });
+  }
+
   async writeToFile(filePath: string) {
-    const { writeFile } = await importNodeFsPromises();
+    const { writeFile } = await importNodeFsPromises().catch((cause) => {
+      throw new Error(
+        "writeToFile() needs a filesystem (node:fs). In browsers and Workers use await toBlob() or toReadableStream().",
+        { cause },
+      );
+    });
     await writeFile(filePath, this.toBuffer());
   }
 }

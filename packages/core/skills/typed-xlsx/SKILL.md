@@ -116,10 +116,12 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 | Builder                  | Methods                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `createWorkbook()`       | `toUint8Array()`, `toBuffer()`, `await writeToFile(path)`                                                              |
+| `createWorkbook()`       | `toUint8Array()`, `await toBlob()`, `toBuffer()`, `await writeToFile(path)`                                            |
 | `createWorkbookStream()` | `await writeToFile(path)`, `await pipeToNode(res)`, `toNodeReadable()`, `await pipeTo(writable)`, `toReadableStream()` |
 
 HTTP content type: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
+
+In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, not `toUint8Array()`: without `node:zlib` the sync output stores every part uncompressed (about 9x larger), while `toBlob()` compresses with `CompressionStream`. `toBuffer()` and `writeToFile()` need Node.
 
 ## References
 
