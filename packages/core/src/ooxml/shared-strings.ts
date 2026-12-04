@@ -57,17 +57,34 @@ export function createSharedStringsCollector(): SharedStringsCollector {
   };
 }
 
-export function writeSharedStringsXml(sharedStrings: SharedStringsCollector) {
-  const values = sharedStrings.values();
-  const items = values.map((value) => xmlElement("si", undefined, textElement(value)));
+const SHARED_STRINGS_CHUNK_CHARACTERS = 64 * 1024;
 
-  return xmlDocument(
+/** `sharedStrings.xml` as text chunks of about 64K characters, so a large table is never one string. */
+export function* writeSharedStringsXmlChunks(sharedStrings: SharedStringsCollector) {
+  const values = sharedStrings.values();
+  const closing = "</sst>";
+  const document = xmlDocument(
     "sst",
     {
       xmlns: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
       count: sharedStrings.references(),
       uniqueCount: values.length,
     },
-    items,
+    "",
   );
+  let chunk = document.slice(0, -closing.length);
+
+  for (const value of values) {
+    chunk += xmlElement("si", undefined, textElement(value));
+    if (chunk.length >= SHARED_STRINGS_CHUNK_CHARACTERS) {
+      yield chunk;
+      chunk = "";
+    }
+  }
+
+  yield chunk + closing;
+}
+
+export function writeSharedStringsXml(sharedStrings: SharedStringsCollector) {
+  return [...writeSharedStringsXmlChunks(sharedStrings)].join("");
 }

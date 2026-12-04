@@ -2,7 +2,7 @@ import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
-import { writeSharedStringsXml, createSharedStringsCollector } from "../ooxml/shared-strings";
+import { writeSharedStringsXmlChunks, createSharedStringsCollector } from "../ooxml/shared-strings";
 import { writeXlsxPackageToSink } from "../ooxml/package";
 import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
@@ -1313,7 +1313,7 @@ export class StreamWorkbookBuilder {
         ? [
             {
               path: "xl/sharedStrings.xml",
-              source: writeSharedStringsXml(this.sharedStrings),
+              source: encodeXmlChunks(writeSharedStringsXmlChunks(this.sharedStrings)),
             },
           ]
         : []),
@@ -1377,6 +1377,10 @@ export class StreamWorkbookBuilder {
 
 function encodeXml(value: string) {
   return encoder.encode(value);
+}
+
+async function* encodeXmlChunks(chunks: Iterable<string>) {
+  for (const chunk of chunks) yield encodeXml(chunk);
 }
 
 function buildStreamWorksheetTableParts(
