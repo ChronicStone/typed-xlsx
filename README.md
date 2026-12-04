@@ -37,7 +37,7 @@ It only writes .xlsx files, it doesn't read them.
 npm install typed-xlsx
 ```
 
-No runtime dependencies. Works on Node.js, Bun and Deno. Other runtimes (Workers, browsers) work too, but `createWorkbook()` files are written uncompressed there unless the runtime exposes Node's zlib, see [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
+No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. In a browser or a Worker without Node's zlib, use `await workbook.toBlob()`: it compresses with the Web `CompressionStream` and gives the same file size as Node, where `toUint8Array()` would store the parts uncompressed. See [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
 
 Requires Node.js 20 or later (or Bun, or Deno) and TypeScript 5.7 or later. The type declarations mention Node's `Buffer`, so install `@types/node` for type-checking.
 
@@ -152,11 +152,15 @@ With the default shared strings, 200,000 rows take 3.5 s and peak at 415 MiB. Th
 ## Features
 
 - Formulas that reference columns by name, summary rows, conditional styles
+- Typed formula functions (`fx.ifError`, `fx.text`, `fx.eoMonth`, `countIf`, `sumIf`, ...) and `fx.call` for any other Excel function
 - Native Excel tables (filters, totals row, structured references like `[@Revenue]`)
 - Charts (bar, line, area, scatter, pie, combo) and pivot tables built from your tables
 - Badges, checkboxes, hyperlinks, sparklines, images
-- Dropdowns and data validation, locked columns, freeze panes, themes
-- Dynamic columns, grouped headers, one row expanding into several sub-rows
+- Cell notes and rich text (a font per run of text)
+- Dropdowns and data validation, locked columns, freeze panes, themes, cell padding
+- Print setup: orientation, paper size, fit to page, margins, headers and footers, repeated header rows
+- Dynamic columns, grouped headers, reusable column sets, one row expanding into several sub-rows that fold into an outline
+- Streaming from any page source with `table.commitPages()`: arrays, generators, paginated APIs, `ReadableStream`s, database cursors
 
 ## Examples
 
