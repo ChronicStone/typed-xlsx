@@ -98,7 +98,7 @@ Set response headers before streaming. If the export can fail midway, write to a
 | `memoryProfile` | `"balanced"` (default), `"low-memory"`, `"compact-file"` | `"low-memory"` writes strings inline: less memory, larger file                |
 | `strings`       | `"shared"`, `"inline"`, `"auto"`                         | overrides `memoryProfile`                                                     |
 
-Measured: 200k rows × 11 columns peak at 274 MiB with inline strings, 415 MiB with shared strings. Sub-row merges, hyperlinks, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
+Measured: 200k rows × 11 columns peak at 274 MiB with inline strings, 415 MiB with shared strings. Sub-row merges, hyperlinks, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. Cell notes don't: they go to their own spool. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
 
 ## Splitting across sheets
 

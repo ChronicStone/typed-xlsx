@@ -212,6 +212,8 @@ export const orders = createExcelSchema<Order>()
 
 Sub-row tables can't be excel-tables, and can't feed charts or pivots. An empty array gives the parent a single row with empty cells.
 
+`groupSubRows: true` on the table puts each record's extra rows in an Excel outline group under its first row, so readers can fold them; `{ collapsed: true }` writes them folded.
+
 **One row per child.** Flatten in TypeScript, then the schema is flat:
 
 ```ts

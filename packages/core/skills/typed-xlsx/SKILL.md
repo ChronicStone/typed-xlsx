@@ -61,6 +61,10 @@ const bytes = workbook.toUint8Array();
 | A boolean                                                                         | `type: "checkbox"`, or `transform` to Yes/No text                           | [columns](references/columns.md)                     |
 | A trend per row                                                                   | `type: "sparkline"` over earlier numeric columns                            | [columns](references/columns.md)                     |
 | A link, a dropdown, a picture                                                     | `hyperlink`, `validation`, `type: "image"`                                  | [columns](references/columns.md)                     |
+| An explanation on a header or a flag on a cell                                    | `headerNote`, `note: ({ row }) => …` (Excel notes)                          | [columns](references/columns.md)                     |
+| Part of a cell bold or colored                                                    | `richText([{ text, font }, "plain"])` as the value or the title             | [columns](references/columns.md)                     |
+| Sub-rows readers can fold                                                         | `groupSubRows: true` or `{ collapsed: true }` on the table                  | [data shapes](references/data-shapes.md)             |
+| Printing: landscape, fit to width, page numbers, repeated headers                 | `print` in the sheet options                                                | [workbook](references/workbook.md)                   |
 | Highlight decided in TypeScript                                                   | `style: ({ row }) => …`                                                     | [styling](references/styling.md)                     |
 | Highlight that follows edits in Excel                                             | `conditionalStyle`                                                          | [styling](references/styling.md)                     |
 | A chart or a pivot table                                                          | `.chart()`, `.pivot()` on the workbook chain                                | [charts and pivots](references/charts-and-pivots.md) |
@@ -99,7 +103,8 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A sheet would exceed 1,048,576 rows. Split large exports across sheets ([streaming](references/streaming.md)).
 - A sheet would need more than 16,384 columns, a cell holds more than 32,767 characters (unless the workbook sets `textOverflow: "truncate"`, which cuts the text to 32,767 characters ending with `…`; a native excel table's headers are never cut and still throw, as `Column 'x' of Excel table 't' has a header of N characters…`: use a shorter header or a report table), or two excel tables share a name (ignoring case) or a header.
 - Two columns of one table share an id (for example a dynamic block generates `status` and a static column is already `status`).
-- An inline dropdown list is over 255 characters or has an item with a comma, or a validation title (32) or message (255) is too long.
+- A validation title (32) or message (255) is too long. (A dropdown list over 255 characters or with commas in its items is fine: it goes to a hidden `_lists` sheet.)
+- Every sheet is hidden (`state`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.

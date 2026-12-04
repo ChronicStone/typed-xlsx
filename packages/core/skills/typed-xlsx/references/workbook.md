@@ -56,6 +56,7 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 | `theme`                      | overrides the schema's theme for this table                                           |
 | `defaults`                   | header, summary and body defaults, `rowHeight` ([styling](styling.md#table-defaults)) |
 | `autoFilter`                 | filter buttons (off for reports, on for excel-tables)                                 |
+| `groupSubRows`               | fold each record's sub-rows under its first row; `{ collapsed: true }` (report mode)  |
 | `name`, `style`, `totalsRow` | excel-table mode only                                                                 |
 
 ## Sheet options
@@ -65,7 +66,27 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 | `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. Counts worksheet rows: with a `title`, the header is row 2 |
 | `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                             |
 | `rightToLeft`                                   | mirrored sheet for RTL languages                                                                     |
+| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                           |
+| `state`                                         | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                   |
+| `print`                                         | page setup, see below                                                                                |
 | `protection`                                    | `true` or permissions                                                                                |
+
+```ts
+import { createWorkbook, headerFooter } from "typed-xlsx";
+
+createWorkbook().sheet("Invoices", {
+  print: {
+    orientation: "landscape",
+    paperSize: "A4",
+    fitTo: "width", // or "page", { width, height }; or scale: 80
+    margins: { top: 1 }, // inches; others keep Excel's defaults
+    footer: { right: ["Page ", headerFooter.pageNumber, " of ", headerFooter.pageCount] },
+    repeatHeaderRows: true, // first table's header rows on every page, title excluded
+  },
+});
+```
+
+Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Header/footer text is literal (`&` is kept); fields are `headerFooter.pageNumber`, `pageCount`, `date`, `time`, `sheetName`, `fileName`. `repeatHeaderRows: { includeTitle: true }` repeats the title too.
 
 `createWorkbook({ protection: { password, structure: true } })` locks the tab structure.
 
