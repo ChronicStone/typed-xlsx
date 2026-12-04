@@ -236,7 +236,10 @@ type XlsxPackageOptions = Parameters<typeof createXlsxZip>[1];
 
 function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
   const xml = serializeBufferedWorkbookPlan(plan);
-  const worksheetCount = plan.sheets.length;
+  // Counted from the parts: the workbook can add a hidden lookup sheet after the planned ones.
+  const worksheetCount = xml.parts.filter((part) =>
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(part.path),
+  ).length;
   const hasSharedStrings = xml.parts.some((part) => part.path === "xl/sharedStrings.xml");
   const tableCount = xml.parts.filter((part) => part.path.startsWith("xl/tables/")).length;
   const drawingCount = xml.parts.filter((part) =>

@@ -10,6 +10,7 @@ import {
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
 import { layoutTables } from "../workbook/internal/layout";
+import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
 import { hashExcelProtectionPassword } from "./protection";
@@ -143,7 +144,15 @@ function writeWorkbookProtectionXml(protection?: ResolvedWorkbookProtectionOptio
 export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): BufferedWorkbookXml {
   const sharedStrings = createSharedStringsCollector();
   const styles = new StylesCollector();
-  const sheetNames = buildWorksheetNames(plan.sheets.map((sheet) => sheet.name));
+  const lookupLists = createLookupListRegistry();
+  lookupLists.resolve(
+    plan.sheets.flatMap((sheet) => sheet.tables.flatMap((table) => table.dataValidations ?? [])),
+  );
+  // The lookup sheet comes last, so the index of every other sheet stays the same.
+  const sheetNames = buildWorksheetNames([
+    ...plan.sheets.map((sheet) => sheet.name),
+    ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
+  ]);
   const worksheetParts: WorkbookXmlPart[] = [];
   const tableParts: WorkbookXmlPart[] = [];
   const drawingParts: WorkbookXmlPart[] = [];
@@ -249,6 +258,19 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     });
     return printTitles ? [printTitles] : [];
   });
+  const workbookSheets: WorkbookSheetEntry[] = plan.sheets.map((sheet, sheetIndex) => ({
+    name: sheetNames[sheetIndex]!,
+    state: sheet.state,
+  }));
+  if (lookupLists.hasLists()) {
+    const lookupSheetName = sheetNames[plan.sheets.length]!;
+    workbookSheets.push({ name: lookupSheetName, state: "veryHidden" });
+    definedNames.push(...lookupLists.definedNames(lookupSheetName));
+    worksheetParts.push({
+      path: `xl/worksheets/sheet${plan.sheets.length + 1}.xml`,
+      xml: lookupLists.worksheetXml(plan.textOverflow),
+    });
+  }
 
   const featurePropertyBagParts: WorkbookXmlPart[] = styles.hasFeaturePropertyBag()
     ? [
@@ -264,10 +286,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       {
         path: "xl/workbook.xml",
         xml: writeWorkbookXml({
-          sheets: plan.sheets.map((sheet, sheetIndex) => ({
-            name: sheetNames[sheetIndex]!,
-            state: sheet.state,
-          })),
+          sheets: workbookSheets,
           protection: plan.protection,
           definedNames,
           pivotCount,

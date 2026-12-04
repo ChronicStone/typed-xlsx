@@ -19,6 +19,7 @@ import {
 } from "./internal/pivots";
 import { PIVOT_TABLE_RELATIONSHIP, writePivotTableRelationshipsXml } from "../ooxml/pivot";
 import { writeWorkbookXml, type WorkbookSheetEntry } from "../ooxml/workbook";
+import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "../ooxml/print";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import {
@@ -1154,8 +1155,17 @@ export class StreamWorkbookBuilder {
         layoutTables({ layout: sheet.layout, tables: sheet.tables }),
       );
     }
+    // Dropdown lists are known from the schema, so they are registered before any part is written.
+    const lookupLists = createLookupListRegistry();
+    lookupLists.resolve(
+      finalizedSheets.flatMap((sheet) => sheet.tables.flatMap((table) => table.dataValidations)),
+    );
     const rawSheetNames = finalizedSheets.map((sheet) => sheet.name);
-    const worksheetNames = buildWorksheetNames(rawSheetNames);
+    // The lookup sheet comes last, so the index of every other sheet stays the same.
+    const worksheetNames = buildWorksheetNames([
+      ...rawSheetNames,
+      ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
+    ]);
     const objects = resolveStreamWorkbookObjects(finalizedSheets, worksheetNames, this.styles);
     const chartsBySheet = objects.charts;
     const pivotParts: StreamWorksheetPart[] = [];
@@ -1302,6 +1312,16 @@ export class StreamWorkbookBuilder {
       }
 
       tableIndex += worksheetTableParts.length;
+    }
+
+    if (lookupLists.hasLists()) {
+      const lookupSheetName = worksheetNames[finalizedSheets.length]!;
+      workbookSheetDefs.push({ name: lookupSheetName, state: "veryHidden" });
+      definedNames.push(...lookupLists.definedNames(lookupSheetName));
+      worksheetParts.push({
+        path: `xl/worksheets/sheet${finalizedSheets.length + 1}.xml`,
+        source: lookupLists.worksheetXml(this.textOverflow),
+      });
     }
 
     const hasFeaturePropertyBag = this.styles.hasFeaturePropertyBag();

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createExcelSchema, createWorkbook, createWorkbookStream } from "../src";
 import { buildWorksheetNames } from "../src/ooxml/sheet-names";
 import { EXCEL_MAX_ROWS } from "../src/workbook/internal/limits";
-import { unzipWorkbookEntries } from "./support/xlsx";
+import { unzipWorkbookEntries, workbookArchiveText } from "./support/xlsx";
 
 type NumberRow = { n: number };
 
@@ -114,18 +114,20 @@ describe("Excel limits", () => {
     );
   });
 
-  it("rejects an inline dropdown list over 255 characters", () => {
+  it("moves a dropdown list over 255 characters to the lookup sheet", () => {
     const options = Array.from({ length: 40 }, (_, index) => `option number ${index}`);
     const schema = createExcelSchema<{ status: string }>()
       .column("status", { accessor: "status", validation: (v) => v.list(options) })
       .build();
 
-    expect(() =>
+    const text = workbookArchiveText(
       createWorkbook()
         .sheet("S")
         .table("t", { schema, rows: [{ status: "x" }] })
         .toUint8Array(),
-    ).toThrow(/Dropdown list on column 'status' is \d+ characters long; Excel allows 255/);
+    );
+    expect(text).toContain("<formula1>typedXlsxList1</formula1>");
+    expect(text).toContain('state="veryHidden"');
   });
 
   it("rejects a column id that a dynamic block generates twice", () => {
