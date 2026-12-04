@@ -1,5 +1,6 @@
 import { xmlEscape } from "../../ooxml/xml";
 import type { CellStyle } from "../../styles/types";
+import type { RichText } from "../../rich-text";
 import type { BufferedTablePlan, ReportTableRenderOptions, TableStyleDefaults } from "../types";
 import { fromWorksheetCol, toWorksheetCol } from "./sheet-geometry";
 
@@ -46,7 +47,7 @@ export function shouldRenderGroupedHeaders(render?: ReportTableRenderOptions) {
 
 export function buildReportChrome(params: {
   columns: Array<ReportChromeColumnLike>;
-  title?: string;
+  title?: string | RichText;
   render?: ReportTableRenderOptions;
 }): ReportChrome {
   const titleRowCount = params.title ? 1 : 0;
@@ -136,7 +137,7 @@ export function buildReportChrome(params: {
 }
 
 export function getReportTableHeight(table: {
-  title?: string;
+  title?: string | RichText;
   render?: ReportTableRenderOptions;
   planner: { columns: Array<ReportChromeColumnLike>; rows: Array<unknown> };
   summaries: Array<unknown>;

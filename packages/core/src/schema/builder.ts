@@ -1,4 +1,5 @@
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
+import type { RichText } from "../rich-text";
 import {
   resolveAccessor,
   type Accessor,
@@ -54,7 +55,8 @@ import type {
 } from "../formula/expr";
 
 export type PrimitiveCellValue = string | number | boolean | Date | null | undefined;
-export type CellValue = PrimitiveCellValue | PrimitiveCellValue[];
+/** What a column writes in a cell: a primitive or rich text, or one of them per sub-row. */
+export type CellValue = PrimitiveCellValue | RichText | Array<PrimitiveCellValue | RichText>;
 export type SchemaContext = unknown;
 export type SchemaKind = "report" | "excel-table";
 export type ColumnExpansion = "auto" | "single" | "expand";

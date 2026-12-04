@@ -1,4 +1,4 @@
-import { isFormulaCell, type CellData } from "../cell-data";
+import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../cell-data";
 import { toExcelSerial } from "../excel-date";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateName } from "./expr";
@@ -374,7 +374,8 @@ function cellValue(value: CellData): Evaluated {
     return value.value === undefined || value.value === null ? UNKNOWN : value.value;
   }
 
-  return value;
+  // Rich text reads as its plain text.
+  return getCellPrimitiveValue(value);
 }
 
 function evaluateBinary(

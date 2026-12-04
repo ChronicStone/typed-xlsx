@@ -1,4 +1,4 @@
-import { isFormulaCell, type CellData } from "../../cell-data";
+import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../../cell-data";
 import { PIVOT_DATE_FIELD_NAMES, PIVOT_DATE_UNITS } from "../../pivot/dates";
 import {
   defaultPivotValueName,
@@ -57,7 +57,7 @@ export interface PivotSourceColumn {
 export function pivotValueOf(value: CellData | undefined): PivotSourceValue {
   if (value === undefined) return null;
   if (isFormulaCell(value)) return value.value === undefined ? UNKNOWN_PIVOT_VALUE : value.value;
-  return value;
+  return getCellPrimitiveValue(value);
 }
 
 type ValueEntry =

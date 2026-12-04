@@ -155,6 +155,16 @@ export type {
 } from "./index-internal";
 export { conditionalStyle } from "./styles/conditional-types";
 export { headerFooter } from "./print/types";
+export { richText } from "./rich-text";
+export type { RichText, RichTextRun } from "./rich-text";
+export type { LazyRichText } from "./text";
+export type {
+  BoundRowNoteContext,
+  CellNote,
+  HeaderNoteInput,
+  NoteInput,
+  RowNoteContext,
+} from "./notes/types";
 export type {
   HeaderFooterField,
   HeaderFooterSections,

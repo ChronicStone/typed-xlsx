@@ -19,7 +19,8 @@ import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
-import type { LazyText } from "../text";
+import type { LazyRichText, LazyText } from "../text";
+import type { RichText } from "../rich-text";
 
 export interface WorksheetHyperlink {
   ref: string;
@@ -193,7 +194,7 @@ export interface BufferedReportTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
+  title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
@@ -385,7 +386,7 @@ export interface PlannedSummaryCell {
 
 export interface BufferedTablePlan<T extends object> {
   id: string;
-  title?: string;
+  title?: string | RichText;
   context?: SchemaContext;
   render?: ReportTableRenderOptions;
   rowCount: number;
@@ -473,7 +474,7 @@ export interface StreamReportTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > extends StreamTableInput<T, TSelectableId> {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
+  title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;

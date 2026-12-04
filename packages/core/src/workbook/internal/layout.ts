@@ -3,11 +3,12 @@ import type { PlannedMergeRange } from "../../planner/rows";
 import type { SheetLayoutOptions } from "../types";
 import type { PlannedSummaryCell } from "../types";
 import { buildReportChrome } from "./report-chrome";
+import type { RichText } from "../../rich-text";
 
 export interface LayoutTableLike {
   autoFilter: boolean;
   excelTable?: { totalsRow?: boolean };
-  title?: string;
+  title?: string | RichText;
   render?: { groupHeaders?: boolean };
   planner: {
     columns: Array<{ id: string; groupPath?: Array<{ id: string; headerLabel: string }> }>;

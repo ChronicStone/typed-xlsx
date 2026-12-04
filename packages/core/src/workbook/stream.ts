@@ -60,7 +60,7 @@ import type {
   SchemaDefinition,
   SchemaTextContext,
 } from "../schema/builder";
-import { resolveLazyText, type LazyText } from "../text";
+import { resolveLazyRichText, type LazyRichText } from "../text";
 import type {
   AnyStreamTableInput,
   PlannedSummaryCell,
@@ -108,7 +108,13 @@ import {
   withTableDefaultSummaryStyle,
   resolveTableStyleDefaultsWithTheme,
 } from "../styles/defaults";
-import { serializeCell, serializeInlineStringCell, toCellRef } from "../ooxml/cells";
+import {
+  serializeCell,
+  serializeInlineStringCell,
+  serializeRichTextCell,
+  toCellRef,
+} from "../ooxml/cells";
+import { isRichText, type RichText } from "../rich-text";
 import { fitCellText, type TextOverflowPolicy } from "./internal/limits";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
@@ -176,7 +182,7 @@ interface StreamTableState<
   tableId: string;
   /** Theme of the table, which its pivots follow unless they name a style or a theme. */
   theme?: import("../styles/theme").SpreadsheetTheme;
-  title?: string;
+  title?: string | RichText;
   context?: TSchemaContext;
   render?: import("./types").ReportTableRenderOptions;
   schema: SchemaDefinition<T, any, any, any, TSchemaContext, any>;
@@ -201,7 +207,7 @@ interface StreamTableState<
 
 interface StreamTableFinalization {
   tableId: string;
-  title?: string;
+  title?: string | RichText;
   render?: import("./types").ReportTableRenderOptions;
   titleStyleIndex?: number;
   groupHeaderStyleIndex?: number;
@@ -423,7 +429,7 @@ class StreamTableBuilder<
       defaults?: import("./types").TableStyleDefaults;
       theme?: import("../styles/theme").SpreadsheetTheme;
       reportAutoFilter?: boolean | TableAutoFilterOptions;
-      title?: LazyText<SchemaTextContext<TSchemaContext>>;
+      title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
       render?: import("./types").ReportTableRenderOptions;
       name?: string;
       style?: import("./types").ExcelTableStyle;
@@ -439,7 +445,7 @@ class StreamTableBuilder<
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? selected
         : clipColumnHeaders(selected, textOverflow);
-    const title = resolveLazyText(options?.title, { ctx: context as TSchemaContext });
+    const title = resolveLazyRichText(options?.title, { ctx: context as TSchemaContext });
     const defaults = resolveTableStyleDefaultsWithTheme({
       schemaTheme: schema.theme,
       tableTheme: options?.theme,
@@ -1759,13 +1765,21 @@ function appendTableHeaderRows(
       positioned.rowOffset,
       Array.from({ length: positioned.width }, (_, titleColumnIndex) =>
         titleColumnIndex === 0
-          ? serializeHeaderCellAt(
-              positioned.rowOffset,
-              positioned.columnOffset,
-              positioned.table.title!,
-              positioned.table.titleStyleIndex,
-              textOverflow,
-            )
+          ? isRichText(positioned.table.title)
+            ? serializeRichTextCell(
+                positioned.rowOffset,
+                positioned.columnOffset,
+                positioned.table.title,
+                positioned.table.titleStyleIndex,
+                textOverflow,
+              )
+            : serializeHeaderCellAt(
+                positioned.rowOffset,
+                positioned.columnOffset,
+                positioned.table.title!,
+                positioned.table.titleStyleIndex,
+                textOverflow,
+              )
           : serializeCell(
               positioned.rowOffset,
               positioned.columnOffset + titleColumnIndex,

@@ -33,7 +33,7 @@ import { toCellRef } from "../ooxml/cells";
 import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
 import type { TableNote } from "./internal/notes";
 import { resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
-import { resolveLazyText } from "../text";
+import { resolveLazyRichText, resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
 import { createChartRefs } from "../chart/refs";
 import type { ChartPlan, ChartRefs, ChartSpec } from "../chart/types";
@@ -188,7 +188,7 @@ function planTable<
   }
 
   const reportTable = table;
-  const title = resolveLazyText(reportTable.title, { ctx: context as never });
+  const title = resolveLazyRichText(reportTable.title, { ctx: context as never });
   const summaries = computeSummaries(resolvedColumns, table.rows, context);
   return {
     id,

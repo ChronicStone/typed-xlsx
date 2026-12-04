@@ -1,9 +1,11 @@
 import { toExcelSerial } from "../excel-date";
-import { formulaText, textElement, xmlElement, xmlEscape, xstring } from "./xml";
+import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
-import { fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
+import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
 import { isFormulaCell, type CellData } from "../cell-data";
+import { isRichText, richText, type RichText } from "../rich-text";
+import type { FontStyle } from "../styles/types";
 
 const EXCEL_MIN_DATE_MS = Date.UTC(1900, 0, 1);
 const EXCEL_MAX_DATE_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
@@ -100,6 +102,10 @@ export function serializeCell(
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
   const opening = `<c r="${ref}"${style}`;
 
+  if (isRichText(value)) {
+    return serializeRichTextCell(row, column, value, styleIndex, textOverflow);
+  }
+
   if (isFormulaCell(value)) {
     return serializeFormulaCell(
       ref,
@@ -181,4 +187,70 @@ export function serializeInlineStringCell(
   const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
   const text = fitCellText(ref, value, textOverflow);
   return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(text)}</is></c>`;
+}
+
+/**
+ * A cell of rich text. It is always written inline (`<is>`), in buffered and streamed workbooks
+ * alike, so shared strings only ever hold plain text.
+ */
+export function serializeRichTextCell(
+  row: number,
+  column: number,
+  value: RichText,
+  styleIndex?: number,
+  textOverflow?: TextOverflowPolicy,
+) {
+  const ref = toCellRef(row, column);
+  const style = styleIndex && styleIndex > 0 ? ` s="${styleIndex}"` : "";
+  return `<c r="${ref}" t="inlineStr"${style}><is>${writeRichTextRuns(fitRichText(ref, value, textOverflow))}</is></c>`;
+}
+
+/** Runs of rich text, as `<r>` elements for `<is>` or `<si>`. */
+export function writeRichTextRuns(value: RichText) {
+  return value.runs
+    .map((run) => `<r>${writeRunProperties(run.font)}${textElement(run.text)}</r>`)
+    .join("");
+}
+
+// Run properties follow the schema's order: rFont, b, i, strike, color, sz, u.
+function writeRunProperties(font: FontStyle | undefined) {
+  if (!font) return "";
+  const properties = [
+    font.name ? xmlSelfClosing("rFont", { val: font.name }) : "",
+    font.bold ? "<b/>" : "",
+    font.italic ? "<i/>" : "",
+    font.strike ? "<strike/>" : "",
+    font.color?.rgb
+      ? xmlSelfClosing("color", {
+          rgb: font.color.rgb.length === 6 ? `FF${font.color.rgb}` : font.color.rgb,
+        })
+      : "",
+    font.size !== undefined ? xmlSelfClosing("sz", { val: font.size }) : "",
+    font.underline ? "<u/>" : "",
+  ].join("");
+  return properties ? `<rPr>${properties}</rPr>` : "";
+}
+
+/** Rich text a cell can hold: within the limit as is; longer, it throws or is cut, per policy. */
+export function fitRichText(ref: string, value: RichText, textOverflow?: TextOverflowPolicy) {
+  if (value.text === fitCellText(ref, value.text, textOverflow)) return value;
+  return clipRichText(value);
+}
+
+/** Cuts rich text to Excel's cell limit, ending with an ellipsis, keeping each run's font. */
+export function clipRichText(value: RichText): RichText {
+  const clipped = clipCellText(value.text);
+  if (clipped === value.text) return value;
+  const keep = clipped.length - 1;
+  const runs: Array<{ text: string; font?: FontStyle }> = [];
+  let length = 0;
+  for (const run of value.runs) {
+    if (length >= keep) break;
+    const text = run.text.slice(0, keep - length);
+    runs.push({ text, font: run.font });
+    length += text.length;
+  }
+  const last = runs.at(-1);
+  if (last) last.text = clipped.slice(length - last.text.length);
+  return richText(runs);
 }
