@@ -203,3 +203,50 @@ describe("destructured accessors keep the row's own behaviour", () => {
     ]);
   });
 });
+
+describe("dot-path and destructured accessors in one schema", () => {
+  class Customer {
+    constructor(
+      readonly city: string,
+      readonly address: { zip: string },
+    ) {}
+    get label() {
+      return `${this.city} (${this.address.zip})`;
+    }
+  }
+  type Account = { id: number; customer: Customer };
+
+  const accounts = createExcelSchema<Account, Context>()
+    .column("id", { accessor: "id" })
+    .column("city", { accessor: "customer.city" })
+    .column("zip", { accessor: "customer.address.zip" })
+    .column("label", { accessor: ({ customer, ctx }) => `${customer.label} x${ctx.fx}` })
+    .column("rowZip", { accessor: ({ row }) => row.customer.address.zip })
+    .build();
+  const accountRows: Account[] = [
+    { id: 1, customer: new Customer("Lyon", { zip: "69001" }) },
+    { id: 2, customer: new Customer("Nice", { zip: "06000" }) },
+  ];
+  const expected = ["2", "Nice", "06000", "Nice (06000) x3", "06000"];
+
+  it("read the same values (buffered)", () => {
+    const bytes = createWorkbook()
+      .sheet("Accounts")
+      .table("accounts", { schema: accounts, rows: accountRows, context: { fx: 3 } })
+      .toUint8Array();
+    expect(readSecondRow(bytes)).toEqual(expected);
+  });
+
+  it("read the same values (stream)", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook
+      .sheet("Accounts")
+      .table("accounts", { schema: accounts, context: { fx: 3 } });
+    await table.commit({ rows: accountRows });
+    const sink = new MemoryWorkbookSink();
+    await workbook.pipeTo(
+      new WritableStream({ write: (chunk) => sink.write(chunk), close: () => sink.close() }),
+    );
+    expect(readSecondRow(sink.toUint8Array())).toEqual(expected);
+  });
+});

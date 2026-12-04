@@ -27,10 +27,30 @@ export type PathValue<T, TPath extends string> = TPath extends keyof T
       : never
     : never;
 
+// Column accessors repeat the same few paths for every row, so their segments are split once.
+const MAX_CACHED_PATHS = 1024;
+const pathSegments = new Map<string, string[]>();
+
+function getPathSegments(path: string) {
+  let segments = pathSegments.get(path);
+  if (!segments) {
+    segments = path.split(".");
+    if (pathSegments.size < MAX_CACHED_PATHS) pathSegments.set(path, segments);
+  }
+  return segments;
+}
+
 export function getValueAtPath<T extends object>(row: T, path: string): unknown {
+  const key = String(path);
+  if (!key.includes(".")) {
+    return row == null || typeof row !== "object"
+      ? undefined
+      : (row as Record<string, unknown>)[key];
+  }
+
   let current: unknown = row;
 
-  for (const segment of String(path).split(".")) {
+  for (const segment of getPathSegments(key)) {
     if (current == null || typeof current !== "object") return undefined;
     current = (current as Record<string, unknown>)[segment];
   }

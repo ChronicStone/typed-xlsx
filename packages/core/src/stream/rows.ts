@@ -16,7 +16,7 @@ import { xmlElement } from "../ooxml/xml";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
 import type { CellStyle } from "../styles/types";
-import { getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
   imageHeightToPoints,
   imageUrlHeightToPoints,
@@ -36,6 +36,7 @@ import {
   resolveCellHyperlink,
   resolveFormulaCell,
   buildFormulaExpr,
+  compileSingleRowFormula,
   type RowSeriesMode,
 } from "../planner/cells";
 
@@ -51,10 +52,30 @@ interface ExpandedRow<T extends object> {
   stylesByRow: Array<Array<CellStyle | undefined>>;
 }
 
+type SingleRowFormula = ((rowIndex: number) => string) | undefined;
+
 const formulaExprCache = new WeakMap<
   object,
-  { ctx: SchemaContext | undefined; byColumnId: Map<string, FormulaExpr<string, string>> }
+  {
+    ctx: SchemaContext | undefined;
+    byColumnId: Map<string, FormulaExpr<string, string>>;
+    singleRowByColumnId: Map<string, SingleRowFormula>;
+    /** Whether every formula column compiled, so one-row records need no series maps. */
+    allSingleRow?: boolean;
+  }
 >();
+
+function getTableFormulaEntry<T extends object>(
+  columns: ResolvedColumn<T>[],
+  ctx: SchemaContext | undefined,
+) {
+  let entry = formulaExprCache.get(columns);
+  if (!entry || entry.ctx !== ctx) {
+    entry = { ctx, byColumnId: new Map(), singleRowByColumnId: new Map() };
+    formulaExprCache.set(columns, entry);
+  }
+  return entry;
+}
 
 // One stream table keeps one `columns` array and one context for all its rows. The formula callback
 // only sees DSL helpers and that context, so its expression is built once per table, not per row.
@@ -64,11 +85,7 @@ function getTableFormulaExpr<T extends object>(
   formula: NonNullable<ResolvedColumn<T>["formula"]>,
   ctx: SchemaContext | undefined,
 ): FormulaExpr<string, string> {
-  let entry = formulaExprCache.get(columns);
-  if (!entry || entry.ctx !== ctx) {
-    entry = { ctx, byColumnId: new Map() };
-    formulaExprCache.set(columns, entry);
-  }
+  const entry = getTableFormulaEntry(columns, ctx);
 
   let expr = entry.byColumnId.get(column.id);
   if (!expr) {
@@ -77,6 +94,47 @@ function getTableFormulaExpr<T extends object>(
   }
 
   return expr;
+}
+
+// The formula mode and table name are fixed for a table, like its columns.
+function getTableSingleRowFormula<T extends object>(
+  columns: ResolvedColumn<T>[],
+  column: ResolvedColumn<T>,
+  expr: FormulaExpr<string, string>,
+  ctx: SchemaContext | undefined,
+  formulaMode: "report" | "excel-table",
+  tableName: string | undefined,
+): SingleRowFormula {
+  const entry = getTableFormulaEntry(columns, ctx);
+  if (!entry.singleRowByColumnId.has(column.id)) {
+    entry.singleRowByColumnId.set(
+      column.id,
+      compileSingleRowFormula({ column, columns, expr, formulaMode, tableName }),
+    );
+  }
+  return entry.singleRowByColumnId.get(column.id);
+}
+
+function tableFormulasAllCompile<T extends object>(
+  columns: ResolvedColumn<T>[],
+  ctx: SchemaContext | undefined,
+  formulaMode: "report" | "excel-table",
+  tableName: string | undefined,
+) {
+  const entry = getTableFormulaEntry(columns, ctx);
+  entry.allSingleRow ??= columns.every(
+    (column) =>
+      !column.formula ||
+      getTableSingleRowFormula(
+        columns,
+        column,
+        getTableFormulaExpr(columns, column, column.formula, ctx),
+        ctx,
+        formulaMode,
+        tableName,
+      ) !== undefined,
+  );
+  return entry.allSingleRow;
 }
 
 export function expandCommittedRow<T extends object>(
@@ -133,20 +191,59 @@ export function expandCommittedRow<T extends object>(
     height = Math.max(height, values.length);
     return { image, imageUrl, values };
   });
+  // Records that fill one row use compiled formulas. The series maps then only serve Excel table
+  // formulas, whose cached value is evaluated from the row's values, and formulas that did not
+  // compile, which are serialized row by row.
+  const singleRow = height === 1;
+  const tracksSeries =
+    !singleRow ||
+    formulaMode === "excel-table" ||
+    !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName);
   const seriesModeByColumnId = new Map<string, RowSeriesMode>();
   const valuesByColumnId = new Map<string, CellData[]>();
   const valuesByColumn = columns.map((column, columnIndex) => {
     if (!column.formula) {
       const values = resolvedCellsByColumn[columnIndex]!.values;
-      seriesModeByColumnId.set(
-        column.id,
-        values.length > 1 || column.sparkline ? "expanded" : "scalar",
-      );
-      valuesByColumnId.set(column.id, values);
+      if (tracksSeries) {
+        seriesModeByColumnId.set(
+          column.id,
+          values.length > 1 || column.sparkline ? "expanded" : "scalar",
+        );
+        valuesByColumnId.set(column.id, values);
+      }
       return values;
     }
 
     const expr = getTableFormulaExpr(columns, column, column.formula, ctx);
+    const singleRowFormula = singleRow
+      ? getTableSingleRowFormula(columns, column, expr, ctx, formulaMode, excelTableName)
+      : undefined;
+    if (singleRowFormula) {
+      const values = clipCellDataText(
+        [
+          formulaCell(
+            singleRowFormula(startingPhysicalRowIndex),
+            formulaMode === "excel-table"
+              ? evaluateFormulaExpr(
+                  expr,
+                  createFormulaEvaluationContext({
+                    columns,
+                    valuesByColumnId,
+                    seriesModeByColumnId,
+                    subRowIndex: 0,
+                  }),
+                )
+              : undefined,
+          ),
+        ],
+        textOverflow,
+      );
+      if (tracksSeries) {
+        seriesModeByColumnId.set(column.id, "scalar");
+        valuesByColumnId.set(column.id, values);
+      }
+      return values;
+    }
     const inferredSeriesMode: RowSeriesMode = formulaUsesSeriesAggregate(expr)
       ? "scalar"
       : height > 1 && formulaUsesExpandedRefs(expr, seriesModeByColumnId, columns)

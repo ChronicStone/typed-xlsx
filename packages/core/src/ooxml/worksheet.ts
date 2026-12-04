@@ -71,7 +71,7 @@ export function serializeWorksheet(
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
 ) {
-  const rowMap = new Map<number, string[]>();
+  const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
   const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
   const merges: PositionedMergeRange[] = [];
@@ -152,12 +152,17 @@ export function serializeWorksheet(
   }
 
   for (const [rowIndex, cells] of extras?.cells ?? []) {
+    rowMap.unorderedRows.add(rowIndex);
     rowMap.set(rowIndex, [...(rowMap.get(rowIndex) ?? []), ...cells]);
   }
 
   const sortedRows = [...rowMap.entries()].sort(([left], [right]) => left - right);
   const rowNodes = sortedRows.map(([rowIndex, cells]) =>
-    createWorksheetRowNode(rowIndex, sortWorksheetCells(cells), rowHeights.get(rowIndex)),
+    createWorksheetRowNode(
+      rowIndex,
+      rowMap.unorderedRows.has(rowIndex) ? sortWorksheetCells(cells) : cells,
+      rowHeights.get(rowIndex),
+    ),
   );
   const endRow = sortedRows.length > 0 ? sortedRows[sortedRows.length - 1]![0] : 0;
   const endCol = positionedTables.reduce((max, positioned) => {
@@ -309,7 +314,7 @@ function shiftRef(ref: string, columnOffset: number, rowOffset: number) {
 }
 
 function writeTableIntoRowMap(
-  rowMap: Map<number, string[]>,
+  rowMap: WorksheetRowMap,
   rowHeights: Map<number, number>,
   positioned: PositionedTable<BufferedTablePlan<any>>,
   sharedStrings: SharedStringsCollector,
@@ -657,10 +662,19 @@ function buildPositionedDataValidations(
   });
 }
 
-function writeCells(rowMap: Map<number, string[]>, rowIndex: number, cells: string[]) {
+/**
+ * Cells per sheet row. Each table write lists its cells in column order, so only rows written more
+ * than once (two tables, header cells one by one) or holding pivot cells need sorting.
+ */
+class WorksheetRowMap extends Map<number, string[]> {
+  readonly unorderedRows = new Set<number>();
+}
+
+function writeCells(rowMap: WorksheetRowMap, rowIndex: number, cells: string[]) {
   const existing = rowMap.get(rowIndex);
   if (existing) {
     upsertWorksheetCells(existing, cells);
+    rowMap.unorderedRows.add(rowIndex);
     return;
   }
 
