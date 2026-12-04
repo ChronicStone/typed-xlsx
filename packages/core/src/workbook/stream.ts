@@ -465,6 +465,8 @@ class StreamTableBuilder<
   async commit(batch: StreamTableCommit<T>) {
     this.assertWritable();
 
+    // The title and group header rows are known now, so body rows are spooled at their final row
+    // numbers within the table and need no renumbering when the sheet is written.
     const headerRows = (this.headerRows ??= this.state.excelTable
       ? 1
       : buildReportChrome({
@@ -485,7 +487,7 @@ class StreamTableBuilder<
           this.state.columns,
           row,
           this.state.committedLogicalRows,
-          this.state.committedPhysicalRows,
+          headerRows - 1 + this.state.committedPhysicalRows,
           this.state.schema.kind,
           this.state.excelTable?.name,
           this.state.context,
@@ -547,7 +549,7 @@ class StreamTableBuilder<
         const fragment = appendExpandedRowXml({
           columns: this.state.columns,
           expandedRow: expanded,
-          startingRowIndex: 1 + this.state.committedPhysicalRows,
+          startingRowIndex: headerRows + this.state.committedPhysicalRows,
           sharedStrings: this.sharedStrings,
           stringMode: this.stringMode,
           textOverflow: this.textOverflow,
@@ -1586,7 +1588,8 @@ async function* streamWorksheetXml(
     }
 
     const decoder = new TextDecoder();
-    const bodyRowOffset = positioned.rowOffset + chrome.bodyRowOffset - 1;
+    // Spooled rows already sit below the table's own title and header rows.
+    const bodyRowOffset = positioned.rowOffset;
     let pendingRows = "";
 
     for await (const chunk of positioned.table.spool.read()) {
