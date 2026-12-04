@@ -1,5 +1,5 @@
 import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../cell-data";
-import type { FormulaExpr } from "../formula/expr";
+import type { FormulaExpr, FormulaFunctionName } from "../formula/expr";
 import type { CellStyle } from "./types";
 
 /**
@@ -25,10 +25,11 @@ export type ColumnPaddingSide = (columnId: string) => PaddingSide | undefined;
 
 /**
  * Side a formula's result shows on when the file holds no cached result, read from its expression:
- * arithmetic, aggregates, `abs` and `round` give numbers (right), a text literal gives text (left),
- * comparisons and `and`, `or`, `not` give booleans (none). A reference to another column takes that
- * column's side, from `columnSide`. `if` takes its branches' side when they agree. Anything else
- * is unknown (`undefined`), and the cell keeps general alignment, unpadded.
+ * arithmetic, aggregates and number or date functions give numbers (right), a text literal or a
+ * text function gives text (left), comparisons and logical functions give booleans (none). A
+ * reference to another column takes that column's side, from `columnSide`. `if`, `ifError` and
+ * `ifNa` take their branches' side when they agree. Anything else, such as a function written with
+ * `fx.call`, is unknown (`undefined`), and the cell keeps general alignment, unpadded.
  */
 export function formulaPaddingSide(
   expr: FormulaExpr,
@@ -51,15 +52,70 @@ export function formulaPaddingSide(
       return expr.op === "+" || expr.op === "-" || expr.op === "*" || expr.op === "/"
         ? "right"
         : "none";
-    case "function":
-      if (expr.name === "IF") {
-        const whenTrue = expr.args[1] && formulaPaddingSide(expr.args[1], columnSide);
-        const whenFalse = expr.args[2] && formulaPaddingSide(expr.args[2], columnSide);
-        return whenTrue === whenFalse ? whenTrue : undefined;
+    case "function": {
+      const branches = BRANCH_ARGS[expr.name];
+      if (branches) {
+        const [first, second] = branches.map(
+          (index) => expr.args[index] && formulaPaddingSide(expr.args[index], columnSide),
+        );
+        return first === second ? first : undefined;
       }
-      return expr.name === "AND" || expr.name === "OR" || expr.name === "NOT" ? "none" : "right";
+      // `fx.call` can write any function, whose result type is not known here.
+      return FUNCTION_SIDES[expr.name];
+    }
   }
 }
+
+/** Functions that return one of two arguments, by the indexes of those arguments. */
+const BRANCH_ARGS: Partial<Record<string, readonly [number, number]>> = {
+  IF: [1, 2],
+  IFERROR: [0, 1],
+  "_xlfn.IFNA": [0, 1],
+};
+
+/** Side the result of each function the typed `fx` helpers write shows on. */
+const FUNCTION_SIDES: Partial<Record<string, PaddingSide>> = {
+  // Text
+  CONCATENATE: "left",
+  LEFT: "left",
+  LOWER: "left",
+  RIGHT: "left",
+  TEXT: "left",
+  TRIM: "left",
+  UPPER: "left",
+  // Booleans, which Excel centres
+  AND: "none",
+  ISBLANK: "none",
+  NOT: "none",
+  OR: "none",
+  // Numbers and dates
+  ABS: "right",
+  AVERAGE: "right",
+  AVERAGEIF: "right",
+  COUNT: "right",
+  COUNTA: "right",
+  COUNTBLANK: "right",
+  COUNTIF: "right",
+  DATE: "right",
+  DAY: "right",
+  EOMONTH: "right",
+  INT: "right",
+  LEN: "right",
+  MAX: "right",
+  MIN: "right",
+  MOD: "right",
+  MONTH: "right",
+  NOW: "right",
+  POWER: "right",
+  ROUND: "right",
+  ROUNDDOWN: "right",
+  ROUNDUP: "right",
+  SQRT: "right",
+  SUM: "right",
+  SUMIF: "right",
+  TODAY: "right",
+  YEAR: "right",
+} satisfies Record<Exclude<FormulaFunctionName, "IF" | "IFERROR" | "_xlfn.IFNA">, PaddingSide>;
 
 /** Side a value shows on with general alignment: text left, numbers and dates right, else none. */
 export function valuePaddingSide(value: CellData | undefined): PaddingSide | undefined {

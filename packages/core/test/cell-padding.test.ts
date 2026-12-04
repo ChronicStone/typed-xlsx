@@ -320,6 +320,47 @@ describe.each(Object.entries(builders))("cell padding in the %s builder", (_name
     expect(alignmentOf(built, "I2")).toBe('<alignment vertical="center"/>');
   });
 
+  it("pads formula functions by the type they return, and leaves fx.call unpadded", async () => {
+    type Line = { name: string; amount: number };
+    const schema = createExcelSchema<Line>()
+      .column("name", { header: "Name", accessor: "name" })
+      .column("amount", { header: "Amount", accessor: "amount" })
+      .column("upper", {
+        header: "Upper",
+        formula: ({ refs, fx }) => fx.upper(refs.column("name")),
+      })
+      .column("label", {
+        header: "Label",
+        formula: ({ refs, fx }) => fx.text(refs.column("amount"), "0.00"),
+      })
+      .column("length", {
+        header: "Length",
+        formula: ({ refs, fx }) => fx.len(refs.column("name")),
+      })
+      .column("year", { header: "Year", formula: ({ fx }) => fx.year(fx.today()) })
+      .column("blank", {
+        header: "Blank",
+        formula: ({ refs, fx }) => fx.if(fx.isBlank(refs.column("name")), true, false),
+      })
+      .column("safe", {
+        header: "Safe",
+        formula: ({ refs, fx }) => fx.ifError(refs.column("amount").div(2), 0),
+      })
+      .column("custom", {
+        header: "Custom",
+        formula: ({ refs, fx }) => fx.call("TEXTJOIN", ",", true, refs.column("name")),
+      })
+      .build();
+    const built = await build(schema, [{ name: "Acme", amount: 12 }]);
+    const left = '<alignment horizontal="left" vertical="center" indent="1"/>';
+    const right = '<alignment horizontal="right" vertical="center" indent="1"/>';
+    const general = '<alignment vertical="center"/>';
+
+    expect(
+      ["C2", "D2", "E2", "F2", "G2", "H2", "I2"].map((ref) => alignmentOf(built, ref)),
+    ).toEqual([left, left, right, right, general, right, general]);
+  });
+
   it("does not pad tables on a right-to-left sheet", async () => {
     const built = await build(reportSchema, rows, {}, { rightToLeft: true });
     const unpadded = await build(reportSchema, rows, { defaults: { cellPadding: 0 } });
