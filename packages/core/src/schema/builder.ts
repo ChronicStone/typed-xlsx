@@ -1913,6 +1913,11 @@ abstract class BaseSchemaBuilder<
    */
   declare readonly __booleanColumnIds?: TBooleanColumnId;
   protected readonly nodes: SchemaNode<T, TSchemaContext>[] = [];
+  /**
+   * Ids declared at this level: a column, group or dynamic block can't share one. Ids in different
+   * groups may repeat, as long as a group `condition` or `select` keeps only one of them in a table:
+   * columns actually written are checked when the table is written.
+   */
   protected readonly ids = new Set<string>();
   protected currentTheme?: SpreadsheetTheme;
 
@@ -1980,15 +1985,10 @@ abstract class BaseSchemaBuilder<
       );
     }
 
-    const register = (node: SchemaNode<T, TSchemaContext>) => {
-      this.ensureIdAvailable(node.id);
-      if (node.kind === "group") {
-        node.children.forEach(register);
-      }
-    };
-
+    // The set's top-level nodes land at this level; ids nested in its groups follow the same
+    // rule as any group's.
     for (const node of set.nodes as SchemaNode<T, TSchemaContext>[]) {
-      register(node);
+      this.ensureIdAvailable(node.id);
       this.addColumnNode(node);
     }
   }
@@ -2203,8 +2203,7 @@ export class SchemaBuilder<
    * schema's, and its ids must be new here.
    */
   columns<TSet extends ColumnSetLike>(
-    set: TSet &
-      ColumnSetCheck<TSet, T, TSchemaContext, TColumnId | TGroupId | TDynamicId, "report">,
+    set: TSet & ColumnSetCheck<TSet, T, TSchemaContext, TColumnId, TGroupId | TDynamicId, "report">,
   ): SchemaBuilder<
     T,
     TColumnId | ChildColumnIds<TSet>,
@@ -2461,7 +2460,7 @@ export class ExcelTableSchemaBuilder<
    */
   columns<TSet extends ColumnSetLike>(
     set: TSet &
-      ColumnSetCheck<TSet, T, TSchemaContext, TColumnId | TGroupId | TDynamicId, "excel-table">,
+      ColumnSetCheck<TSet, T, TSchemaContext, TColumnId, TGroupId | TDynamicId, "excel-table">,
   ): ExcelTableSchemaBuilder<
     T,
     TColumnId | ChildColumnIds<TSet>,
@@ -2674,19 +2673,27 @@ type MismatchedKeys<TGiven, TNeeded> = {
  * `unknown` when a column set fits a schema, else the reason: the set's mode, the row fields or
  * context fields it reads, or ids the schema already has.
  */
-type ColumnSetCheck<TSet, T, TContext, TDeclaredId extends string, TKind extends SchemaKind> = [
-  ColumnSetKind<TSet>,
-] extends [TKind]
+type ColumnSetCheck<
+  TSet,
+  T,
+  TContext,
+  TColumnId extends string,
+  TScopeId extends string,
+  TKind extends SchemaKind,
+> = [ColumnSetKind<TSet>] extends [TKind]
   ? [MismatchedKeys<T, ColumnSetRow<TSet>>] extends [never]
     ? [MismatchedKeys<TContext, ColumnSetContext<TSet>>] extends [never]
-      ? [
-          Extract<ChildColumnIds<TSet> | ChildGroupIds<TSet> | ChildDynamicIds<TSet>, TDeclaredId>,
-        ] extends [never]
+      ? [ColumnSetDuplicateIds<TSet, TColumnId, TScopeId>] extends [never]
         ? unknown
-        : ErrorMessage<`Ids in a column set must be new in the schema. Already declared: ${JoinUnion<Extract<ChildColumnIds<TSet> | ChildGroupIds<TSet> | ChildDynamicIds<TSet>, TDeclaredId>>}`>
+        : ErrorMessage<`Ids in a column set must be new in the schema. Already declared: ${JoinUnion<ColumnSetDuplicateIds<TSet, TColumnId, TScopeId>>}`>
       : ErrorMessage<`The column set reads context fields that this schema's context lacks or types differently: ${JoinUnion<MismatchedKeys<TContext, ColumnSetContext<TSet>>>}`>
     : ErrorMessage<`The column set reads row fields that this schema's row lacks or types differently: ${JoinUnion<MismatchedKeys<T, ColumnSetRow<TSet>>>}`>
   : ErrorMessage<`This column set was defined for ${ColumnSetKind<TSet> & string} schemas: define it with defineColumns<Row>(${TKind extends "excel-table" ? '{ mode: "excel-table" }' : ""}) to use it here`>;
+
+/** Column ids the set repeats, and group or dynamic ids it repeats. */
+type ColumnSetDuplicateIds<TSet, TColumnId extends string, TScopeId extends string> =
+  | Extract<ChildColumnIds<TSet>, TColumnId>
+  | Extract<ChildGroupIds<TSet> | ChildDynamicIds<TSet>, TScopeId>;
 
 type ChildColumnIds<TBuilder> =
   TBuilder extends BaseSchemaBuilder<any, infer TColumnId, any, any, any, any> ? TColumnId : never;
