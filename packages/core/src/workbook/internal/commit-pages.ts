@@ -68,8 +68,18 @@ export async function commitPages<TRow>(
         break;
       }
       if (batchSize === undefined) {
+        if (!Array.isArray(step.value)) {
+          throw new TypeError(
+            "commitPages(): the source yielded a single row, not a page (an array of rows). Pass { batchSize } when the source yields one row at a time.",
+          );
+        }
         await commitPage(step.value as readonly TRow[]);
         continue;
+      }
+      if (Array.isArray(step.value)) {
+        throw new TypeError(
+          "commitPages(): the source yielded an array, but { batchSize } is for a source that yields one row at a time. Leave batchSize out when the source yields pages.",
+        );
       }
       pending.push(step.value as TRow);
       if (pending.length >= batchSize) {

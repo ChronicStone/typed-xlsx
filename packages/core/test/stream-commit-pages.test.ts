@@ -178,4 +178,26 @@ describe("commitPages", () => {
     );
     expect(pulled).toBe(false);
   });
+
+  it("explains a source of rows without batchSize and a source of pages with batchSize", async () => {
+    const { table, ids } = await openTable();
+    let closed = false;
+    async function* rows() {
+      try {
+        yield { id: 1 };
+        yield { id: 2 };
+      } finally {
+        closed = true;
+      }
+    }
+
+    await expect(table.commitPages(rows() as never)).rejects.toThrow(
+      "yielded a single row, not a page",
+    );
+    expect(closed).toBe(true);
+    await expect(table.commitPages([page(1, 2)] as never, { batchSize: 10 })).rejects.toThrow(
+      "Leave batchSize out when the source yields pages",
+    );
+    expect(await ids()).toEqual([]);
+  });
 });
