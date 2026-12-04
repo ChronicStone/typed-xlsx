@@ -31,6 +31,7 @@ import {
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
 import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
+import type { TableNote } from "./internal/notes";
 import { resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
 import { resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
@@ -84,6 +85,17 @@ function collectPlannerImages<T extends object>(
             },
           ]
         : [],
+    ),
+  );
+}
+
+function collectPlannerNotes<T extends object>(
+  planner: ReturnType<typeof planRows<T>>,
+): TableNote[] | undefined {
+  if (!planner.columns.some((column) => column.note !== undefined)) return undefined;
+  return planner.rows.flatMap((row) =>
+    row.cells.flatMap((cell, columnIndex) =>
+      cell.note ? [{ ...cell.note, row: row.physicalRowIndex + 1, column: columnIndex }] : [],
     ),
   );
 }
@@ -155,6 +167,7 @@ function planTable<
       summaries: [],
       hyperlinks: collectPlannerHyperlinks(planner),
       images: collectPlannerImages(planner),
+      notes: collectPlannerNotes(planner),
       conditionalFormatting: buildWorksheetConditionalFormatting({
         columns: resolvedColumns,
         rowStart: 1,
@@ -189,6 +202,7 @@ function planTable<
     summaries,
     hyperlinks: collectPlannerHyperlinks(planner),
     images: collectPlannerImages(planner),
+    notes: collectPlannerNotes(planner),
     conditionalFormatting: buildWorksheetConditionalFormatting({
       columns: resolvedColumns,
       rowStart: 1,

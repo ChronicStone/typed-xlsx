@@ -15,6 +15,7 @@ import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-
 import type { CellStyle, ColorStyle } from "../styles/types";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import type { SubRowGroups } from "../ooxml/worksheet-parts";
+import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
@@ -399,6 +400,7 @@ export interface BufferedTablePlan<T extends object> {
   autoFilter: boolean;
   excelTable?: ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
+  notes?: TableNote[];
 }
 
 export interface BufferedExcelTablePart {

@@ -40,6 +40,8 @@ import {
 } from "./worksheet-parts";
 import { writeExcelTableXml, writeWorksheetTableParts, type WorksheetTablePart } from "./table";
 import { writeWorksheetDrawing } from "./drawing";
+import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
+import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
 import {
   buildWorksheetSparklineGroups,
@@ -74,6 +76,7 @@ export function serializeWorksheet(
   worksheetName = sheet.name,
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
+  noteAuthors: NoteAuthors = createNoteAuthors(),
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
@@ -104,6 +107,30 @@ export function serializeWorksheet(
     ),
   );
   const partitionedHyperlinks = partitionWorksheetHyperlinks(hyperlinks);
+  const notes = positionedTables.flatMap((positioned) => {
+    const chrome = getReportChrome(positioned.table);
+    const bodyRowOffset = positioned.rowOffset + chrome.bodyRowOffset - 1;
+    return [
+      ...positionHeaderNotes({
+        columns: positioned.table.planner.columns,
+        headerRow: positioned.rowOffset + chrome.leafHeaderRowOffset,
+        columnOffset: positioned.columnOffset,
+        authors: noteAuthors,
+        textOverflow,
+      }),
+      ...(positioned.table.notes ?? []).map((note) =>
+        toWorksheetNote(
+          {
+            ...note,
+            row: note.row + bodyRowOffset,
+            column: note.column + positioned.columnOffset,
+          },
+          noteAuthors,
+          textOverflow,
+        ),
+      ),
+    ];
+  });
   const images = positionedTables.flatMap((positioned) =>
     buildPositionedImages(
       positioned.table.images ?? [],
@@ -210,6 +237,7 @@ export function serializeWorksheet(
         writeWorksheetDrawing(
           images.length > 0 || (sheet.charts?.length ?? 0) > 0 ? "rIdDrawing1" : undefined,
         ),
+        writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
         writeWorksheetSparklines(sparklineGroups),
       ],
@@ -217,6 +245,7 @@ export function serializeWorksheet(
     tableParts,
     hyperlinks: partitionedHyperlinks.worksheetHyperlinks,
     images,
+    notes,
   };
 }
 

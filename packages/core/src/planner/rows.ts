@@ -52,11 +52,13 @@ import {
   formulaUsesSeriesAggregate,
   invokeRowTransform,
   resolveCellHyperlink,
+  resolveCellNote,
   resolveFormulaCell,
   buildFormulaExpr,
   compileSingleRowFormula,
   type RowSeriesMode,
 } from "./cells";
+import type { ResolvedCellNote } from "../notes/types";
 
 export interface PlannedHyperlink {
   target: string;
@@ -86,6 +88,7 @@ export interface PlannedCell<T extends object> {
   value: CellData;
   hyperlink?: PlannedHyperlink;
   image?: PlannedImage;
+  note?: ResolvedCellNote;
   sourceRow: T;
   sourceRowIndex: number;
   subRowIndex: number;
@@ -890,6 +893,19 @@ export function planRows<T extends object>(
             ctx: context,
           }),
           image: cell.images[subRowIndex],
+          // A single value is merged across the record's rows: its note goes on the first one.
+          ...(cell.column.note === undefined || (subRowIndex > 0 && cell.values.length <= 1)
+            ? {}
+            : {
+                note: resolveCellNote({
+                  column: cell.column,
+                  row,
+                  rowIndex: logicalRowIndex,
+                  subRowIndex,
+                  value: cell.values[subRowIndex] ?? null,
+                  ctx: context,
+                }),
+              }),
           sourceRow: row,
           sourceRowIndex: logicalRowIndex,
           subRowIndex,

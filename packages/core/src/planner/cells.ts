@@ -1,5 +1,5 @@
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
-import { formulaCell, type CellData } from "../cell-data";
+import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
   createFormulaFunctionsContext,
   createFormulaRefs,
@@ -11,6 +11,7 @@ import type { FormulaEvaluationContext } from "../formula/evaluate";
 import { withFormulaColumnId } from "../formula/empty-scope";
 import { assertSafeHyperlinkTarget, toCellRef } from "../ooxml/cells";
 import { resolveLazyText } from "../text";
+import { resolveNoteValue, type ResolvedCellNote } from "../notes/types";
 import { resolveFormulaScopeColumns, serializeFormulaExpr } from "./formula-serialize";
 import type { PlannedHyperlink, ResolvedColumn } from "./rows";
 
@@ -329,4 +330,29 @@ export function compileSingleRowFormula<T extends object>(params: {
   }
 
   return (rowIndex) => parts.join(formulaRowNumber(rowIndex));
+}
+
+/** The note of one body cell, or `undefined` when the column has none for it. */
+export function resolveCellNote<T extends object>(params: {
+  column: ResolvedColumn<T>;
+  row: T;
+  rowIndex: number;
+  subRowIndex: number;
+  value: CellData;
+  ctx?: SchemaContext;
+}): ResolvedCellNote | undefined {
+  const note = params.column.note;
+  if (note === undefined) return undefined;
+  if (typeof note !== "function") return resolveNoteValue(note);
+
+  return resolveNoteValue(
+    note({
+      ...params.row,
+      ctx: params.ctx,
+      row: params.row,
+      rowIndex: params.rowIndex,
+      subRowIndex: params.subRowIndex,
+      value: getCellPrimitiveValue(params.value),
+    } as never),
+  );
 }

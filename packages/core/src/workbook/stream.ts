@@ -19,6 +19,24 @@ import {
 } from "./internal/pivots";
 import { PIVOT_TABLE_RELATIONSHIP, writePivotTableRelationshipsXml } from "../ooxml/pivot";
 import { writeWorkbookXml, type WorkbookSheetEntry } from "../ooxml/workbook";
+import {
+  COMMENTS_END,
+  createNoteAuthors,
+  createVmlShapeBlocks,
+  firstVmlShapeId,
+  VML_DRAWING_END,
+  writeComment,
+  writeCommentsStart,
+  writeNoteRelationships,
+  writeVmlDrawingStart,
+  writeVmlNoteShape,
+  writeWorksheetLegacyDrawing,
+  type NoteAuthors,
+  type VmlShapeBlocks,
+  type WorksheetNote,
+} from "../ooxml/comments";
+import type { HeaderNoteInput } from "../notes/types";
+import { positionHeaderNotes } from "./internal/notes";
 import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "../ooxml/print";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
@@ -91,7 +109,7 @@ import {
   resolveTableStyleDefaultsWithTheme,
 } from "../styles/defaults";
 import { serializeCell, serializeInlineStringCell, toCellRef } from "../ooxml/cells";
-import type { TextOverflowPolicy } from "./internal/limits";
+import { fitCellText, type TextOverflowPolicy } from "./internal/limits";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
@@ -193,6 +211,7 @@ interface StreamTableFinalization {
     headerLabel: string;
     groupPath: Array<{ id: string; headerLabel: string }>;
     scopeIds: string[];
+    headerNote?: HeaderNoteInput;
     sparkline?: ResolvedSparklineDefinition;
     style?: CellStyle;
     totalsStyleIndex?: number;
@@ -214,6 +233,9 @@ interface StreamTableFinalization {
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
+  /** Body-cell notes, one JSON line each, when the table has any. */
+  noteSpool?: StreamSheetSpool;
+  noteCount: number;
   totalsRowValuesByColumnId: Map<string, PrimitiveCellValue>;
   conditionalFormatting: import("../styles/conditional-runtime").WorksheetConditionalFormattingBlock[];
   dataValidations: import("../validation/runtime").WorksheetDataValidation[];
@@ -354,6 +376,11 @@ class StreamTableBuilder<
   private writes: Promise<void> = Promise.resolve();
   private sheetName = "";
   private headerRows: number | undefined;
+  private noteSpool: StreamSheetSpool | undefined;
+  private noteCount = 0;
+  private readonly notes:
+    | { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> }
+    | undefined;
 
   /** Starts tallying a pivot over this table. Rows are not kept, so it must happen before any commit. */
   attachPivot(id: string, spec: PivotSpec) {
@@ -402,8 +429,10 @@ class StreamTableBuilder<
       style?: import("./types").ExcelTableStyle;
       totalsRow?: boolean;
       groupSubRows?: boolean | { collapsed?: boolean };
+      notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
     },
   ) {
+    this.notes = options?.notes;
     const selected = applySelection(resolveColumns(schema, context, selection), selection);
     assertUniqueColumnIds(tableId, selected);
     const columns =
@@ -515,6 +544,8 @@ class StreamTableBuilder<
     const chunks: Uint8Array[] = [];
     const pivotRows: Array<(column: number) => ReturnType<typeof pivotValueOf>> = [];
     let pendingXml = "";
+    let pendingNotes = "";
+    const noteChunks: Uint8Array[] = [];
     // Everything below is synchronous until the batch is fully planned, so concurrent commits
     // cannot interleave their state changes.
     const checkpoint = this.checkpoint();
@@ -610,6 +641,22 @@ class StreamTableBuilder<
             });
           });
         });
+        expanded.notesByColumn?.forEach((notes, columnIndex) => {
+          notes.forEach((note, subRowIndex) => {
+            if (!note) return;
+            this.noteCount += 1;
+            pendingNotes += serializeSpooledNote({
+              row: 1 + this.state.committedPhysicalRows + subRowIndex,
+              column: columnIndex,
+              text: fitCellText(
+                `${this.state.columns[columnIndex]!.id} note`,
+                note.text,
+                this.textOverflow,
+              ),
+              authorId: this.notes!.authors.id(note.author),
+            });
+          });
+        });
         expanded.imagesByColumn?.forEach((images, columnIndex) => {
           images.forEach((image, subRowIndex) => {
             if (!image) return;
@@ -630,8 +677,13 @@ class StreamTableBuilder<
           chunks.push(encodeRowChunk(pendingXml));
           pendingXml = "";
         }
+        if (pendingNotes.length >= ROW_CHUNK_CHARACTERS) {
+          noteChunks.push(encodeRowChunk(pendingNotes));
+          pendingNotes = "";
+        }
       }
       if (pendingXml) chunks.push(encodeRowChunk(pendingXml));
+      if (pendingNotes) noteChunks.push(encodeRowChunk(pendingNotes));
     } catch (error) {
       this.restore(checkpoint);
       throw error;
@@ -645,6 +697,11 @@ class StreamTableBuilder<
       try {
         for (const chunk of chunks) {
           await this.state.spool.append(chunk);
+        }
+        // Notes go to their own spool, created on the first note.
+        if (noteChunks.length > 0) this.noteSpool ??= await this.notes!.createSpool();
+        for (const chunk of noteChunks) {
+          await this.noteSpool!.append(chunk);
         }
         for (const pivot of this.pivots) {
           for (const valueOf of pivotRows) pivot.add(valueOf);
@@ -734,6 +791,9 @@ class StreamTableBuilder<
         values: stats.values?.length,
       })),
       sharedStrings: this.sharedStrings.checkpoint(),
+      // Note text waits in the batch until it is written, so only the count and authors change.
+      noteCount: this.noteCount,
+      noteAuthors: this.notes?.authors.checkpoint(),
     };
   }
 
@@ -761,6 +821,8 @@ class StreamTableBuilder<
       if (stats.values && values !== undefined) stats.values.length = values;
     }
     this.sharedStrings.rollback(checkpoint.sharedStrings);
+    this.noteCount = checkpoint.noteCount;
+    if (checkpoint.noteAuthors !== undefined) this.notes?.authors.rollback(checkpoint.noteAuthors);
   }
 
   finalizeSummaries(): PlannedSummaryCell[] {
@@ -792,6 +854,7 @@ class StreamTableBuilder<
         headerLabel: column.headerLabel,
         groupPath: column.groupPath,
         scopeIds: column.scopeIds,
+        headerNote: column.headerNote,
         sparkline: column.sparkline as ResolvedSparklineDefinition | undefined,
         style: typeof column.style === "function" ? undefined : column.style,
         totalsStyleIndex: this.styles.addStyle(
@@ -823,6 +886,8 @@ class StreamTableBuilder<
       autoFilter: this.state.autoFilter,
       excelTable: this.state.excelTable,
       subRowGroups: this.state.subRowGroups,
+      noteSpool: this.noteSpool,
+      noteCount: this.noteCount,
       totalsRowValuesByColumnId: finalizeExcelTotalsRowValuesByColumnId(
         this.state.excelTable,
         this.state.totalsRowStatsByColumnId,
@@ -863,6 +928,7 @@ class StreamTableBuilder<
   async close() {
     this.seal();
     await this.state.spool.close();
+    await this.noteSpool?.close();
   }
 }
 
@@ -934,6 +1000,7 @@ class StreamSheetBuilder {
     private readonly excelTableNames = createExcelTableNameRegistry(),
     private readonly state?: SheetVisibility,
     private readonly print?: SheetPrintOptions,
+    private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
   ) {}
 
   async table<
@@ -960,25 +1027,32 @@ class StreamSheetBuilder {
       this.textOverflow,
       "context" in params ? params.context : undefined,
       params.select,
-      isStreamExcelTableInput(params)
-        ? {
-            autoFilter: params.autoFilter,
-            defaults: params.defaults,
-            theme: params.theme,
-            title: params.title,
-            render: params.render,
-            name: params.name,
-            style: params.style,
-            totalsRow: params.totalsRow,
-          }
-        : {
-            defaults: params.defaults,
-            theme: params.theme,
-            reportAutoFilter: params.autoFilter,
-            title: params.title,
-            render: params.render,
-            groupSubRows: params.groupSubRows,
-          },
+      {
+        ...(isStreamExcelTableInput(params)
+          ? {
+              autoFilter: params.autoFilter,
+              defaults: params.defaults,
+              theme: params.theme,
+              title: params.title,
+              render: params.render,
+              name: params.name,
+              style: params.style,
+              totalsRow: params.totalsRow,
+            }
+          : {
+              defaults: params.defaults,
+              theme: params.theme,
+              reportAutoFilter: params.autoFilter,
+              title: params.title,
+              render: params.render,
+              groupSubRows: params.groupSubRows,
+            }),
+        // Notes go to their own spool, created on the first note.
+        notes: {
+          authors: this.noteAuthors,
+          createSpool: () => this.spoolFactory.create(`${this.name}:${id}:notes`),
+        },
+      },
     );
     builder.bindToSheet(this.name);
     this.tables.push(builder);
@@ -1059,6 +1133,7 @@ export class StreamWorkbookBuilder {
   private readonly sharedStrings: SharedStringsCollector;
   private readonly styles = new StylesCollector();
   private readonly excelTableNames = createExcelTableNameRegistry();
+  private readonly noteAuthors = createNoteAuthors();
   private sink: StreamWorkbookSink | undefined;
   private finished = false;
   private disposed = false;
@@ -1117,6 +1192,7 @@ export class StreamWorkbookBuilder {
       this.excelTableNames,
       setup.state,
       setup.print,
+      this.noteAuthors,
     );
     this.sheets.push(builder);
     return builder;
@@ -1187,6 +1263,9 @@ export class StreamWorkbookBuilder {
     let tableIndex = 0;
     let drawingIndex = 0;
     let pictureIndex = 0;
+    let noteCount = 0;
+    const noteParts: StreamWorksheetPart[] = [];
+    const shapeBlocks = createVmlShapeBlocks();
 
     for (const sheet of finalizedSheets) {
       worksheetIndex += 1;
@@ -1257,6 +1336,50 @@ export class StreamWorkbookBuilder {
             })
           : undefined;
 
+      const headerNotes = positionedTables.flatMap((positioned) =>
+        positionHeaderNotes({
+          columns: positioned.table.columns,
+          headerRow:
+            positioned.rowOffset + getStreamReportChrome(positioned.table).leafHeaderRowOffset,
+          columnOffset: positioned.columnOffset,
+          authors: this.noteAuthors,
+          textOverflow: this.textOverflow,
+        }),
+      );
+      const spooledNotes = positionedTables.flatMap((positioned) =>
+        positioned.table.noteSpool
+          ? [
+              {
+                spool: positioned.table.noteSpool,
+                rowOffset:
+                  positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset - 1,
+                columnOffset: positioned.columnOffset,
+              },
+            ]
+          : [],
+      );
+      const noteIndex =
+        headerNotes.length > 0 || spooledNotes.length > 0 ? (noteCount += 1) : undefined;
+      if (noteIndex) {
+        noteParts.push(
+          {
+            path: `xl/comments${noteIndex}.xml`,
+            source: streamCommentsXml(headerNotes, spooledNotes, this.noteAuthors),
+          },
+          {
+            path: `xl/drawings/vmlDrawing${noteIndex}.vml`,
+            source: streamVmlDrawingXml(
+              shapeBlocks.allocate(
+                headerNotes.length +
+                  positionedTables.reduce((sum, positioned) => sum + positioned.table.noteCount, 0),
+              ),
+              headerNotes,
+              spooledNotes,
+            ),
+          },
+        );
+      }
+
       const worksheetName = worksheetNames[worksheetIndex - 1] ?? `Sheet ${worksheetIndex}`;
       workbookSheetDefs.push({ name: worksheetName, state: sheet.state });
       const printTitles = buildPrintTitlesDefinedName({
@@ -1278,10 +1401,17 @@ export class StreamWorkbookBuilder {
           drawing?.relId,
           mergePivotExtras(renderedPivots),
           this.textOverflow,
+          noteIndex !== undefined,
         ),
       });
 
-      if (worksheetTableParts.length > 0 || drawing || sheetPivots.length > 0) {
+      if (
+        worksheetTableParts.length > 0 ||
+        drawing ||
+        sheetPivots.length > 0 ||
+        worksheetHyperlinks.externalRelationships.length > 0 ||
+        noteIndex
+      ) {
         worksheetRelationshipParts.push({
           path: `xl/worksheets/_rels/sheet${worksheetIndex}.xml.rels`,
           source: writeStreamWorksheetRelationshipsXml(
@@ -1289,38 +1419,30 @@ export class StreamWorkbookBuilder {
             worksheetHyperlinks.externalRelationships,
             drawing,
             sheetPivots,
+            noteIndex,
           ),
         });
-        tableParts.push(
-          ...worksheetTableParts.map((part) => ({
+      }
+      tableParts.push(
+        ...worksheetTableParts.map((part) => ({
+          path: part.path,
+          source: part.xml,
+        })),
+      );
+      if (drawing) {
+        drawingIndex += 1;
+        pictureIndex += worksheetImages.length;
+        drawingParts.push(
+          { path: drawing.path, source: drawing.xml },
+          { path: drawing.relsPath, source: drawing.relationshipsXml },
+        );
+        mediaParts.push(
+          ...drawing.mediaParts.map((part) => ({
             path: part.path,
-            source: part.xml,
+            source: part.data,
+            mediaType: part.mediaType,
           })),
         );
-        if (drawing) {
-          drawingIndex += 1;
-          pictureIndex += worksheetImages.length;
-          drawingParts.push(
-            { path: drawing.path, source: drawing.xml },
-            { path: drawing.relsPath, source: drawing.relationshipsXml },
-          );
-          mediaParts.push(
-            ...drawing.mediaParts.map((part) => ({
-              path: part.path,
-              source: part.data,
-              mediaType: part.mediaType,
-            })),
-          );
-        }
-      } else if (worksheetHyperlinks.externalRelationships.length > 0) {
-        worksheetRelationshipParts.push({
-          path: `xl/worksheets/_rels/sheet${worksheetIndex}.xml.rels`,
-          source: writeStreamWorksheetRelationshipsXml(
-            [],
-            worksheetHyperlinks.externalRelationships,
-            undefined,
-          ),
-        });
       }
 
       tableIndex += worksheetTableParts.length;
@@ -1373,6 +1495,7 @@ export class StreamWorkbookBuilder {
       ...drawingParts,
       ...chartParts,
       ...pivotParts,
+      ...noteParts,
       ...mediaParts,
     ];
 
@@ -1385,6 +1508,7 @@ export class StreamWorkbookBuilder {
         drawingCount: drawingIndex,
         chartCount: chartIndex,
         pivotCount,
+        commentCount: noteCount,
         hasFeaturePropertyBag,
         mediaTypes: mediaParts.map((part) => part.mediaType),
       },
@@ -1477,6 +1601,7 @@ async function* streamWorksheetXml(
   drawingRelId?: string,
   extras?: WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
+  hasNotes = false,
 ): AsyncIterable<Uint8Array> {
   const merges = positionedTables.flatMap((positioned) => {
     const chrome = getStreamReportChrome(positioned.table);
@@ -1615,7 +1740,7 @@ async function* streamWorksheetXml(
   }
 
   yield encodeXml(
-    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
+    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
   );
 }
 
@@ -1823,8 +1948,9 @@ function writeStreamWorksheetRelationshipsXml(
   hyperlinks: Array<{ relId: string; target: string }>,
   drawing?: WorksheetDrawingPart,
   pivots: Array<{ relId: string; target: string }> = [],
+  noteIndex?: number,
 ) {
-  if (hyperlinks.length === 0 && !drawing && pivots.length === 0) {
+  if (hyperlinks.length === 0 && !drawing && pivots.length === 0 && !noteIndex) {
     return writeWorksheetRelationshipsXml(tableParts);
   }
 
@@ -1864,8 +1990,80 @@ function writeStreamWorksheetRelationshipsXml(
           TargetMode: "External",
         }),
       ),
+      ...(noteIndex ? writeNoteRelationships(noteIndex) : []),
     ],
   );
+}
+
+/** One spooled note per line: `[row, column, authorId, text]`, relative to the table body. */
+function serializeSpooledNote(note: WorksheetNote) {
+  return `${JSON.stringify([note.row, note.column, note.authorId, note.text])}\n`;
+}
+
+interface SpooledNoteSource {
+  spool: StreamSheetSpool;
+  rowOffset: number;
+  columnOffset: number;
+}
+
+async function* readSpooledNotes(source: SpooledNoteSource): AsyncIterable<WorksheetNote> {
+  const decoder = new TextDecoder();
+  let pending = "";
+  const parse = (line: string): WorksheetNote => {
+    const [row, column, authorId, text] = JSON.parse(line) as [number, number, number, string];
+    return { row: row + source.rowOffset, column: column + source.columnOffset, authorId, text };
+  };
+
+  for await (const chunk of source.spool.read()) {
+    pending += decoder.decode(chunk, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) if (line) yield parse(line);
+  }
+  pending += decoder.decode();
+  if (pending) yield parse(pending);
+}
+
+/** A sheet's comments part, read from its notes' spools: only the authors stay in memory. */
+async function* streamCommentsXml(
+  headerNotes: WorksheetNote[],
+  sources: SpooledNoteSource[],
+  authors: NoteAuthors,
+): AsyncIterable<Uint8Array> {
+  const names = authors.names();
+  let pending = writeCommentsStart(names);
+  for (const note of headerNotes) pending += writeComment(note, names.length);
+  for (const source of sources) {
+    for await (const note of readSpooledNotes(source)) {
+      pending += writeComment(note, names.length);
+      if (pending.length >= ROW_CHUNK_CHARACTERS) {
+        yield encodeXml(pending);
+        pending = "";
+      }
+    }
+  }
+  yield encodeXml(pending + COMMENTS_END);
+}
+
+/** The VML drawing of a sheet's notes, read from the same spools as its comments part. */
+async function* streamVmlDrawingXml(
+  blocks: VmlShapeBlocks,
+  headerNotes: WorksheetNote[],
+  sources: SpooledNoteSource[],
+): AsyncIterable<Uint8Array> {
+  let shapeId = firstVmlShapeId(blocks);
+  let pending = writeVmlDrawingStart(blocks);
+  for (const note of headerNotes) pending += writeVmlNoteShape(shapeId++, note);
+  for (const source of sources) {
+    for await (const note of readSpooledNotes(source)) {
+      pending += writeVmlNoteShape(shapeId++, note);
+      if (pending.length >= ROW_CHUNK_CHARACTERS) {
+        yield encodeXml(pending);
+        pending = "";
+      }
+    }
+  }
+  yield encodeXml(pending + VML_DRAWING_END);
 }
 
 function getStreamReportChrome(table: StreamTableFinalization) {

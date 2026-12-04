@@ -29,6 +29,7 @@ import {
   imageWidthToColumnWidth,
 } from "../image/runtime";
 import type { FormulaExpr } from "../formula/expr";
+import type { ResolvedCellNote } from "../notes/types";
 import { evaluateFormulaExpr } from "../formula/evaluate";
 import type { PlannedHyperlink } from "../planner/rows";
 import {
@@ -39,6 +40,7 @@ import {
   formulaUsesSeriesAggregate,
   invokeRowTransform,
   resolveCellHyperlink,
+  resolveCellNote,
   resolveFormulaCell,
   buildFormulaExpr,
   compileSingleRowFormula,
@@ -52,6 +54,7 @@ interface ExpandedRow<T extends object> {
   hyperlinksByColumn: Array<Array<PlannedHyperlink | undefined>>;
   imagesByColumn?: Array<Array<PlannedImage | undefined>>;
   imageUrlsByColumn?: Array<Array<PlannedImageUrl | undefined>>;
+  notesByColumn?: Array<Array<ResolvedCellNote | undefined>>;
   height: number;
   physicalRowHeights: number[];
   stylesByRow: Array<Array<CellStyle | undefined>>;
@@ -347,6 +350,23 @@ export function expandCommittedRow<T extends object>(
       subRowIndex === 0 ? resolvedCellsByColumn[columnIndex]!.imageUrl : undefined,
     ),
   );
+  const notesByColumn = columns.some((column) => column.note !== undefined)
+    ? columns.map((column, columnIndex) =>
+        Array.from({ length: height }, (_, subRowIndex) =>
+          // A single value is merged across the record's rows: its note goes on the first one.
+          subRowIndex > 0 && (valuesByColumn[columnIndex]?.length ?? 0) <= 1
+            ? undefined
+            : resolveCellNote({
+                column,
+                row,
+                rowIndex: sourceRowIndex,
+                subRowIndex,
+                value: valuesByColumn[columnIndex]?.[subRowIndex] ?? null,
+                ctx,
+              }),
+        ),
+      )
+    : undefined;
   const stylesByRow = Array.from({ length: height }, (_, subRowIndex) =>
     columns.map((column) =>
       resolveColumnCellStyle({ column, ctx, row, rowIndex: sourceRowIndex, subRowIndex }),
@@ -375,6 +395,7 @@ export function expandCommittedRow<T extends object>(
     hyperlinksByColumn,
     imagesByColumn,
     imageUrlsByColumn,
+    notesByColumn,
     height,
     physicalRowHeights,
     stylesByRow,

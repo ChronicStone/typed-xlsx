@@ -1,3 +1,4 @@
+import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import {
   resolveAccessor,
   type Accessor,
@@ -400,6 +401,13 @@ export interface ColumnDefinition<
   formula?: FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext>;
   expansion?: ColumnExpansion;
   totalsRow?: ExcelTableTotalsRowDefinition<TContext>;
+  /**
+   * Note on the column's body cells, shown when the pointer rests on a cell: the same text on every
+   * cell, or one per cell from `({ row, value }) => ...`. Return `undefined` for no note.
+   */
+  note?: NoteInput<T, TContext>;
+  /** Note on the column's header cell. */
+  headerNote?: HeaderNoteInput;
 }
 
 type AccessorColumnInput<
