@@ -75,3 +75,12 @@ createExcelSchema<Row>()
       // @error "qty": row.series(...) is only available in report-mode formula columns
       rule.when(({ row }) => row.series("qty").countA().gt(0), { font: { bold: true } }),
   });
+
+// ── Group callbacks without `return` ─────────────────────────────────────────
+
+createExcelSchema<Row>()
+  .group("g", (g) => {
+    g.column("inner", { accessor: "qty" });
+  })
+  // @error "inner": columns inside a .group() count only when its callback returns the builder
+  .column("a", { formula: ({ refs }) => refs.column("inner").mul(2) });

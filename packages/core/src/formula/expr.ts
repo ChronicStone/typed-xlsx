@@ -211,7 +211,7 @@ export interface FormulaSafeDivOptions<
  * would print as `never`; this says why instead.
  */
 type FormulaColumnIdInput<TColumnId extends string, TId> = [TColumnId] extends [never]
-  ? ErrorMessage<"No column is declared before this formula. A formula can only reference columns declared earlier in the chain: declare this column after the ones it uses">
+  ? ErrorMessage<"No column is declared before this formula. A formula can only reference columns declared earlier in the chain: declare this column after the ones it uses (columns inside a .group() count only when its callback returns the builder, as in (g) => g.column(...))">
   : TId;
 /** `boolean` for checkbox columns, so `.eq(true)` reads naturally; `unknown` otherwise. */
 type FormulaRefValue<TId, TBooleanColumnId> = [TId] extends [never]

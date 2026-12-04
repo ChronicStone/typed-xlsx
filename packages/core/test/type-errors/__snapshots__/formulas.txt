@@ -39,3 +39,6 @@ Argument of type '"line"' is not assignable to parameter of type '"row.series(..
 
 line 76 at "qty").countA().gt(0), { font: { bold: t
 Argument of type '"qty"' is not assignable to parameter of type '"row.series(...) is only available in report-mode formula columns: excel-table formulas, conditional styles and data validation read one row​"'.
+
+line 86 at "inner").mul(2) });
+Argument of type '"inner"' is not assignable to parameter of type '"No column is declared before this formula. A formula can only reference columns declared earlier in the chain: declare this column after the ones it uses (columns inside a .group() count only when its callback returns the builder, as in (g) => g.column(...))​"'.
