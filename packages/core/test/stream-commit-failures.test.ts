@@ -98,4 +98,128 @@ describe("stream commit failures", () => {
     const ids = idCells(sheetXml(sink)).slice(0, 4_000);
     expect(ids).toEqual(Array.from({ length: 4_000 }, (_, index) => String(index + 1)));
   });
+
+  it("keeps reducers that change their accumulator in place out of a failed batch", async () => {
+    type Totals = { sum: number; ids: number[] };
+    const mutating = createExcelSchema<Row>()
+      .column("id", {
+        accessor: "id",
+        summary: (s) => [
+          s.cell({
+            init: (): Totals => ({ sum: 0, ids: [] }),
+            step: (acc: Totals, current) => {
+              acc.sum += current.id;
+              acc.ids.push(current.id);
+              return acc;
+            },
+            finalize: (acc) => `${acc.sum}/${acc.ids.length}`,
+          }),
+        ],
+      })
+      .column("when", { accessor: (current) => current.when ?? null })
+      .build();
+    const sink = new MemoryWorkbookSink();
+    const workbook = Internal.StreamWorkbookBuilder.create({
+      sink,
+      spoolFactory: new MemorySpoolFactory(),
+      stringMode: "inline",
+    });
+    const table = await workbook.sheet("Rows").table("rows", { schema: mutating });
+
+    await table.commit({ rows: [row(1)] });
+    await expect(table.commit({ rows: [row(2), badRow(3)] })).rejects.toThrow(/invalid Date/);
+    await table.commit({ rows: [row(2), row(3)] });
+    await workbook.finish();
+
+    expect(sheetXml(sink)).toContain("<t>6/3</t>");
+  });
+
+  it("makes the table unusable when a reducer with an object accumulator throws", async () => {
+    const throwing = createExcelSchema<Row>()
+      .column("id", {
+        accessor: "id",
+        summary: (s) => [
+          s.cell({
+            init: () => ({ sum: 0 }),
+            step: (acc: { sum: number }, current) => {
+              if (current.id === 3) throw new Error("reducer failed");
+              acc.sum += current.id;
+              return acc;
+            },
+            finalize: (acc) => acc.sum,
+          }),
+        ],
+      })
+      .build();
+    const workbook = Internal.StreamWorkbookBuilder.create({
+      sink: new MemoryWorkbookSink(),
+      spoolFactory: new MemorySpoolFactory(),
+    });
+    const table = await workbook.sheet("Rows").table("rows", { schema: throwing });
+
+    await expect(table.commit({ rows: [row(2), row(3)] })).rejects.toThrow("reducer failed");
+    await expect(table.commit({ rows: [row(4)] })).rejects.toThrow(
+      /earlier commit failed.*summary reducer.*reducer failed/,
+    );
+  });
+
+  it("retries a batch after a reducer with a value accumulator throws", async () => {
+    const throwing = createExcelSchema<Row>()
+      .column("id", {
+        accessor: "id",
+        summary: (s) => [
+          s.cell({
+            init: () => 0,
+            step: (acc: number, current) => {
+              if (current.label === "boom") throw new Error("reducer failed");
+              return acc + current.id;
+            },
+            finalize: (acc) => acc,
+          }),
+        ],
+      })
+      .build();
+    const sink = new MemoryWorkbookSink();
+    const workbook = Internal.StreamWorkbookBuilder.create({
+      sink,
+      spoolFactory: new MemorySpoolFactory(),
+    });
+    const table = await workbook.sheet("Rows").table("rows", { schema: throwing });
+
+    await table.commit({ rows: [row(1)] });
+    await expect(table.commit({ rows: [row(2), row(3, { label: "boom" })] })).rejects.toThrow(
+      "reducer failed",
+    );
+    await table.commit({ rows: [row(2), row(3)] });
+    await workbook.finish();
+
+    expect(idCells(sheetXml(sink))).toEqual(["1", "2", "3", "6"]);
+  });
+
+  it("drops totals-row min and max seen only in a failed first batch", async () => {
+    type Amount = { amount: number; when?: Date };
+    const totals = createExcelSchema<Amount>({ mode: "excel-table" })
+      .column("amount", { accessor: "amount", totalsRow: { function: "min" } })
+      .column("high", { accessor: "amount", totalsRow: { function: "max" } })
+      .column("when", { accessor: (current) => current.when ?? null })
+      .build();
+    const sink = new MemoryWorkbookSink();
+    const workbook = Internal.StreamWorkbookBuilder.create({
+      sink,
+      spoolFactory: new MemorySpoolFactory(),
+    });
+    const table = await workbook.sheet("Rows").table("rows", { schema: totals, totalsRow: true });
+
+    await expect(
+      table.commit({
+        rows: [{ amount: 0 }, { amount: 999 }, { amount: 1, when: new Date(Number.NaN) }],
+      }),
+    ).rejects.toThrow(/invalid Date/);
+    await table.commit({ rows: [{ amount: 5 }, { amount: 6 }] });
+    await workbook.finish();
+
+    const xml = sheetXml(sink);
+    expect(xml).toMatch(/SUBTOTAL\(105,[^<]*\)<\/f><v>5<\/v>/);
+    expect(xml).toMatch(/SUBTOTAL\(104,[^<]*\)<\/f><v>6<\/v>/);
+  });
 });

@@ -511,14 +511,6 @@ class StreamTableBuilder<
           logicalRowStartIndex: startRow,
         });
 
-        for (const binding of this.state.summaryBindings) {
-          binding.runtime.accumulator = binding.definition.step(
-            binding.runtime.accumulator,
-            row,
-            this.state.committedLogicalRows,
-          );
-        }
-
         updateColumnWidthStats({
           columns: this.state.columns,
           expandedRow: expanded,
@@ -608,6 +600,8 @@ class StreamTableBuilder<
       throw error;
     }
 
+    this.stepSummaries(batch.rows, checkpoint);
+
     const write = this.writes.then(async () => {
       // A batch planned before the workbook was sealed still lands; only a failed write stops it.
       if (this.failure) this.assertWritable();
@@ -627,6 +621,43 @@ class StreamTableBuilder<
     await write;
   }
 
+  /**
+   * Runs the summary reducers over a batch that is otherwise fully planned, so a bad row never
+   * reaches them. A reducer may change its accumulator in place, which cannot be undone without a
+   * copy: when one throws, a value accumulator (number, string, ...) is restored and the batch can
+   * be retried, but an object accumulator may be half updated, so the table stops accepting rows.
+   */
+  private stepSummaries(rows: readonly T[], checkpoint: ReturnType<typeof this.checkpoint>) {
+    const bindings = this.state.summaryBindings;
+    if (bindings.length === 0) return;
+    const firstRowIndex = checkpoint.committedLogicalRows;
+    let current: (typeof bindings)[number] | undefined;
+    try {
+      for (const binding of bindings) {
+        current = binding;
+        let accumulator = binding.runtime.accumulator;
+        for (let index = 0; index < rows.length; index += 1) {
+          accumulator = binding.definition.step(accumulator, rows[index]!, firstRowIndex + index);
+        }
+        binding.runtime.accumulator = accumulator;
+      }
+    } catch (error) {
+      const unsafe = checkpoint.accumulators.some(
+        (accumulator) => typeof accumulator === "object" && accumulator !== null,
+      );
+      this.restore(checkpoint);
+      if (unsafe) {
+        this.failure ??= {
+          error: new Error(
+            `a summary reducer of column '${current?.columnId}' threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
+            { cause: error },
+          ),
+        };
+      }
+      throw error;
+    }
+  }
+
   /** Resolves once every commit already started has reached the spool. */
   async drain() {
     await this.writes;
@@ -636,7 +667,7 @@ class StreamTableBuilder<
     if (this.failure) {
       const cause = this.failure.error;
       throw new Error(
-        `Cannot use table '${this.state.tableId}': an earlier commit failed while writing rows (${cause instanceof Error ? cause.message : String(cause)}). Start a new workbook.`,
+        `Cannot use table '${this.state.tableId}': an earlier commit failed (${cause instanceof Error ? cause.message : String(cause)}). Start a new workbook.`,
         { cause },
       );
     }
@@ -658,7 +689,7 @@ class StreamTableBuilder<
       hyperlinks: state.hyperlinks.length,
       images: state.images.length,
       autoFilter: state.autoFilter,
-      // Reducers return the next accumulator, so keeping the previous values is enough.
+      // Reducers run last and only over a planned batch; see `stepSummaries`.
       accumulators: state.summaryBindings.map((binding) => binding.runtime.accumulator),
       columnWidths: new Map(state.stats.columnWidths),
       totalsRowStats: [...state.totalsRowStatsByColumnId.values()].map((stats) => ({
@@ -685,6 +716,10 @@ class StreamTableBuilder<
     state.stats.columnWidths.clear();
     checkpoint.columnWidths.forEach((width, id) => state.stats.columnWidths.set(id, width));
     for (const { stats, copy, values } of checkpoint.totalsRowStats) {
+      // `min` and `max` only exist once a number was seen, so drop keys the snapshot did not have.
+      for (const key of Object.keys(stats)) {
+        if (!(key in copy)) delete (stats as Record<string, unknown>)[key];
+      }
       Object.assign(stats, copy);
       if (stats.values && values !== undefined) stats.values.length = values;
     }
