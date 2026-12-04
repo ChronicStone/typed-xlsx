@@ -1,5 +1,67 @@
 # typed-xlsx
 
+## 5.3.0
+
+### Minor Changes
+
+- [#95](https://github.com/ChronicStone/typed-xlsx/pull/95) [`4ca1e71`](https://github.com/ChronicStone/typed-xlsx/commit/4ca1e717c5c380d70a1c37da1227775ae8f6afe6) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Add `await workbook.toBlob()` to the buffered workbook. In browsers and Workers without Node's `zlib`, `toUint8Array()` stores every part uncompressed, so the file is several times larger (3.7 MB instead of 420 KB for 20,000 rows by 3 columns). `toBlob()` compresses with the Web `CompressionStream` instead, gives the same size as in Node, and returns a `Blob` with the xlsx MIME type. `toBuffer()` and `writeToFile()` now say what to use instead when `Buffer` or the filesystem is missing, and the streaming builder's default temp storage points to `tempStorage: "memory"`.
+
+- [#99](https://github.com/ChronicStone/typed-xlsx/pull/99) [`167080b`](https://github.com/ChronicStone/typed-xlsx/commit/167080b0ffc6a3fd0fe24007e59b705210cab89e) Thanks [@ChronicStone](https://github.com/ChronicStone)! - **Changed default:** cells now get a one-level indent (`cellPadding: 1`), so existing exports change: text and numbers move slightly away from the cell borders and auto-sized columns get two characters wider. Set `cellPadding: 0` on a theme or on a table's `defaults` to get the same file as before.
+
+  Excel has no cell padding, so text used to touch the cell borders when a sheet was printed, exported to PDF or opened in LibreOffice. Cells now get an indent on the side their value is aligned to: text on the left, numbers, dates and number formulas on the right. A formula with no cached result pads by what it returns: text functions such as `fx.upper` or `fx.text` on the left, number and date functions on the right, and a copy of a column like that column; a function written with `fx.call` keeps general alignment. Auto-sized columns get two characters wider per indent level to make room for it. Centred cells (headers and titles by default), booleans, empty cells, pivot tables, tables on right-to-left sheets and any alignment you set yourself are left as they are.
+
+  To turn it off: `defineSpreadsheetTheme({ cellPadding: 0 })`, `theme.extend({ cellPadding: 0 })`, or `table(id, { defaults: { cellPadding: 0 } })`. `cellPadding: 2` gives a wider gap.
+
+- [#97](https://github.com/ChronicStone/typed-xlsx/pull/97) [`96f2d0d`](https://github.com/ChronicStone/typed-xlsx/commit/96f2d0d94bd3bf35e0f0c7ce068293e1182af31e) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Add more formula functions, `fx.call` for any Excel function, and reusable column sets.
+
+  - `fx` gains `ifError`, `ifNa`, `isBlank`, `roundUp`, `roundDown`, `int`, `mod`, `power`, `sqrt`, `concat`, `text`, `left`, `right`, `len`, `upper`, `lower`, `trim`, `date`, `year`, `month`, `day`, `eoMonth`, `today`, `now` and `countA`. Column ids in their arguments stay type-checked.
+  - Ranges gain `countA()`, `countBlank()`, `countIf(criteria)`, `sumIf(criteria)` and `averageIf(criteria)`: `row.series(id)` in report formula columns, and `column.cells()` / `row.cells()` in summary formulas.
+  - `fx.call("NAME", ...args)` writes any other Excel function, with ranges as arguments, and works as a value or a condition. It adds the `_xlfn.` prefix Excel needs for functions newer than Excel 2007. A lower-case name or a function that spills an array (`FILTER`, `SORT`, `UNIQUE`, …) is a type error.
+  - `defineColumns<RowPart, ContextPart>()` defines columns once; `.columns(set)` adds them to a report or Excel table schema, and their ids join the schema's. A row or context field the set needs but the schema lacks, a repeated id, or a set made for the other mode is a type error that names the cause.
+  - `row.series(...)` is now a type error in Excel table formulas, conditional styles and validation rules, where it already failed when writing the file.
+  - In Excel tables, a formula that reads another formula column with no stored value no longer stores a value computed as if that cell were empty; Excel computes it when the file opens.
+  - The error for a formula reference with no earlier columns now says that a group's columns only count when its callback returns the builder.
+
+- [#98](https://github.com/ChronicStone/typed-xlsx/pull/98) [`2dbe407`](https://github.com/ChronicStone/typed-xlsx/commit/2dbe40735d0ff1943843b114472283b3dc58c2c5) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Add print setup and more sheet options, long dropdown lists, foldable sub-rows, cell notes and rich text.
+
+  - Sheets take `print` (orientation, paper size, fit to width or page, scale, margins, header and footer with page number and other fields, header rows repeated on every page, gridlines, centering), and `showGridLines`, `zoom`, `tabColor` and `visibility` (`"hidden"` or `"veryHidden"`). These work in `createWorkbook()` and `createWorkbookStream()`.
+  - `validation.list()` no longer fails on a list over 255 characters or with commas in its items. Such a list is written to a very hidden `_lists` sheet and the dropdown points at it; shorter lists are written as before.
+  - Report tables take `groupSubRows: true` or `{ collapsed: true }`, which puts each record's sub-rows in an Excel outline group under its first row.
+  - Columns take `note` (text, `{ text, author }` or a per-cell callback) and `headerNote`, written as Excel notes. Streamed notes go to a temp file, not memory.
+  - `richText([...])` writes text with a font per run, as a cell value or a report table title.
+
+- [#95](https://github.com/ChronicStone/typed-xlsx/pull/95) [`c907e55`](https://github.com/ChronicStone/typed-xlsx/commit/c907e55fafc47d2394c9a7338ba282f35b9b3527) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Add `table.commitPages(source, { signal })` to streamed tables. It commits every page of an array, a generator, an async generator or a `ReadableStream` one at a time, pulls the next page only once the previous commit has resolved, closes the source on abort or error, and resolves with `{ pages, rows }`. A `ReadableStream` also works in browsers that cannot iterate it with `for await` (Safari) and type-checks with lib.dom on TypeScript 5.7 to 5.9. Pass `{ batchSize }` when the source yields one row at a time, such as a database cursor.
+
+  Row inputs accept readonly arrays: `.table({ rows })` on the buffered builder and `.commit({ rows })` on streamed tables take `readonly Row[]`, frozen arrays and `as const` data without a copy.
+
+### Patch Changes
+
+- [#95](https://github.com/ChronicStone/typed-xlsx/pull/95) [`0c2c04b`](https://github.com/ChronicStone/typed-xlsx/commit/0c2c04bbf2a51b6f803fd76281a1118055078e64) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Fix bugs in the core writers:
+
+  - A streamed `commit()` is now all or nothing. When a row in the batch throws, none of the batch is written (rows, summary and totals values, shared strings, cell styles), so retrying it no longer duplicates rows and writes the same `styles.xml` and style ids as a batch that never failed. A failure while writing to temporary storage makes the table and the workbook reject later calls with an error that names the original cause. Commits started without awaiting land in call order. To make this possible, a batch is held in memory until it is written, so peak memory grows with the batch size (see the performance notes).
+  - Row-aware summary formulas (`column.rows()`) stay within Excel's 255-argument limit past 255 records, with the same result. A sum of per-record sums or counts becomes one range. A formula still over Excel's 8,192-character limit throws an error naming the column and summary.
+  - Function accessors that destructure their parameter, such as `({ row, ctx }) => row.amount * ctx.fx`, receive the row and the context instead of crashing.
+  - `fx.safeDiv(a, b, refs.column("c"))` uses the column (or any expression) as the fallback instead of 0.
+  - `sharedStrings.xml` writes the number of shared-string cells in `count`, not the number of distinct strings.
+  - Rows are no longer written taller than 409 points, Excel's limit. A wrapped cell with hundreds of lines, or a table `rowHeight` over 409, gave a row height Excel rejects; such rows are now 409 points tall in both builders.
+  - With side-by-side tables (`tablesPerRow`), `createWorkbook()` makes a shared row as tall as the tallest table needs, like the streaming builder. A title, group header, header, summary or totals row written after a taller row of the table beside it reset the row to the default height, cutting off wrapped text or images.
+  - The streaming builder writes the cell above an ungrouped column's header, beside a group header, as a blank styled cell, like `createWorkbook()`. It wrote an empty text, so `ISBLANK` and `COUNTA` read it differently in the two builders.
+  - `createWorkbook()` sizes the formula columns of Excel tables (`mode: "excel-table"`) from the value each formula stores, like the streaming builder. A column such as `price * qty` or `fx.concat(...)` kept the width of an empty column in the buffered builder and got a wider one when streamed.
+
+- [#99](https://github.com/ChronicStone/typed-xlsx/pull/99) [`c0fc44b`](https://github.com/ChronicStone/typed-xlsx/commit/c0fc44b2dcafbbb127e3dc24504cbc086b3dca7b) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Auto-sized date columns now take the width of the date as it is displayed. A `yyyy-mm-dd` column was sized for the ISO text (`2026-11-30T00:00:00.000Z`) and came out about three times too wide; it is now sized from its number format.
+
+- [#96](https://github.com/ChronicStone/typed-xlsx/pull/96) [`88d3768`](https://github.com/ChronicStone/typed-xlsx/commit/88d37682811194e50fbbfe76bb2c2ce34d1d2e5d) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Faster exports, and less memory for side-by-side stream tables.
+
+  **Changed behaviour:** a fixed `style` object on a column is now read once per export, when the table writes its first row. Changing that object between stream commits no longer affects later rows; use a style function (`style: (row) => ...`) for styles that change.
+
+  - Stream tables placed side by side (`tablesPerRow`) no longer load every row into memory when the workbook is finalized. Two 100k-row tables side by side peaked at 101 MiB instead of 241 MiB and finalized in 490 ms instead of 1.3 s.
+  - Stream tables with a title or group headers finalize as fast as tables without one (200k rows: 423 ms instead of 1,038 ms).
+  - A plain formula summary such as a SUM no longer keeps an entry for every committed row. Row-aware summaries (`column.rows()`) keep one number per record, and only when records span sub-rows.
+  - `sharedStrings.xml` is written in chunks by the stream writer instead of as one large string.
+  - Formulas, fixed column styles, badge and checkbox styles and dot-path accessors do less work per row, and the buffered writer no longer sorts the cells of every row. A 50k-row, 7-column export with formulas and a badge went from about 670 to 430 ms streamed and from 760 to 570 ms buffered.
+
+  Not every export uses less memory. A streamed `commit()` now holds its whole batch, already encoded, until it is written, so that a failing batch leaves nothing behind. For a single stream table whose records span sub-rows, 200k records in batches of 5,000 peaked about 8% higher than 5.2.0 (451 to 488 MiB RSS), with or without cell padding. The extra memory is the batch waiting for the garbage collector, not data kept per row, so smaller batches lower it.
+
 ## 5.2.0
 
 ### Minor Changes
