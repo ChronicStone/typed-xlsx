@@ -19,7 +19,7 @@ export type AccessorValue<T extends object, TAccessor> = TAccessor extends (
     : unknown;
 
 /**
- * Holds the `{ ...row, row, ctx }` view of one row, so several accessors of that row share it.
+ * Holds the accessor view of one row (its fields plus `row` and `ctx`), so several accessors of that row share it.
  * Callers create one per row expansion; a view must never outlive it, since rows can be mutated
  * and reused between commits.
  */
@@ -42,7 +42,9 @@ export function resolveAccessor<
     if (!wantsAccessorContext(resolvedAccessor)) {
       return resolvedAccessor(row) as AccessorValue<T, TAccessor>;
     }
-    const view = scope ? (scope.view ??= { ...row, row, ctx }) : { ...row, row, ctx };
+    const view = scope
+      ? (scope.view ??= createAccessorView(row, ctx))
+      : createAccessorView(row, ctx);
     return resolvedAccessor(view) as AccessorValue<T, TAccessor>;
   }
 
@@ -73,4 +75,47 @@ function destructuresFirstParameter(fn: Function) {
   const open = source.indexOf("(");
   if (open < 0 || (arrow >= 0 && arrow < open)) return false;
   return /^\(\s*(?:\/\*[\s\S]*?\*\/\s*)*[{[]/.test(source.slice(open));
+}
+
+const VIEW_ROW = Symbol("row");
+const VIEW_CTX = Symbol("ctx");
+type ViewTarget = { [VIEW_ROW]: object; [VIEW_CTX]: unknown };
+
+/**
+ * The row's fields plus `row` and `ctx`, without copying the row. Reads go to the row itself with
+ * the row as `this`, so class getters (even ones using `#private` fields), prototype getters such
+ * as Mongoose documents', and frozen rows behave as they do on the row. `row` and `ctx` win over
+ * fields of the same name; rest destructuring sees the row's own enumerable fields.
+ */
+const accessorViewHandler: ProxyHandler<ViewTarget> = {
+  get(target, key) {
+    if (key === "row") return target[VIEW_ROW];
+    if (key === "ctx") return target[VIEW_CTX];
+    return Reflect.get(target[VIEW_ROW], key);
+  },
+  has(target, key) {
+    return key === "row" || key === "ctx" || key in target[VIEW_ROW];
+  },
+  ownKeys(target) {
+    const keys = Reflect.ownKeys(target[VIEW_ROW]).filter((key) => key !== "row" && key !== "ctx");
+    keys.push("row", "ctx");
+    return keys;
+  },
+  getOwnPropertyDescriptor(target, key) {
+    if (key === "row" || key === "ctx") {
+      return {
+        value: key === "row" ? target[VIEW_ROW] : target[VIEW_CTX],
+        writable: false,
+        enumerable: true,
+        configurable: true,
+      };
+    }
+    const descriptor = Reflect.getOwnPropertyDescriptor(target[VIEW_ROW], key);
+    // A proxy may only report a non-configurable property that its own target has.
+    return descriptor && { ...descriptor, configurable: true };
+  },
+};
+
+function createAccessorView(row: object, ctx: unknown): object {
+  return new Proxy({ [VIEW_ROW]: row, [VIEW_CTX]: ctx }, accessorViewHandler);
 }

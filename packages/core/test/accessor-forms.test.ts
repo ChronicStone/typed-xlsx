@@ -131,3 +131,75 @@ describe("function accessors with reused row objects", () => {
     ]);
   });
 });
+
+describe("destructured accessors keep the row's own behaviour", () => {
+  class Line {
+    #discount = 2;
+    constructor(
+      readonly qty: number,
+      readonly price: number,
+    ) {}
+    get gross() {
+      return this.qty * this.price;
+    }
+    get net() {
+      return this.gross - this.#discount;
+    }
+    total() {
+      return this.gross + 1;
+    }
+  }
+
+  // A Mongoose-like document: fields live in `_doc` and are exposed by prototype getters.
+  // oxlint-disable no-underscore-dangle -- mirrors Mongoose's field name
+  function makeDocument(fields: Record<string, number>) {
+    const proto = {
+      get(this: { _doc: Record<string, number> }, path: string) {
+        return this._doc[path];
+      },
+    };
+    for (const key of Object.keys(fields)) {
+      Object.defineProperty(proto, key, {
+        get(this: { get(path: string): number }) {
+          return this.get(key);
+        },
+      });
+    }
+    return Object.assign(Object.create(proto), { _doc: fields }) as Record<string, number>;
+  }
+
+  const ctx = { fx: 10 };
+  const resolve = (row: object, accessor: unknown) =>
+    Internal.resolveAccessor(row, accessor as never, ctx);
+
+  it("reads class getters, private fields and prototype methods", () => {
+    const line = new Line(3, 4);
+    expect(resolve(line, ({ gross }: any) => gross)).toBe(12);
+    expect(resolve(line, ({ net, ctx: c }: any) => net * c.fx)).toBe(100);
+    expect(resolve(line, ({ row }: any) => row.total())).toBe(13);
+    expect(resolve(line, ({ row }: any) => row)).toBe(line);
+  });
+
+  it("reads getters of a Mongoose-like document", () => {
+    const document = makeDocument({ amount: 7 });
+    expect(resolve(document, ({ amount, ctx: c }: any) => amount * c.fx)).toBe(70);
+  });
+
+  it("gives `row` and `ctx` priority over fields of the same name", () => {
+    const row = { row: "field", ctx: "field", amount: 1 };
+    expect(resolve(row, ({ row: r, ctx: c, amount }: any) => [r, c, amount])).toEqual([
+      row,
+      ctx,
+      1,
+    ]);
+  });
+
+  it("works on frozen rows, including rest destructuring", () => {
+    const row = Object.freeze({ amount: 2, row: "field" });
+    expect(resolve(row, ({ amount, ctx: c }: any) => amount * c.fx)).toBe(20);
+    expect(resolve(row, ({ row: r, ctx: _c, ...rest }: any) => [r, rest])).toEqual([
+      row,
+      { amount: 2 },
+    ]);
+  });
+});
