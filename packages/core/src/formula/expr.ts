@@ -354,7 +354,15 @@ function isScopeRef<TScopeId extends string>(value: unknown): value is FormulaSc
 function isSafeDivOptions<TColumnId extends string, TScopeId extends string>(
   value: unknown,
 ): value is FormulaSafeDivOptions<TColumnId, TScopeId> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  // Operands (`refs.column("c")`, `a.mul(2)`) and raw expressions are objects too: they carry
+  // `toExpr` or `kind`, which an options object never has.
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !("toExpr" in value) &&
+    !("kind" in value)
+  );
 }
 
 function createFormulaFunctions<

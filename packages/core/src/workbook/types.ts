@@ -192,7 +192,7 @@ export interface BufferedReportTableInput<
 > {
   title?: LazyText<SchemaTextContext<TSchemaContext>>;
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
-  rows: T[];
+  rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
@@ -208,7 +208,7 @@ export interface BufferedExcelTableInput<
 > {
   title?: LazyText<SchemaTextContext<TSchemaContext>>;
   schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
-  rows: T[];
+  rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
@@ -431,7 +431,7 @@ export interface StreamSpoolFactory {
 }
 
 export interface StreamTableCommit<T extends object> {
-  rows: T[];
+  rows: readonly T[];
 }
 
 export interface StreamTableInput<

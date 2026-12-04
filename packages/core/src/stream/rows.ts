@@ -13,7 +13,7 @@ import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell, serializeInlineStringCell } from "../ooxml/cells";
 import { xmlElement } from "../ooxml/xml";
-import { resolveAccessor } from "../core/accessor";
+import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import { estimateRowHeight, measurePrimitiveValue, resolveColumnWidth } from "../planner/metrics";
 import type { CellStyle } from "../styles/types";
 import { getCellPrimitiveValue, type CellData } from "../cell-data";
@@ -90,11 +90,12 @@ export function expandCommittedRow<T extends object>(
   textOverflow?: TextOverflowPolicy,
 ) {
   let height = 1;
+  const accessorScope: AccessorRowScope = {};
   const resolvedCellsByColumn = columns.map((column) => {
     const rawValue = column.formula
       ? undefined
       : column.accessor
-        ? resolveAccessor(row, column.accessor, ctx)
+        ? resolveAccessor(row, column.accessor, ctx, accessorScope)
         : undefined;
     const transformed = column.transform
       ? invokeRowTransform({

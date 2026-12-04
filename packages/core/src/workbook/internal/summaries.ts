@@ -64,7 +64,7 @@ export function groupSummaryRows(summaries: PlannedSummaryCell[]) {
 
 export function computeSummaries<T extends object>(
   columns: ResolvedColumn<T>[],
-  rows: T[],
+  rows: readonly T[],
   context?: unknown,
 ): PlannedSummaryCell[] {
   const summaryBindings = createSummaryBindings(columns);
@@ -132,17 +132,24 @@ export function resolveSummaryValue<T>(params: {
   definition: SummaryDefinition<T>;
   value: SummaryResolvedValue;
   formulaContext?: SummaryFormulaContext;
+  /** Names the summary in errors. */
+  owner?: { columnId: string; summaryIndex: number };
 }): SummaryResolvedValue {
   if (!params.definition.formula || !params.formulaContext) {
     return params.value;
   }
 
-  return createSummaryFormulaCell(params.definition.formula.resolve, params.formulaContext);
+  return createSummaryFormulaCell(
+    params.definition.formula.resolve,
+    params.formulaContext,
+    params.owner,
+  );
 }
 
 function createSummaryFormulaCell(
   resolve: SummaryFormulaResolver,
   context: SummaryFormulaContext,
+  owner?: { columnId: string; summaryIndex: number },
 ): FormulaCell {
   const resolved = resolve({
     column: {
@@ -249,7 +256,88 @@ function createSummaryFormulaCell(
       ? resolved
       : toExpr<string, never>(resolved);
 
-  return formulaCell(serializeSummaryFormulaExpr(formula, context));
+  const text = serializeSummaryFormulaExpr(formula, context);
+  if (text.length > EXCEL_MAX_FORMULA_CHARACTERS) {
+    const summary =
+      owner === undefined
+        ? "A summary formula"
+        : `Summary ${owner.summaryIndex + 1} of column '${owner.columnId}'`;
+    throw new Error(
+      `${summary} is ${text.length.toLocaleString("en-US")} characters long, over Excel's limit of 8,192 characters for a formula. A row-aware formula (column.rows()) writes one term per record (${context.logicalRows?.length ?? 0} here). Use a reducer summary (summary.cell({ init, step, finalize })) for tables this large.`,
+    );
+  }
+
+  return formulaCell(text);
+}
+
+/** Excel rejects a function call with more arguments than this. */
+const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
+/** Excel rejects formula text longer than this. */
+const EXCEL_MAX_FORMULA_CHARACTERS = 8_192;
+
+/**
+ * `SUM` of per-record `SUM` (or `COUNT`) over contiguous records is the same as one `SUM` (or
+ * `COUNT`) over the whole range. Other pairs differ: `MIN` of an all-text record is 0, for example.
+ */
+function collapseRowAggregate(
+  expr: SummaryRowAggregateExpr,
+  rows: Array<{ startRow: number; endRow: number }>,
+  column: number,
+) {
+  const inner = expr.resolver;
+  if (
+    expr.aggregate !== "SUM" ||
+    inner.kind !== "collection-aggregate" ||
+    (inner.aggregate !== "SUM" && inner.aggregate !== "COUNT") ||
+    inner.target.kind !== "series" ||
+    inner.target.columnId !== "__summary_column__"
+  ) {
+    return undefined;
+  }
+
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index]!.startRow !== rows[index - 1]!.endRow + 1) return undefined;
+  }
+
+  const first = rows[0]!;
+  const last = rows[rows.length - 1]!;
+  if (last.endRow < first.startRow) return undefined;
+  return `${inner.aggregate}(${toCellRef(first.startRow, column)}:${toCellRef(last.endRow, column)})`;
+}
+
+/**
+ * Splits one term per record into calls of at most 255 arguments, keeping the result exact.
+ * Each term is a single value (never a range), which is what makes these rewrites equal:
+ * SUM, MIN and MAX nest as themselves; COUNT becomes a SUM of group counts; AVERAGE becomes the
+ * nested SUM divided by the number of terms, since AVERAGE counts every scalar argument it does not
+ * reject.
+ */
+function nestRowAggregate(
+  aggregate: SummaryRowAggregateExpr["aggregate"],
+  parts: string[],
+): string {
+  switch (aggregate) {
+    case "SUM":
+    case "MIN":
+    case "MAX":
+      return nestCalls(aggregate, aggregate, parts);
+    case "COUNT":
+      return nestCalls("SUM", "COUNT", parts);
+    case "AVERAGE":
+      return `${nestCalls("SUM", "SUM", parts)}/${parts.length}`;
+  }
+}
+
+function nestCalls(outer: string, inner: string, parts: string[]): string {
+  if (parts.length <= EXCEL_MAX_FUNCTION_ARGUMENTS && outer === inner) {
+    return `${outer}(${parts.join(",")})`;
+  }
+
+  const groups: string[] = [];
+  for (let start = 0; start < parts.length; start += EXCEL_MAX_FUNCTION_ARGUMENTS) {
+    groups.push(`${inner}(${parts.slice(start, start + EXCEL_MAX_FUNCTION_ARGUMENTS).join(",")})`);
+  }
+  return nestCalls(outer, outer, groups);
 }
 
 function columnRangeFunction(
@@ -287,7 +375,18 @@ function serializeSummaryFormulaExpr(
       return expr.aggregate === "SUM" || expr.aggregate === "COUNT" ? "0" : '""';
     }
 
-    return `${expr.aggregate}(${parts.join(",")})`;
+    const flat = `${expr.aggregate}(${parts.join(",")})`;
+    if (
+      parts.length <= EXCEL_MAX_FUNCTION_ARGUMENTS &&
+      flat.length <= EXCEL_MAX_FORMULA_CHARACTERS
+    ) {
+      return flat;
+    }
+
+    return (
+      collapseRowAggregate(expr, context.logicalRows, context.column) ??
+      nestRowAggregate(expr.aggregate, parts)
+    );
   }
 
   if (expr.kind === "literal") {

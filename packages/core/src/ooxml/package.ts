@@ -232,7 +232,9 @@ export function writeMinimalStylesXml() {
   );
 }
 
-export function buildBufferedWorkbookXlsx(plan: BufferedWorkbookPlan) {
+type XlsxPackageOptions = Parameters<typeof createXlsxZip>[1];
+
+function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
   const xml = serializeBufferedWorkbookPlan(plan);
   const worksheetCount = plan.sheets.length;
   const hasSharedStrings = xml.parts.some((part) => part.path === "xl/sharedStrings.xml");
@@ -245,7 +247,7 @@ export function buildBufferedWorkbookXlsx(plan: BufferedWorkbookPlan) {
     part.path.startsWith("xl/pivotCache/pivotCacheDefinition"),
   ).length;
   const hasFeaturePropertyBag = xml.parts.some((part) => part.path === FEATURE_PROPERTY_BAG_PATH);
-  return buildXlsxPackage(xml.parts, {
+  const options: XlsxPackageOptions = {
     worksheetCount,
     hasSharedStrings,
     tableCount,
@@ -255,10 +257,29 @@ export function buildBufferedWorkbookXlsx(plan: BufferedWorkbookPlan) {
     hasFeaturePropertyBag,
     mediaTypes: xml.binaryParts.flatMap((part) => (part.mediaType ? [part.mediaType] : [])),
     binaryParts: xml.binaryParts,
-  });
+  };
+
+  return { parts: xml.parts, options };
 }
 
-export function buildXlsxPackage(
+export function buildBufferedWorkbookXlsx(plan: BufferedWorkbookPlan) {
+  const { parts, options } = planBufferedWorkbookPackage(plan);
+
+  return buildXlsxPackage(parts, options);
+}
+
+/** Like `buildBufferedWorkbookXlsx`, but compresses with `CompressionStream` when zlib is absent. */
+export async function buildBufferedWorkbookXlsxAsync(plan: BufferedWorkbookPlan) {
+  const { parts, options } = planBufferedWorkbookPackage(plan);
+
+  return await createXlsxZip(parts, options).buildAsync();
+}
+
+export function buildXlsxPackage(parts: WorkbookXmlPart[], options: XlsxPackageOptions) {
+  return createXlsxZip(parts, options).build();
+}
+
+function createXlsxZip(
   parts: WorkbookXmlPart[],
   options: {
     worksheetCount: number;
@@ -316,7 +337,7 @@ export function buildXlsxPackage(
     zip.add(part.path, part.data);
   }
 
-  return zip.build();
+  return zip;
 }
 
 export async function writeXlsxPackageToSink(

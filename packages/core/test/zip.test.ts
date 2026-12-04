@@ -195,4 +195,45 @@ describe("ZipBuilder", () => {
     expect(entry!.method).toBe(METHOD_STORED);
     expect(Buffer.from(unzipSync(bytes)["a.xml"]!).toString()).toBe(xml);
   });
+
+  it("deflates with CompressionStream when node:zlib is not available", async () => {
+    vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
+
+    const zip = new ZipBuilder();
+    const source = new TextEncoder().encode(xml);
+    zip.add("xl/worksheets/sheet1.xml", source);
+    zip.add("tiny.bin", Uint8Array.from([7]));
+
+    const stored = zip.build();
+    const bytes = await zip.buildAsync();
+    const entries = readLocalEntries(bytes);
+
+    expect(entries[0]!.method).toBe(METHOD_DEFLATE);
+    expect(entries[0]!.compressedSize).toBeLessThan(source.length / 4);
+    expect(entries[1]!.method).toBe(METHOD_STORED);
+    expect(bytes.length).toBeLessThan(stored.length / 4);
+    expect(Buffer.from(unzipSync(bytes)["xl/worksheets/sheet1.xml"]!).toString()).toBe(xml);
+    expect([...unzipSync(bytes)["tiny.bin"]!]).toEqual([7]);
+  });
+
+  it("builds the same bytes asynchronously when node:zlib is available", async () => {
+    const zip = new ZipBuilder();
+    zip.add("a.xml", new TextEncoder().encode(xml));
+    zip.add("tiny.bin", Uint8Array.from([7]));
+
+    expect(await zip.buildAsync()).toEqual(zip.build());
+  });
+
+  it("stores entries when neither node:zlib nor CompressionStream exists", async () => {
+    vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
+    vi.stubGlobal("CompressionStream", undefined);
+
+    const zip = new ZipBuilder();
+    zip.add("a.xml", new TextEncoder().encode(xml));
+    const bytes = await zip.buildAsync();
+    const [entry] = readLocalEntries(bytes);
+
+    expect(entry!.method).toBe(METHOD_STORED);
+    expect(Buffer.from(unzipSync(bytes)["a.xml"]!).toString()).toBe(xml);
+  });
 });

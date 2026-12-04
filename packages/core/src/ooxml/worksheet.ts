@@ -447,6 +447,7 @@ function writeTableIntoRowMap(
             resolveSummaryValue({
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
+              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
               formulaContext: {
                 startRow: rowOffset + reportChrome.bodyRowOffset,
                 endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,

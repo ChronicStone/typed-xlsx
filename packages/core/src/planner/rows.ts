@@ -1,4 +1,4 @@
-import { resolveAccessor } from "../core/accessor";
+import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import type {
   ColumnDefinition,
   DynamicDefinition,
@@ -549,7 +549,7 @@ export function createSummaryBindings<T extends object>(
 
 export function planRows<T extends object>(
   schema: SchemaDefinition<T, any, any, any, any, any>,
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
   schema: {
@@ -559,11 +559,11 @@ export function planRows<T extends object>(
     context?: SchemaContext;
     textOverflow?: TextOverflowPolicy;
   },
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
   schema: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
-  rows: T[],
+  rows: readonly T[],
 ): PlannerResult<T> {
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
   const excelTableName = isResolvedColumnsInput(schema) ? schema.excelTableName : undefined;
@@ -578,11 +578,12 @@ export function planRows<T extends object>(
 
   rows.forEach((row, logicalRowIndex) => {
     let rowHeight = 1;
+    const accessorScope: AccessorRowScope = {};
     const rawCells = columns.map((column) => {
       const rawValue = column.formula
         ? undefined
         : column.accessor
-          ? resolveAccessor(row, column.accessor as any, context)
+          ? resolveAccessor(row, column.accessor as any, context, accessorScope)
           : undefined;
       const transformed = column.transform
         ? invokeRowTransform({

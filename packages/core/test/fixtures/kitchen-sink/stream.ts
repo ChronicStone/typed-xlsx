@@ -168,9 +168,8 @@ export async function buildKitchenSinkStreamExample() {
     await operationsTable.commit({ rows });
   }
 
-  for (let index = 0; index < enterpriseOrders.length; index += 3) {
-    await enterpriseTable.commit({ rows: enterpriseOrders.slice(index, index + 3) });
-  }
+  // A source of single rows, committed in pages of three.
+  await enterpriseTable.commitPages(enterpriseOrders, { batchSize: 3 });
 
   const rtlTable = await workbook
     .sheet("RTL Review", {

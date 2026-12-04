@@ -1568,3 +1568,59 @@ createWorkbook()
       values: { revenue: "sum" },
     }),
   );
+
+// Rows are read, never changed: readonly arrays, frozen arrays and `as const` data are accepted.
+type ReadonlyInvoice = { id: number; status: "open" | "paid" };
+const readonlyInvoiceSchema = createExcelSchema<ReadonlyInvoice>()
+  .column("id", { accessor: "id" })
+  .column("status", { accessor: "status" })
+  .build();
+const readonlyInvoiceTableSchema = createExcelSchema<ReadonlyInvoice>({ mode: "excel-table" })
+  .column("id", { accessor: "id" })
+  .build();
+declare const readonlyInvoices: readonly ReadonlyInvoice[];
+const constInvoices = [
+  { id: 1, status: "open" },
+  { id: 2, status: "paid" },
+] as const;
+
+createWorkbook()
+  .sheet("Readonly")
+  .table("report", { schema: readonlyInvoiceSchema, rows: readonlyInvoices })
+  .table("frozen", { schema: readonlyInvoiceSchema, rows: Object.freeze([...readonlyInvoices]) })
+  .table("constant", { schema: readonlyInvoiceSchema, rows: constInvoices })
+  .table("excel", { schema: readonlyInvoiceTableSchema, rows: readonlyInvoices });
+
+createWorkbook()
+  .sheet("Readonly")
+  // @ts-expect-error - "void" is not a status
+  .table("wrong", { schema: readonlyInvoiceSchema, rows: [{ id: 1, status: "void" }] as const });
+
+async function _streamReadonlyRows() {
+  const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const table = await workbook.sheet("Readonly").table("report", { schema: readonlyInvoiceSchema });
+  await table.commit({ rows: readonlyInvoices });
+  await table.commit({ rows: constInvoices });
+  // @ts-expect-error - rows must match the schema's row type
+  await table.commit({ rows: [{ id: "1", status: "open" }] as const });
+}
+void _streamReadonlyRows;
+
+async function _commitPagesTypes() {
+  const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const table = await workbook.sheet("Pages").table("pages", { schema: readonlyInvoiceSchema });
+  const pages = {} as AsyncIterable<readonly ReadonlyInvoice[]>;
+  const cursor = {} as AsyncIterable<ReadonlyInvoice>;
+
+  const result: { pages: number; rows: number } = await table.commitPages(pages);
+  void result;
+  await table.commitPages([readonlyInvoices, constInvoices]);
+  await table.commitPages(cursor, { batchSize: 1_000, signal: AbortSignal.timeout(1_000) });
+  // @ts-expect-error - a source of single rows needs batchSize
+  await table.commitPages(cursor);
+  // @ts-expect-error - a source of pages takes no batchSize
+  await table.commitPages(pages, { batchSize: 1_000 });
+  // @ts-expect-error - pages must hold the schema's rows
+  await table.commitPages([[{ id: "1", status: "open" }]]);
+}
+void _commitPagesTypes;

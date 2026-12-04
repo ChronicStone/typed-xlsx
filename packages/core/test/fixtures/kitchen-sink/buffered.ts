@@ -83,7 +83,7 @@ const kitchenSinkNativeExcelTableSchema = createExcelSchema<{
   })
   .build();
 
-export function buildKitchenSinkBufferedExample() {
+function buildKitchenSinkBufferedWorkbook() {
   const workbook = createWorkbook({
     protection: {
       password: "kitchen-sink-workbook",
@@ -380,5 +380,14 @@ export function buildKitchenSinkBufferedExample() {
       }),
     );
 
-  return workbook.toUint8Array();
+  return workbook;
+}
+
+export function buildKitchenSinkBufferedExample() {
+  return buildKitchenSinkBufferedWorkbook().toUint8Array();
+}
+
+/** The same workbook as a `Blob`, compressed in browsers and Workers too. */
+export function buildKitchenSinkBufferedBlob() {
+  return buildKitchenSinkBufferedWorkbook().toBlob();
 }

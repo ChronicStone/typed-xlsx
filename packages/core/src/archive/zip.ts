@@ -194,6 +194,110 @@ function writeEndOfCentralDirectory(
   writeUint16(view, offset + 20, 0);
 }
 
+interface PreparedZipEntry {
+  path: Uint8Array;
+  flags: number;
+  method: number;
+  crc32: number;
+  payload: Uint8Array;
+  size: number;
+}
+
+type AsyncDeflate = (bytes: Uint8Array) => Promise<Uint8Array>;
+
+/**
+ * Compresses one entry at a time with the Web `CompressionStream`, which browsers and Workers have
+ * without Node's zlib. Resolves `undefined` when no compressor is available.
+ */
+function resolveWebDeflate(): AsyncDeflate | undefined {
+  if (!createDeflateRawStream()) {
+    return undefined;
+  }
+
+  return async (bytes) => {
+    const stream = createDeflateRawStream();
+
+    if (!stream) {
+      return bytes;
+    }
+
+    // `Response` collects the compressed chunks without a hand-written reader loop; copying the
+    // input into a fresh buffer keeps `Blob` from retaining a view of the caller's memory.
+    const source = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(stream);
+
+    return new Uint8Array(await new Response(source).arrayBuffer());
+  };
+}
+
+function resolveAsyncDeflate(): AsyncDeflate | undefined {
+  const sync = resolveSyncDeflate();
+
+  if (sync) {
+    return (bytes) => Promise.resolve(sync(bytes));
+  }
+
+  return resolveWebDeflate();
+}
+
+function prepareZipEntry(entry: ZipEntry, compressed: Uint8Array | undefined): PreparedZipEntry {
+  const useDeflate = compressed !== undefined && compressed.length < entry.data.length;
+
+  return {
+    path: encodePath(entry.path),
+    flags: 0,
+    method: useDeflate ? METHOD_DEFLATE : METHOD_STORED,
+    crc32: crc32(entry.data),
+    payload: useDeflate ? compressed : entry.data,
+    size: entry.data.length,
+  };
+}
+
+function layoutZip(prepared: PreparedZipEntry[]) {
+  let localSize = 0;
+  let centralSize = 0;
+
+  for (const entry of prepared) {
+    localSize += 30 + entry.path.length + entry.payload.length;
+    centralSize += 46 + entry.path.length;
+  }
+
+  const output = new Uint8Array(localSize + centralSize + 22);
+  const view = new DataView(output.buffer);
+  const localOffsets: number[] = [];
+  let offset = 0;
+
+  for (const entry of prepared) {
+    localOffsets.push(offset);
+    writeLocalFileHeader(view, offset, { ...entry, compressedSize: entry.payload.length });
+    output.set(entry.path, offset + 30);
+    offset += 30 + entry.path.length;
+    output.set(entry.payload, offset);
+    offset += entry.payload.length;
+  }
+
+  const centralDirectoryOffset = offset;
+
+  prepared.forEach((entry, index) => {
+    writeCentralDirectoryHeader(view, offset, {
+      ...entry,
+      compressedSize: entry.payload.length,
+      localOffset: localOffsets[index]!,
+    });
+    output.set(entry.path, offset + 46);
+    offset += 46 + entry.path.length;
+  });
+
+  writeEndOfCentralDirectory(
+    view,
+    offset,
+    prepared.length,
+    offset - centralDirectoryOffset,
+    centralDirectoryOffset,
+  );
+
+  return output;
+}
+
 export class ZipBuilder {
   private readonly entries: ZipEntry[] = [];
 
@@ -201,65 +305,28 @@ export class ZipBuilder {
     this.entries.push({ path, data });
   }
 
+  /** Compresses with Node's zlib when it is there, otherwise stores every entry. */
   build() {
     const deflate = resolveSyncDeflate();
-    const prepared = this.entries.map((entry) => {
-      const compressed = deflate ? deflate(entry.data) : entry.data;
-      const useDeflate = deflate !== undefined && compressed.length < entry.data.length;
 
-      return {
-        path: encodePath(entry.path),
-        flags: 0,
-        method: useDeflate ? METHOD_DEFLATE : METHOD_STORED,
-        crc32: crc32(entry.data),
-        payload: useDeflate ? compressed : entry.data,
-        size: entry.data.length,
-      };
-    });
+    return layoutZip(this.entries.map((entry) => prepareZipEntry(entry, deflate?.(entry.data))));
+  }
 
-    let localSize = 0;
-    let centralSize = 0;
+  /**
+   * Same layout as `build()`, but compresses with Node's zlib when it is there and otherwise with
+   * the Web `CompressionStream`, so browsers and Workers get a compressed file too. Stores the
+   * entries only when neither exists. Entries compress in parallel.
+   */
+  async buildAsync() {
+    const deflate = resolveAsyncDeflate();
 
-    for (const entry of prepared) {
-      localSize += 30 + entry.path.length + entry.payload.length;
-      centralSize += 46 + entry.path.length;
+    if (!deflate) {
+      return this.build();
     }
 
-    const output = new Uint8Array(localSize + centralSize + 22);
-    const view = new DataView(output.buffer);
-    const localOffsets: number[] = [];
-    let offset = 0;
+    const compressed = await Promise.all(this.entries.map((entry) => deflate(entry.data)));
 
-    for (const entry of prepared) {
-      localOffsets.push(offset);
-      writeLocalFileHeader(view, offset, { ...entry, compressedSize: entry.payload.length });
-      output.set(entry.path, offset + 30);
-      offset += 30 + entry.path.length;
-      output.set(entry.payload, offset);
-      offset += entry.payload.length;
-    }
-
-    const centralDirectoryOffset = offset;
-
-    prepared.forEach((entry, index) => {
-      writeCentralDirectoryHeader(view, offset, {
-        ...entry,
-        compressedSize: entry.payload.length,
-        localOffset: localOffsets[index]!,
-      });
-      output.set(entry.path, offset + 46);
-      offset += 46 + entry.path.length;
-    });
-
-    writeEndOfCentralDirectory(
-      view,
-      offset,
-      prepared.length,
-      offset - centralDirectoryOffset,
-      centralDirectoryOffset,
-    );
-
-    return output;
+    return layoutZip(this.entries.map((entry, index) => prepareZipEntry(entry, compressed[index])));
   }
 }
 

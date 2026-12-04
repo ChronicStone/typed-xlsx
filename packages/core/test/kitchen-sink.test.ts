@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildKitchenSinkBufferedExample } from "./fixtures/kitchen-sink/buffered";
+import {
+  buildKitchenSinkBufferedBlob,
+  buildKitchenSinkBufferedExample,
+} from "./fixtures/kitchen-sink/buffered";
 import { buildKitchenSinkStreamExample } from "./fixtures/kitchen-sink/stream";
 import {
   expectWorkbookXmlToBeWellFormed,
@@ -18,6 +21,14 @@ describe("kitchen sink examples", () => {
       expect(text).toContain("Audit trail: archived export, line by line.");
       expect(text).toContain("\u2026</t>");
     }
+  });
+
+  it("builds the buffered kitchen sink as a Blob with the same parts", async () => {
+    const blob = await buildKitchenSinkBufferedBlob();
+
+    expect(unzipWorkbookEntries(new Uint8Array(await blob.arrayBuffer()))).toEqual(
+      unzipWorkbookEntries(buildKitchenSinkBufferedExample()),
+    );
   });
 
   it("builds buffered and stream kitchen sink workbooks", async () => {
