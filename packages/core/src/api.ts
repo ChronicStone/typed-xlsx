@@ -154,7 +154,7 @@ export interface WorkbookSheetOptions extends SheetLayoutOptions, SheetViewOptio
    *
    * @defaultValue "visible"
    */
-  state?: SheetVisibility;
+  visibility?: SheetVisibility;
   /** Page setup used when the sheet is printed or saved as PDF. */
   print?: SheetPrintOptions;
 }
@@ -358,7 +358,7 @@ export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetVie
    *
    * @defaultValue "visible"
    */
-  state?: SheetVisibility;
+  visibility?: SheetVisibility;
   /** Page setup used when the sheet is printed or saved as PDF. */
   print?: SheetPrintOptions;
 }
@@ -449,7 +449,10 @@ export interface WorkbookTableStream<
    * await table.commitPages(fetchOrderPages(), { signal: request.signal });
    */
   commitPages(
-    pages: Iterable<readonly TRow[]> | AsyncIterable<readonly TRow[]>,
+    pages:
+      | Iterable<readonly TRow[]>
+      | AsyncIterable<readonly TRow[]>
+      | ReadableStream<readonly TRow[]>,
     options?: WorkbookCommitPagesOptions,
   ): Promise<WorkbookCommitPagesResult>;
   /**
@@ -459,7 +462,7 @@ export interface WorkbookTableStream<
    * await table.commitPages(db.orders.cursor(), { batchSize: 5_000 });
    */
   commitPages(
-    rows: Iterable<TRow> | AsyncIterable<TRow>,
+    rows: Iterable<TRow> | AsyncIterable<TRow> | ReadableStream<TRow>,
     options: WorkbookCommitPagesOptions & { batchSize: number },
   ): Promise<WorkbookCommitPagesResult>;
 }

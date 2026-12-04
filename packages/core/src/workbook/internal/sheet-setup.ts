@@ -14,7 +14,7 @@ import type { LayoutTableLike, PositionedTable } from "./layout";
 /** Options both builders take in `.sheet(name, options)`. */
 export interface SheetSetupInput extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
-  state?: SheetVisibility;
+  visibility?: SheetVisibility;
   print?: SheetPrintOptions;
 }
 
@@ -30,12 +30,13 @@ const EXCEL_MAX_HEADER_FOOTER_LENGTH = 255;
 
 /** Splits `.sheet()` options into their parts and rejects values Excel cannot store. */
 export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = {}) {
-  const { tablesPerRow, tableColumnGap, tableRowGap, protection, state, print, ...view } = options;
+  const { tablesPerRow, tableColumnGap, tableRowGap, protection, visibility, print, ...view } =
+    options;
   assertSheetView(sheetName, view);
   if (print) assertSheetPrint(sheetName, print);
-  if (state !== undefined && !["visible", "hidden", "veryHidden"].includes(state)) {
+  if (visibility !== undefined && !["visible", "hidden", "veryHidden"].includes(visibility)) {
     throw new Error(
-      `Sheet '${sheetName}' has state '${String(state)}'. Use "visible", "hidden" or "veryHidden".`,
+      `Sheet '${sheetName}' has visibility '${String(visibility)}'. Use "visible", "hidden" or "veryHidden".`,
     );
   }
 
@@ -43,7 +44,7 @@ export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = 
     layout: { tablesPerRow, tableColumnGap, tableRowGap },
     view,
     protection: resolveSheetProtection(protection),
-    ...(state && state !== "visible" ? { state } : {}),
+    ...(visibility && visibility !== "visible" ? { state: visibility } : {}),
     ...(print ? { print } : {}),
   } satisfies ResolvedSheetSetup;
 }
@@ -165,7 +166,7 @@ export function buildPrintTitlesDefinedName(params: {
 export function assertVisibleSheet(sheets: Array<{ name: string; state?: SheetVisibility }>) {
   if (sheets.length > 0 && sheets.every((sheet) => sheet.state && sheet.state !== "visible")) {
     throw new Error(
-      `Every sheet of the workbook is hidden (${sheets.map((sheet) => `'${sheet.name}'`).join(", ")}). At least one sheet must be visible: remove state from one of them.`,
+      `Every sheet of the workbook is hidden (${sheets.map((sheet) => `'${sheet.name}'`).join(", ")}). At least one sheet must be visible: remove visibility from one of them.`,
     );
   }
 }

@@ -3,7 +3,7 @@
  * Charts from the streaming throughput report (packages/benchmark/artifacts/reports/stream),
  * read straight from its JSON so the docs never restate numbers by hand.
  *
- * ::benchmark-chart{metric="time"}   total export time, 4.2.0 vs current, per workload
+ * ::benchmark-chart{metric="time"}   total export time, 4.2.0 vs 4.2.1, per workload
  * ::benchmark-chart{metric="rss"}    peak resident memory, same workloads
  * ::benchmark-chart{metric="app"}    the real 202k-row application export, by phase
  */
@@ -60,7 +60,7 @@ const WORKLOADS = [
 
 const SERIES = [
   { key: "baseline", label: `${report?.baseline.version ?? "4.2.0"}`, color: "var(--bc-1)" },
-  { key: "optimized", label: "current", color: "var(--bc-2)" },
+  { key: "optimized", label: "4.2.1", color: "var(--bc-2)" },
 ] as const;
 
 const pairs = computed(() => {
@@ -103,7 +103,7 @@ const app = computed(() => {
     const other = (t.job - t.fetch - t.commit - t.finalize) / 1000;
     return {
       key: v,
-      label: v === "baseline" ? report.baseline.version : "current",
+      label: v === "baseline" ? report.baseline.version : "4.2.1",
       segments,
       other,
       job: t.job / 1000,

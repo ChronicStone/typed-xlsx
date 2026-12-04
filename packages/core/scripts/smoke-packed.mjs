@@ -46,6 +46,23 @@ try {
   );
   copyFileSync(join(fixtureDir, "smoke.ts"), join(workdir, "smoke.ts"));
   copyFileSync(join(fixtureDir, "smoke.mjs"), join(workdir, "smoke.mjs"));
+  copyFileSync(join(fixtureDir, "smoke-browser.ts"), join(workdir, "smoke-browser.ts"));
+  writeFileSync(
+    join(workdir, "tsconfig.browser.json"),
+    JSON.stringify({
+      compilerOptions: {
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+        module: "esnext",
+        moduleResolution: "bundler",
+        target: "es2022",
+        lib: ["es2022", "dom"],
+        types: [],
+      },
+      files: ["smoke-browser.ts"],
+    }),
+  );
 
   run(
     `install ${tarballName}, @types/node and typescript@${typescript}`,
@@ -81,6 +98,13 @@ try {
       "node",
       "smoke.ts",
     ],
+    workdir,
+  );
+
+  run(
+    `tsc on smoke-browser.ts with lib.dom and no @types/node (typescript@${typescript})`,
+    npx,
+    ["tsc", "-p", "tsconfig.browser.json"],
     workdir,
   );
 

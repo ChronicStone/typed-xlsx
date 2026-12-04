@@ -365,6 +365,14 @@ function shiftRef(ref: string, columnOffset: number, rowOffset: number) {
   return `${toWorksheetCol(fromWorksheetCol(col) + columnOffset)}${Number(row) + rowOffset}`;
 }
 
+/**
+ * Side-by-side tables share sheet rows, so a row is as tall as the tallest table needs, whatever
+ * order the tables are written in.
+ */
+function raiseRowHeight(rowHeights: Map<number, number>, rowIndex: number, height: number) {
+  rowHeights.set(rowIndex, Math.max(rowHeights.get(rowIndex) ?? 0, height));
+}
+
 function writeTableIntoRowMap(
   rowMap: WorksheetRowMap,
   rowHeights: Map<number, number>,
@@ -380,7 +388,7 @@ function writeTableIntoRowMap(
   const fontOfStyle = (styleIndex: number | undefined) => styles.fontOfStyle(styleIndex);
 
   if (table.title) {
-    rowHeights.set(rowOffset, getDefaultRowHeight());
+    raiseRowHeight(rowHeights, rowOffset, getDefaultRowHeight());
     const titleStyleIndex = styles.addStyle(
       withTableCellPadding(table.defaults, withTableDefaultTitleStyle(table.defaults), table.title),
     );
@@ -404,7 +412,7 @@ function writeTableIntoRowMap(
 
   reportChrome.groupHeaderPlaceholders.forEach((cell) => {
     const worksheetRowIndex = rowOffset + cell.rowOffset;
-    rowHeights.set(worksheetRowIndex, getDefaultRowHeight());
+    raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(rowMap, worksheetRowIndex, [
       serializeCell(
         worksheetRowIndex,
@@ -424,7 +432,7 @@ function writeTableIntoRowMap(
 
   reportChrome.groupHeaderCells.forEach((cell) => {
     const worksheetRowIndex = rowOffset + cell.rowOffset;
-    rowHeights.set(worksheetRowIndex, getDefaultRowHeight());
+    raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(rowMap, worksheetRowIndex, [
       serializeCell(
         worksheetRowIndex,
@@ -444,7 +452,7 @@ function writeTableIntoRowMap(
     ]);
   });
 
-  rowHeights.set(rowOffset + reportChrome.leafHeaderRowOffset, getDefaultRowHeight());
+  raiseRowHeight(rowHeights, rowOffset + reportChrome.leafHeaderRowOffset, getDefaultRowHeight());
 
   writeCells(
     rowMap,
@@ -475,7 +483,7 @@ function writeTableIntoRowMap(
   table.planner.rows.forEach((row, rowIndex) => {
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
     const bodyRowHeight = Math.max(row.height, table.defaults?.rowHeight ?? 0);
-    rowHeights.set(sheetRowIndex, Math.max(rowHeights.get(sheetRowIndex) ?? 0, bodyRowHeight));
+    raiseRowHeight(rowHeights, sheetRowIndex, bodyRowHeight);
     const outline = resolveSubRowOutline(
       table.subRowGroups,
       row.physicalRowIndex - row.logicalRowStartIndex,
@@ -518,7 +526,7 @@ function writeTableIntoRowMap(
   summaryRows.forEach((summaryRow, summaryRowIndex) => {
     const worksheetRowIndex =
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
-    rowHeights.set(worksheetRowIndex, getDefaultRowHeight());
+    raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     const summariesByColumn = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
     writeCells(
       rowMap,
@@ -594,7 +602,7 @@ function writeTableIntoRowMap(
   if (table.excelTable?.totalsRow) {
     const excelTable = table.excelTable;
     const worksheetRowIndex = rowOffset + 1 + table.planner.rows.length;
-    rowHeights.set(worksheetRowIndex, getDefaultRowHeight());
+    raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(
       rowMap,
       worksheetRowIndex,

@@ -20,6 +20,7 @@ import {
 } from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import {
+  clampRowHeight,
   estimateRowHeight,
   measurePrimitiveValue,
   resolveColumnWidth,
@@ -422,9 +423,8 @@ export function appendExpandedRowXml<T extends object>(params: {
       ),
     );
 
-    const rowHeight = Math.max(
-      params.expandedRow.physicalRowHeights[subRowIndex] ?? 0,
-      params.rowHeight ?? 0,
+    const rowHeight = clampRowHeight(
+      Math.max(params.expandedRow.physicalRowHeights[subRowIndex] ?? 0, params.rowHeight ?? 0),
     );
     fragments.push(
       xmlElement(

@@ -15,7 +15,7 @@ export interface CommitPagesResult {
   rows: number;
 }
 
-type AnyIterable<T> = Iterable<T> | AsyncIterable<T>;
+type AnyIterable<T> = Iterable<T> | AsyncIterable<T> | ReadableStream<T>;
 type AnyIterator<T> = Iterator<T> | AsyncIterator<T>;
 
 /**
@@ -35,10 +35,7 @@ export async function commitPages<TRow>(
   }
   signal?.throwIfAborted();
 
-  const iterator: AnyIterator<readonly TRow[] | TRow> =
-    Symbol.asyncIterator in source
-      ? (source as AsyncIterable<readonly TRow[] | TRow>)[Symbol.asyncIterator]()
-      : (source as Iterable<readonly TRow[] | TRow>)[Symbol.iterator]();
+  const iterator = iteratorOf<readonly TRow[] | TRow>(source);
   const result: CommitPagesResult = { pages: 0, rows: 0 };
   // Whether the iterator finished or failed by itself, in which case it must not be closed.
   let finished = false;
@@ -98,6 +95,61 @@ export async function commitPages<TRow>(
     }
     throw error;
   }
+}
+
+/**
+ * The source's iterator. A `ReadableStream` without `Symbol.asyncIterator` (Safari) is read with
+ * `getReader()` instead.
+ */
+function iteratorOf<T>(source: AnyIterable<T>): AnyIterator<T> {
+  const asyncIterator = (source as Partial<AsyncIterable<T>>)[Symbol.asyncIterator];
+  if (typeof asyncIterator === "function") return asyncIterator.call(source);
+  const syncIterator = (source as Partial<Iterable<T>>)[Symbol.iterator];
+  if (typeof syncIterator === "function") return syncIterator.call(source);
+  if (typeof (source as Partial<ReadableStream<T>>).getReader === "function") {
+    return readerIterator((source as ReadableStream<T>).getReader());
+  }
+  throw new TypeError(
+    "commitPages(): the source must be an array, an iterable, an async iterable or a ReadableStream.",
+  );
+}
+
+/**
+ * Reads a stream like its `Symbol.asyncIterator` would: the lock is released once the stream ends
+ * or fails, and `return()` cancels the stream and releases the lock.
+ */
+function readerIterator<T>(reader: ReadableStreamDefaultReader<T>): AsyncIterator<T> {
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    reader.releaseLock();
+  };
+  return {
+    async next() {
+      try {
+        const step = await reader.read();
+        if (step.done) {
+          release();
+          return { done: true, value: undefined };
+        }
+        return { done: false, value: step.value };
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+    async return() {
+      if (!released) {
+        try {
+          await reader.cancel();
+        } finally {
+          release();
+        }
+      }
+      return { done: true, value: undefined };
+    },
+  };
 }
 
 /** Pulls the next item, rejecting as soon as `signal` aborts even if the source is still waiting. */

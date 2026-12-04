@@ -108,7 +108,7 @@ describe("sheet print setup and view", () => {
     });
 
     it(`hides sheets and keeps Excel on a visible tab (${mode})`, async () => {
-      const entries = await build({ state: "veryHidden" });
+      const entries = await build({ visibility: "veryHidden" });
       const workbook = readWorkbookEntry(entries, "xl/workbook.xml");
       expect(workbook).toContain(
         '<sheet name="Invoices" sheetId="2" state="veryHidden" r:id="rId2"/>',
@@ -138,7 +138,7 @@ describe("sheet print setup and view", () => {
   it("points the active tab at the first visible sheet when the first sheet is hidden", () => {
     const workbook = readWorkbookEntry(
       unzipWorkbookEntries(
-        createWorkbook().sheet("Data", { state: "hidden" }).sheet("Report").toUint8Array(),
+        createWorkbook().sheet("Data", { visibility: "hidden" }).sheet("Report").toUint8Array(),
       ),
       "xl/workbook.xml",
     );
@@ -162,12 +162,12 @@ describe("sheet print setup and view", () => {
   });
 
   it("rejects a workbook where every sheet is hidden", async () => {
-    expect(() => createWorkbook().sheet("Only", { state: "hidden" }).toUint8Array()).toThrow(
+    expect(() => createWorkbook().sheet("Only", { visibility: "hidden" }).toUint8Array()).toThrow(
       "At least one sheet must be visible",
     );
 
     const workbook = createWorkbookStream({ tempStorage: "memory" });
-    workbook.sheet("Only", { state: "veryHidden" });
+    workbook.sheet("Only", { visibility: "veryHidden" });
     await expect(streamWorkbookBytes(workbook)).rejects.toThrow(
       "At least one sheet must be visible",
     );
@@ -203,9 +203,9 @@ describe("sheet print setup and view", () => {
     // @ts-expect-error unknown paper size
     createWorkbook().sheet("A", { print: { paperSize: "A9" } });
     expect(() =>
-      // @ts-expect-error unknown sheet state
-      createWorkbook().sheet("A", { state: "collapsed" }),
-    ).toThrow("state 'collapsed'");
+      // @ts-expect-error unknown sheet visibility
+      createWorkbook().sheet("A", { visibility: "collapsed" }),
+    ).toThrow("visibility 'collapsed'");
     createWorkbook().sheet("A", {
       // @ts-expect-error a header field must come from headerFooter, not a raw code
       print: { footer: { right: [{ kind: "header-footer-field", code: "&Z" }] } },

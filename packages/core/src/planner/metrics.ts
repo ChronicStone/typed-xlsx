@@ -178,3 +178,11 @@ export function estimateRowHeight(
 export function getDefaultRowHeight() {
   return DEFAULT_ROW_HEIGHT;
 }
+
+/** Excel's tallest row, in points. A taller `ht` is an error when the file opens. */
+export const MAX_ROW_HEIGHT = 409;
+
+/** A row height Excel accepts: at most 409 points. */
+export function clampRowHeight(height: number) {
+  return Math.min(height, MAX_ROW_HEIGHT);
+}

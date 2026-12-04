@@ -104,7 +104,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A sheet would need more than 16,384 columns, a cell holds more than 32,767 characters (unless the workbook sets `textOverflow: "truncate"`, which cuts the text to 32,767 characters ending with `…`; a native excel table's headers are never cut and still throw, as `Column 'x' of Excel table 't' has a header of N characters…`: use a shorter header or a report table), or two excel tables share a name (ignoring case) or a header.
 - Two columns of one table share an id (for example a dynamic block generates `status` and a static column is already `status`).
 - A validation title (32) or message (255) is too long. (A dropdown list over 255 characters or with commas in its items is fine: it goes to a hidden `_lists` sheet.)
-- Every sheet is hidden (`state`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
+- Every sheet is hidden (`visibility`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
 - A table with `groupSubRows` shares sheet rows with another table placed beside it.
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.

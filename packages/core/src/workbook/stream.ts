@@ -1864,12 +1864,14 @@ function appendTableHeaderRows(
     );
   }
 
+  // Blank and styled, as in buffered mode, so ISBLANK and COUNTA read it the same way.
   chrome.groupHeaderPlaceholders.forEach((cell) => {
     appendCells(rowMap, positioned.rowOffset + cell.rowOffset, [
-      serializeHeaderCellAt(
+      serializeCell(
         positioned.rowOffset + cell.rowOffset,
         positioned.columnOffset + cell.columnOffset,
-        "",
+        null,
+        tablelessSharedStrings,
         positioned.table.groupHeaderFillerStyleIndex,
       ),
     ]);

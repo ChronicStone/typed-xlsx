@@ -369,7 +369,7 @@ export interface FormulaFunctions<
   /** `DAY(date)`: 1 to 31. */
   day(date: FormulaValue<TColumnId, TScopeId>): FormulaOperand<TColumnId, TScopeId>;
   /** `EOMONTH(date, months)`: last day of the month `months` after `date` (0 for the same month). */
-  eomonth(
+  eoMonth(
     date: FormulaValue<TColumnId, TScopeId>,
     months: FormulaValue<TColumnId, TScopeId>,
   ): FormulaOperand<TColumnId, TScopeId>;
@@ -794,7 +794,7 @@ function createFormulaFunctions<
     day(date) {
       return call("DAY", date);
     },
-    eomonth(date, months) {
+    eoMonth(date, months) {
       return call("EOMONTH", date, months);
     },
     today() {

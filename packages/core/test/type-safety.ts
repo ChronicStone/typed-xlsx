@@ -1623,6 +1623,13 @@ async function _commitPagesTypes() {
   await table.commitPages(pages, { batchSize: 1_000 });
   // @ts-expect-error - pages must hold the schema's rows
   await table.commitPages([[{ id: "1", status: "open" }]]);
+  // A ReadableStream is accepted even where lib.dom does not make it AsyncIterable (TS < 6).
+  const pageStream = {} as ReadableStream<readonly ReadonlyInvoice[]>;
+  const rowStream = {} as ReadableStream<ReadonlyInvoice>;
+  await table.commitPages(pageStream, { signal: AbortSignal.timeout(1_000) });
+  await table.commitPages(rowStream, { batchSize: 1_000 });
+  // @ts-expect-error - a stream of single rows needs batchSize
+  await table.commitPages(rowStream);
 }
 void _commitPagesTypes;
 

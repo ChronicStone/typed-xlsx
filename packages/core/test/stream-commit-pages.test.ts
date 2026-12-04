@@ -59,6 +59,79 @@ describe("commitPages", () => {
     expect(await ids()).toEqual([1, 2, 3]);
   });
 
+  it("reads a ReadableStream without Symbol.asyncIterator (Safari) and releases its lock", async () => {
+    const { table, ids } = await openTable();
+    const withoutAsyncIterator = <T>(stream: ReadableStream<T>) => {
+      Object.defineProperty(stream, Symbol.asyncIterator, { value: undefined });
+      return stream;
+    };
+    const pages = withoutAsyncIterator(
+      new ReadableStream<Row[]>({
+        start(controller) {
+          controller.enqueue(page(1, 2));
+          controller.enqueue(page(3, 1));
+          controller.close();
+        },
+      }),
+    );
+    expect(await table.commitPages(pages)).toEqual({ pages: 2, rows: 3 });
+    expect(pages.locked).toBe(false);
+
+    const rows = withoutAsyncIterator(
+      new ReadableStream<Row>({
+        start(controller) {
+          for (let id = 4; id <= 6; id += 1) controller.enqueue({ id });
+          controller.close();
+        },
+      }),
+    );
+    expect(await table.commitPages(rows, { batchSize: 2 })).toEqual({ pages: 2, rows: 3 });
+    expect(rows.locked).toBe(false);
+    expect(await ids()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("cancels a ReadableStream without Symbol.asyncIterator on abort and on error", async () => {
+    const { table } = await openTable();
+    const controller = new AbortController();
+    const cancelled: unknown[] = [];
+    let pulls = 0;
+    const aborting = new ReadableStream<Row[]>({
+      pull(stream) {
+        pulls += 1;
+        stream.enqueue(page(pulls, 1));
+        if (pulls === 2) controller.abort(new Error("client went away"));
+      },
+      cancel: (reason) => void cancelled.push(reason),
+    });
+    Object.defineProperty(aborting, Symbol.asyncIterator, { value: undefined });
+    await expect(table.commitPages(aborting, { signal: controller.signal })).rejects.toThrow(
+      "client went away",
+    );
+    expect(aborting.locked).toBe(false);
+    expect(cancelled).toHaveLength(1);
+
+    const failing = new ReadableStream<Row[]>({
+      start(stream) {
+        stream.enqueue([{ id: 1, when: new Date(Number.NaN) }]);
+      },
+      cancel: (reason) => void cancelled.push(reason),
+    });
+    Object.defineProperty(failing, Symbol.asyncIterator, { value: undefined });
+    await expect(table.commitPages(failing)).rejects.toThrow(/invalid Date/);
+    expect(failing.locked).toBe(false);
+    expect(cancelled).toHaveLength(2);
+
+    const waiting = new ReadableStream<Row[]>({ cancel: (reason) => void cancelled.push(reason) });
+    Object.defineProperty(waiting, Symbol.asyncIterator, { value: undefined });
+    const stopper = new AbortController();
+    const result = table.commitPages(waiting, { signal: stopper.signal });
+    stopper.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(waiting.locked).toBe(false);
+    expect(cancelled).toHaveLength(3);
+  });
+
   it("groups a cursor of single rows into pages of batchSize", async () => {
     const { table, ids } = await openTable();
     const committed: number[] = [];
