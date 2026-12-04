@@ -207,7 +207,7 @@ describe("group header filler cells", () => {
 
 describe("Excel table formula column widths", () => {
   type Line = { name: string; price: number; qty: number };
-  const schema = createExcelSchema<Line>({ mode: "excel-table" })
+  const lineSchema = createExcelSchema<Line>({ mode: "excel-table" })
     .column("name", { accessor: "name" })
     .column("price", { accessor: "price" })
     .column("qty", { accessor: "qty" })
@@ -220,9 +220,12 @@ describe("Excel table formula column widths", () => {
   ];
 
   it("sizes formula columns from their stored values in both builders", async () => {
-    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const buffered = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: lineSchema, rows })
+      .toUint8Array();
     const stream = await streamed(async (workbook) => {
-      const table = await workbook.sheet("S").table("t", { schema });
+      const table = await workbook.sheet("S").table("t", { schema: lineSchema });
       await table.commit({ rows });
     });
     const widths = (bytes: Uint8Array) =>
