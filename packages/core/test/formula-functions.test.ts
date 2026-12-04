@@ -310,6 +310,25 @@ describe("formula functions", () => {
     expect(() => write("sum")).toThrow(/'sum' is not an Excel function name/);
     expect(() => write("SUM(A1)+")).toThrow(/not an Excel function name/);
     expect(() => write("FILTER")).toThrow(/FILTER returns a spilling array/);
+    for (const name of [
+      "TEXTBEFORE",
+      "TEXTAFTER",
+      "VALUETOTEXT",
+      "ARRAYTOTEXT",
+      "FORECAST.ETS",
+      "FORECAST.ETS.CONFINT",
+      "FORECAST.ETS.SEASONALITY",
+      "FORECAST.ETS.STAT",
+      "ENCODEURL",
+      "ISOMITTED",
+      "MODE.MULT",
+      "REGEXTEST",
+    ]) {
+      expect(write(name)).toEqual([`_xlfn.${name}(A2)`]);
+    }
+    for (const name of ["GROUPBY", "PIVOTBY", "TRIMRANGE", "STOCKHISTORY", "MUNIT"]) {
+      expect(() => write(name)).toThrow(`${name} returns a spilling array`);
+    }
   });
 });
 
