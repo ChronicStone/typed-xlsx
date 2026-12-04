@@ -805,6 +805,8 @@ class StreamTableBuilder<
         values: stats.values?.length,
       })),
       sharedStrings: this.sharedStrings.checkpoint(),
+      // Planning a row registers its cell styles; a batch that fails keeps none of them.
+      styles: this.styles.checkpoint(),
       // Note text waits in the batch until it is written, so only the count and authors change.
       noteCount: this.noteCount,
       noteAuthors: this.notes?.authors.checkpoint(),
@@ -835,6 +837,8 @@ class StreamTableBuilder<
       if (stats.values && values !== undefined) stats.values.length = values;
     }
     this.sharedStrings.rollback(checkpoint.sharedStrings);
+    this.styles.rollback(checkpoint.styles);
+    this.bodyStyles.forgetStylesFrom(checkpoint.styles.xfs);
     this.noteCount = checkpoint.noteCount;
     if (checkpoint.noteAuthors !== undefined) this.notes?.authors.rollback(checkpoint.noteAuthors);
   }

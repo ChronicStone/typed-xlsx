@@ -48,4 +48,17 @@ export class TableBodyStyles {
     this.previousByColumn[columnIndex] = { key, index };
     return index;
   }
+
+  /** Forgets the style ids from `xfCount` on, after the styles a failed batch added were dropped. */
+  forgetStylesFrom(xfCount: number) {
+    const stale = (index: number) => index >= xfCount;
+    this.previousByColumn.forEach((previous, column) => {
+      if (previous && stale(previous.index)) delete this.previousByColumn[column];
+    });
+    for (const byKey of [...this.indexByKeyByColumn, ...this.indexByReusedStyleByColumn]) {
+      if (!byKey) continue;
+      for (const [key, index] of byKey as Map<unknown, number>)
+        if (stale(index)) byKey.delete(key as never);
+    }
+  }
 }
