@@ -1609,6 +1609,7 @@ async function* streamWorksheetXml(
               resolveSummaryValue({
                 definition: column.summary?.[summary.summaryIndex]!,
                 value: summary.value,
+                owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
                 formulaContext: {
                   startRow: positioned.rowOffset + chrome.bodyRowOffset,
                   endRow:
