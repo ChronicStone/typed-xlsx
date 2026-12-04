@@ -6,7 +6,7 @@ import {
   type FormulaExpr,
   type FormulaFunctions,
   type FormulaRefs,
-  type FormulaRowContext,
+  type FormulaScalarRowContext,
 } from "../formula/expr";
 import { binary, func } from "../formula/expr";
 import {
@@ -62,7 +62,7 @@ export interface ValidationBuilder<
   textLength(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
   custom(
     condition: (context: {
-      row: FormulaRowContext<TColumnId, TGroupId>;
+      row: FormulaScalarRowContext<TColumnId, TGroupId>;
       refs: FormulaRefs<TColumnId, TGroupId, never>;
       fx: FormulaFunctions<TColumnId, TGroupId>;
     }) => FormulaConditionValue<TColumnId, TGroupId>,
@@ -137,14 +137,17 @@ class ValidationBuilderImpl<
 
   custom(
     condition: (context: {
-      row: FormulaRowContext<TColumnId, TGroupId>;
+      row: FormulaScalarRowContext<TColumnId, TGroupId>;
       refs: FormulaRefs<TColumnId, TGroupId, never>;
       fx: FormulaFunctions<TColumnId, TGroupId>;
     }) => FormulaConditionValue<TColumnId, TGroupId>,
   ) {
     this.rule.type = "custom";
     const resolvedCondition = condition({
-      row: createFormulaRowContext<TColumnId, TGroupId>(),
+      row: createFormulaRowContext<TColumnId, TGroupId>() as FormulaScalarRowContext<
+        TColumnId,
+        TGroupId
+      >,
       refs: createFormulaRefs<TColumnId, TGroupId, never>(),
       fx: createFormulaFunctionsContext<TColumnId, TGroupId>(),
     });

@@ -53,6 +53,7 @@ const bytes = workbook.toUint8Array();
 | An array per row (order lines, monthly amounts)                                   | accessor returning an array: one worksheet row per item, other cells merged | [data shapes](references/data-shapes.md)             |
 | Columns known only at export time (months, regions, currencies, survey questions) | `.dynamic(id, (builder, { ctx }) => …)`                                     | [data shapes](references/data-shapes.md)             |
 | Columns under a shared header                                                     | `.group(id, { header }, (g) => …)`                                          | [columns](references/columns.md)                     |
+| The same columns in several schemas (audit, money, customer)                      | `defineColumns<RowPart>()` once, then `.columns(set)` in each schema        | [columns](references/columns.md#column-sets)         |
 | A column only some users may see                                                  | `condition: ({ ctx }) => …`                                                 | [columns](references/columns.md)                     |
 | The same schema, fewer columns per export                                         | `select: { include }` or `{ exclude }` on the table                         | [workbook](references/workbook.md)                   |
 | Totals, averages, counts under the data                                           | `summary` (report) or `totalsRow` (excel-table)                             | [formulas](references/formulas.md)                   |
@@ -81,7 +82,8 @@ Use formulas when the sheet is a working document (people change inputs) or when
 ## Rules the type checker enforces
 
 - Accessor paths must exist on the row type and hold a cell value (string, number, boolean, `Date`, null, undefined). An object or an array of objects is not a cell.
-- `refs.column(id)` only accepts columns declared **earlier** in the chain. Declare inputs first, formulas after.
+- `refs.column(id)` only accepts columns declared **earlier** in the chain. Declare inputs first, formulas after. A group's columns count only when its callback returns the builder: `(g) => g.column(…)`.
+- `fx` has typed Excel functions (logic, math, text, dates, criteria counts on ranges); `fx.call("NAME", …)` writes any other one. `row.series(…)` exists only in report-mode formula columns.
 - Options must fit the column kind: `variants` only on badges, `totalsRow` only on excel-table schemas, `summary` only on reports.
 - `select` only accepts declared column, group and dynamic ids.
 - A schema with a context type needs `context` on every table, even when `select` drops the columns that use it.

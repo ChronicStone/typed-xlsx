@@ -48,6 +48,7 @@ import type {
   FormulaFunctions,
   FormulaRefs,
   FormulaRowContext,
+  FormulaScalarRowContext,
   FormulaValue,
 } from "../formula/expr";
 
@@ -148,8 +149,9 @@ export type FormulaFn<
   TDynamicId extends string = never,
   TContext extends SchemaContext = SchemaContext,
   TBooleanColumnId extends TPrevColumnId = never,
+  TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
 > = (context: {
-  row: FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>;
+  row: TRowContext;
   refs: FormulaColumnRefs<TPrevColumnId, TGroupId | TDynamicId, TBooleanColumnId> &
     FormulaRefs<TPrevColumnId, TGroupId, TDynamicId, TBooleanColumnId>;
   fx: FormulaFunctions<TPrevColumnId, TGroupId | TDynamicId>;
@@ -429,7 +431,10 @@ type FormulaFnArgs<
   TDynamicId extends string,
   TContext extends SchemaContext,
   TBooleanColumnId extends TPrevColumnId,
-> = Parameters<FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId>>[0];
+  TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
+> = Parameters<
+  FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId, TRowContext>
+>[0];
 
 type SparklineRendererColumnInput<
   T extends object,
@@ -1102,7 +1107,14 @@ type ExcelTableColumnInputs<
     type?: never;
     accessor?: never;
     formula: (
-      context: FormulaFnArgs<TColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId>,
+      context: FormulaFnArgs<
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TContext,
+        TBooleanColumnId,
+        FormulaScalarRowContext<TColumnId, TGroupId | TDynamicId>
+      >,
     ) => TResult;
   };
   sparkline: Omit<
@@ -1900,7 +1912,12 @@ abstract class BaseSchemaBuilder<
    * the constraint, and every column built inside a group was typed as a boolean in formulas.
    */
   declare readonly __booleanColumnIds?: TBooleanColumnId;
-  protected readonly columns: SchemaNode<T, TSchemaContext>[] = [];
+  protected readonly nodes: SchemaNode<T, TSchemaContext>[] = [];
+  /**
+   * Ids declared at this level: a column, group or dynamic block can't share one. Ids in different
+   * groups may repeat, as long as a group `condition` or `select` keeps only one of them in a table:
+   * columns actually written are checked when the table is written.
+   */
   protected readonly ids = new Set<string>();
   protected currentTheme?: SpreadsheetTheme;
 
@@ -1919,7 +1936,7 @@ abstract class BaseSchemaBuilder<
   }
 
   protected addColumnNode(node: SchemaNode<T, TSchemaContext>) {
-    this.columns.push(node);
+    this.nodes.push(node);
   }
 
   protected groupImpl<const TId extends string>(
@@ -1954,6 +1971,26 @@ abstract class BaseSchemaBuilder<
     }
 
     this.addColumnNode(normalizeDynamicNode<T, TSchemaContext>(id, build as never, options));
+  }
+
+  /** Adds a column set's columns, groups and dynamic blocks, checking every id they declare. */
+  protected columnsImpl(set: BaseSchemaBuilder<any, any, any, any, any, any, any>) {
+    if (!(set instanceof BaseSchemaBuilder)) {
+      throw new Error("columns() takes a column set made with defineColumns().");
+    }
+
+    if (set.schemaKind !== this.schemaKind) {
+      throw new Error(
+        `This column set was defined for ${set.schemaKind} schemas, not ${this.schemaKind} schemas: create it with defineColumns<Row>(${this.schemaKind === "excel-table" ? '{ mode: "excel-table" }' : ""}).`,
+      );
+    }
+
+    // The set's top-level nodes land at this level; ids nested in its groups follow the same
+    // rule as any group's.
+    for (const node of set.nodes as SchemaNode<T, TSchemaContext>[]) {
+      this.ensureIdAvailable(node.id);
+      this.addColumnNode(node);
+    }
   }
 
   theme(theme: SpreadsheetTheme) {
@@ -2111,6 +2148,8 @@ export class SchemaBuilder<
   TColumnValues
 > {
   protected readonly schemaKind = "report" as const;
+  /** Type-only: tells report and Excel table builders apart, for column sets. */
+  declare readonly __schemaKind?: "report";
 
   static create<T extends object, TContext extends SchemaContext = unknown>() {
     return new SchemaBuilder<T, never, never, never, TContext>();
@@ -2131,7 +2170,7 @@ export class SchemaBuilder<
   protected buildSchema() {
     return {
       kind: "report" as const,
-      columns: [...this.columns],
+      columns: [...this.nodes],
       theme: this.currentTheme,
     } satisfies ReportSchemaDefinition<
       T,
@@ -2156,6 +2195,27 @@ export class SchemaBuilder<
     TColumnValues
   > {
     return this.buildSchema();
+  }
+
+  /**
+   * Adds the columns of a set made with `defineColumns()`. Its ids join this schema's, so later
+   * formulas, selection and summaries can use them. The set's row and context must fit this
+   * schema's, and its ids must be new here.
+   */
+  columns<TSet extends ColumnSetLike>(
+    set: TSet & ColumnSetCheck<TSet, T, TSchemaContext, TColumnId, TGroupId | TDynamicId, "report">,
+  ): SchemaBuilder<
+    T,
+    TColumnId | ChildColumnIds<TSet>,
+    TGroupId | ChildGroupIds<TSet>,
+    TDynamicId | ChildDynamicIds<TSet>,
+    TSchemaContext,
+    TBooleanColumnId | ChildBooleanColumnIds<TSet>,
+    TColumnValues & ChildColumnValues<TSet>
+  >;
+  columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
+    this.columnsImpl(set);
+    return this;
   }
 
   column<
@@ -2347,6 +2407,8 @@ export class ExcelTableSchemaBuilder<
   TColumnValues
 > {
   protected readonly schemaKind = "excel-table" as const;
+  /** Type-only: tells report and Excel table builders apart, for column sets. */
+  declare readonly __schemaKind?: "excel-table";
 
   static create<T extends object, TContext extends SchemaContext = unknown>() {
     return new ExcelTableSchemaBuilder<T, never, never, never, TContext>();
@@ -2367,7 +2429,7 @@ export class ExcelTableSchemaBuilder<
   protected buildSchema() {
     return {
       kind: "excel-table" as const,
-      columns: [...this.columns],
+      columns: [...this.nodes],
       theme: this.currentTheme,
     } satisfies ExcelTableSchemaDefinition<
       T,
@@ -2389,6 +2451,28 @@ export class ExcelTableSchemaBuilder<
     TColumnValues
   > {
     return this.buildSchema();
+  }
+
+  /**
+   * Adds the columns of a set made with `defineColumns()`. Its ids join this schema's, so later
+   * formulas, selection and summaries can use them. The set's row and context must fit this
+   * schema's, and its ids must be new here.
+   */
+  columns<TSet extends ColumnSetLike>(
+    set: TSet &
+      ColumnSetCheck<TSet, T, TSchemaContext, TColumnId, TGroupId | TDynamicId, "excel-table">,
+  ): ExcelTableSchemaBuilder<
+    T,
+    TColumnId | ChildColumnIds<TSet>,
+    TGroupId | ChildGroupIds<TSet>,
+    TDynamicId | ChildDynamicIds<TSet>,
+    TSchemaContext,
+    TBooleanColumnId | ChildBooleanColumnIds<TSet>,
+    TColumnValues & ChildColumnValues<TSet>
+  >;
+  columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
+    this.columnsImpl(set);
+    return this;
   }
 
   column<
@@ -2563,6 +2647,53 @@ export class ExcelTableSchemaBuilder<
 }
 
 export type TypedPath<T extends object> = Path<T>;
+
+/** What `.columns()` accepts: a builder made with `defineColumns()` (checked by `ColumnSetCheck`). */
+interface ColumnSetLike {
+  readonly __schemaKind?: SchemaKind;
+}
+
+type ColumnSetRow<TSet> =
+  TSet extends BaseSchemaBuilder<infer TRow, any, any, any, any, any> ? TRow : never;
+type ColumnSetContext<TSet> =
+  TSet extends BaseSchemaBuilder<any, any, any, any, infer TContext, any> ? TContext : never;
+type ColumnSetKind<TSet> = TSet extends { readonly __schemaKind?: infer TKind } ? TKind : never;
+
+/** Keys of `TNeeded` that `TGiven` lacks or holds with another type. */
+type MismatchedKeys<TGiven, TNeeded> = {
+  [K in keyof TNeeded]-?: K extends keyof TGiven
+    ? [TGiven[K]] extends [TNeeded[K]]
+      ? never
+      : K
+    : K;
+}[keyof TNeeded] &
+  string;
+
+/**
+ * `unknown` when a column set fits a schema, else the reason: the set's mode, the row fields or
+ * context fields it reads, or ids the schema already has.
+ */
+type ColumnSetCheck<
+  TSet,
+  T,
+  TContext,
+  TColumnId extends string,
+  TScopeId extends string,
+  TKind extends SchemaKind,
+> = [ColumnSetKind<TSet>] extends [TKind]
+  ? [MismatchedKeys<T, ColumnSetRow<TSet>>] extends [never]
+    ? [MismatchedKeys<TContext, ColumnSetContext<TSet>>] extends [never]
+      ? [ColumnSetDuplicateIds<TSet, TColumnId, TScopeId>] extends [never]
+        ? unknown
+        : ErrorMessage<`Ids in a column set must be new in the schema. Already declared: ${JoinUnion<ColumnSetDuplicateIds<TSet, TColumnId, TScopeId>>}`>
+      : ErrorMessage<`The column set reads context fields that this schema's context lacks or types differently: ${JoinUnion<MismatchedKeys<TContext, ColumnSetContext<TSet>>>}`>
+    : ErrorMessage<`The column set reads row fields that this schema's row lacks or types differently: ${JoinUnion<MismatchedKeys<T, ColumnSetRow<TSet>>>}`>
+  : ErrorMessage<`This column set was defined for ${ColumnSetKind<TSet> & string} schemas: define it with defineColumns<Row>(${TKind extends "excel-table" ? '{ mode: "excel-table" }' : ""}) to use it here`>;
+
+/** Column ids the set repeats, and group or dynamic ids it repeats. */
+type ColumnSetDuplicateIds<TSet, TColumnId extends string, TScopeId extends string> =
+  | Extract<ChildColumnIds<TSet>, TColumnId>
+  | Extract<ChildGroupIds<TSet> | ChildDynamicIds<TSet>, TScopeId>;
 
 type ChildColumnIds<TBuilder> =
   TBuilder extends BaseSchemaBuilder<any, infer TColumnId, any, any, any, any> ? TColumnId : never;

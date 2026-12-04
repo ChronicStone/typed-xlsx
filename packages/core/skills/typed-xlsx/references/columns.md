@@ -7,6 +7,7 @@
 - [Widths](#widths)
 - [Conditional columns](#conditional-columns)
 - [Groups](#groups)
+- [Column sets](#column-sets)
 - [Dynamic columns](#dynamic-columns)
 - [Badges](#badges)
 - [Checkboxes](#checkboxes)
@@ -122,6 +123,38 @@ export const quarters = createExcelSchema<Row>()
   .column("year", { header: "Year", formula: ({ refs, fx }) => fx.sum(refs.group("quarters")) })
   .build();
 ```
+
+The group's column ids reach later formulas and `select` through the builder its callback returns. The block body above returns nothing: the columns are written and `refs.group("quarters")` works, but `refs.column("q1")` after the group is a type error. Write `(group) => group.column(…).column(…)` when later code needs those ids.
+
+## Column sets
+
+`defineColumns<RowPart, ContextPart>()` defines columns once (audit timestamps, money, customer details); `.columns(set)` adds them where it is called. The set's ids join the schema's for formulas, `select` and summaries.
+
+```ts
+import { createExcelSchema, defineColumns } from "typed-xlsx";
+
+const audit = defineColumns<{ createdAt: Date; updatedBy: string }>()
+  .column("createdAt", { header: "Created", accessor: "createdAt", format: "yyyy-mm-dd" })
+  .column("updatedBy", { header: "Updated by", accessor: "updatedBy" });
+
+type Order = { id: string; total: number; createdAt: Date; updatedBy: string };
+
+export const orders = createExcelSchema<Order>()
+  .column("id", { header: "Order", accessor: "id" })
+  .column("total", { header: "Total", accessor: "total" })
+  .columns(audit)
+  .column("age", {
+    header: "Days old",
+    formula: ({ refs, fx }) => fx.int(fx.today().sub(refs.column("createdAt"))),
+  })
+  .build();
+```
+
+- The schema's row must have every field the set reads, with the same type; its context every context field the set declares. Otherwise `.columns(set)` is a type error naming the fields.
+- Ids must be new in the schema: a type error names any repeat.
+- Formulas in a set reference only the set's own earlier columns.
+- A set has a mode like a schema: `defineColumns<Row>({ mode: "excel-table" })` for excel-table schemas. Using it in the other mode is a type error.
+- `.columns(set)` also works inside a group callback.
 
 ## Dynamic columns
 

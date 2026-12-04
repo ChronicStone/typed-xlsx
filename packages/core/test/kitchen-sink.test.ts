@@ -57,6 +57,11 @@ describe("kitchen sink examples", () => {
     expect(formulaColumnsSheet).toContain('sqref="H3:H6"');
     expect(formulaColumnsSheet).toContain("($H3&lt;1000)");
     expect(formulaColumnsSheet).toContain("AND(($H3&gt;=5000),(G3&gt;=0.85))");
+    // Typed fx helpers, a range criteria count and fx.call in summaries.
+    expect(formulaColumnsSheet).toContain("<f>UPPER(LEFT(TRIM(A3),3))</f>");
+    expect(formulaColumnsSheet).toContain("<f>IFERROR(ROUNDUP((H3/E3),2),0)</f>");
+    expect(formulaColumnsSheet).toContain("<f>COUNTIF(J3:J6,&quot;REVIEW&quot;)</f>");
+    expect(formulaColumnsSheet).toContain("<f>MEDIAN(L3:L6)</f>");
     // Four conditional formats; the pivot styles add theirs after them.
     expect(Number(/<dxfs count="(\d+)"/.exec(styles)?.[1])).toBeGreaterThanOrEqual(4);
     expect(styles).toContain("FFFEE2E2");

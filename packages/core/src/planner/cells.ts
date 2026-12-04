@@ -1,5 +1,5 @@
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, type CellData } from "../cell-data";
 import {
   createFormulaFunctionsContext,
   createFormulaRefs,
@@ -51,22 +51,20 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   seriesModeByColumnId: Map<string, RowSeriesMode>;
   subRowIndex: number;
 }): FormulaEvaluationContext {
-  const getColumnValue = (columnId: string): PrimitiveCellValue => {
+  const getColumnValue = (columnId: string): CellData => {
     const values = params.valuesByColumnId.get(columnId);
     if (!values) {
       return undefined;
     }
 
     const index = params.seriesModeByColumnId.get(columnId) === "expanded" ? params.subRowIndex : 0;
-    return getCellPrimitiveValue(values[index] ?? null);
+    return values[index] ?? null;
   };
 
   return {
     getColumnValue,
     getColumnSeries(columnId) {
-      return (params.valuesByColumnId.get(columnId) ?? []).map((value) =>
-        getCellPrimitiveValue(value),
-      );
+      return params.valuesByColumnId.get(columnId) ?? [];
     },
     getScopeValues(scopeId) {
       return resolveFormulaScopeColumns(params.columns, scopeId).map((column) =>

@@ -9,10 +9,21 @@ import type {
   SummaryFormulaContext,
   SummaryFormulaResolver,
   SummaryRowAggregateExpr,
+  SummaryRowCellsContext,
   SummaryResolvedValue,
 } from "../../summary/runtime";
 import { toCellRef } from "../../ooxml/cells";
-import { createFormulaFunctionsContext, func, toExpr, type FormulaExpr } from "../../formula/expr";
+import {
+  createFormulaFunctionsContext,
+  createRangeFunctions,
+  func,
+  toExpr,
+  withFormulaRange,
+  type FormulaCollectionAggregateExpr,
+  type FormulaExpr,
+  type FormulaSeriesExpr,
+  type FormulaValue,
+} from "../../formula/expr";
 import { normalizeSummaryConditionalStyle } from "../../summary/runtime";
 
 export function resolveSummaryStyle<T extends object>(
@@ -154,73 +165,62 @@ function createSummaryFormulaCell(
   const resolved = resolve({
     column: {
       cells() {
-        return {
-          sum() {
-            return columnRangeFunction("SUM", context);
+        return withFormulaRange(
+          {
+            sum() {
+              return columnRangeFunction("SUM", context);
+            },
+            average() {
+              return columnRangeFunction("AVERAGE", context);
+            },
+            count() {
+              return columnRangeFunction("COUNT", context);
+            },
+            min() {
+              return columnRangeFunction("MIN", context);
+            },
+            max() {
+              return columnRangeFunction("MAX", context);
+            },
+            ...createRangeFunctions<FormulaExpr<string, never>, string, never>(
+              SUMMARY_COLUMN_RANGE,
+              (expr) => (context.endRow < context.startRow ? emptyRangeResult(expr) : expr),
+            ),
           },
-          average() {
-            return columnRangeFunction("AVERAGE", context);
-          },
-          count() {
-            return columnRangeFunction("COUNT", context);
-          },
-          min() {
-            return columnRangeFunction("MIN", context);
-          },
-          max() {
-            return columnRangeFunction("MAX", context);
-          },
-        };
+          SUMMARY_COLUMN_RANGE,
+        );
       },
       rows() {
         const createRowAggregate = (
           aggregate: SummaryRowAggregateExpr["aggregate"],
-          resolver: (row: {
-            cells(): any;
-          }) => import("../../formula/expr").FormulaValue<string, never>,
+          resolver: (row: { cells(): SummaryRowCellsContext }) => FormulaValue<string, never>,
         ): SummaryRowAggregateExpr => ({
           kind: "summary-row-aggregate",
           aggregate,
           resolver: toExpr(
             resolver({
               cells() {
-                return {
-                  sum() {
-                    return {
-                      kind: "collection-aggregate",
-                      aggregate: "SUM",
-                      target: { kind: "series", columnId: "__summary_column__" },
-                    };
+                const rowAggregate = (
+                  name: FormulaCollectionAggregateExpr["aggregate"],
+                ): FormulaExpr<string, never> => ({
+                  kind: "collection-aggregate",
+                  aggregate: name,
+                  target: SUMMARY_COLUMN_RANGE,
+                });
+                return withFormulaRange(
+                  {
+                    sum: () => rowAggregate("SUM"),
+                    average: () => rowAggregate("AVERAGE"),
+                    count: () => rowAggregate("COUNT"),
+                    min: () => rowAggregate("MIN"),
+                    max: () => rowAggregate("MAX"),
+                    ...createRangeFunctions<FormulaExpr<string, never>, string, never>(
+                      SUMMARY_COLUMN_RANGE,
+                      (expr) => expr,
+                    ),
                   },
-                  average() {
-                    return {
-                      kind: "collection-aggregate",
-                      aggregate: "AVERAGE",
-                      target: { kind: "series", columnId: "__summary_column__" },
-                    };
-                  },
-                  count() {
-                    return {
-                      kind: "collection-aggregate",
-                      aggregate: "COUNT",
-                      target: { kind: "series", columnId: "__summary_column__" },
-                    };
-                  },
-                  min() {
-                    return {
-                      kind: "collection-aggregate",
-                      aggregate: "MIN",
-                      target: { kind: "series", columnId: "__summary_column__" },
-                    };
-                  },
-                  max() {
-                    return {
-                      kind: "collection-aggregate",
-                      aggregate: "MAX",
-                      target: { kind: "series", columnId: "__summary_column__" },
-                    };
-                  },
-                };
+                  SUMMARY_COLUMN_RANGE,
+                );
               },
             }),
           ),
@@ -340,6 +340,20 @@ function nestCalls(outer: string, inner: string, parts: string[]): string {
   return nestCalls(outer, outer, groups);
 }
 
+const SUMMARY_COLUMN_RANGE: FormulaSeriesExpr<string> = {
+  kind: "series",
+  columnId: "__summary_column__",
+};
+
+/**
+ * A range function over a table with no data rows: Excel has no empty range to point at, so the
+ * result is written as a constant (0 for counts and SUMIF, empty text for AVERAGEIF).
+ */
+function emptyRangeResult(expr: FormulaExpr<string, never>): FormulaExpr<string, never> {
+  const name = expr.kind === "function" ? expr.name : "";
+  return { kind: "literal", value: name === "AVERAGEIF" ? "" : 0 };
+}
+
 function columnRangeFunction(
   name: "SUM" | "AVERAGE" | "COUNT" | "MIN" | "MAX",
   context: SummaryFormulaContext,
@@ -351,7 +365,7 @@ function columnRangeFunction(
     };
   }
 
-  return func(name, [{ kind: "series", columnId: "__summary_column__" }]);
+  return func(name, [SUMMARY_COLUMN_RANGE]);
 }
 
 function serializeSummaryFormulaExpr(
@@ -414,6 +428,11 @@ function serializeSummaryFormulaExpr(
   }
 
   if (expr.kind === "function") {
+    if (context.endRow < context.startRow && expr.args.some(isSummaryColumnRange)) {
+      // No data rows, so no range to pass: the call has no value to compute.
+      return '""';
+    }
+
     return `${expr.name}(${expr.args.map((arg) => serializeSummaryFormulaExpr(arg, context)).join(",")})`;
   }
 
@@ -422,6 +441,10 @@ function serializeSummaryFormulaExpr(
   }
 
   return `(${serializeSummaryFormulaExpr(expr.left, context)}${expr.op}${serializeSummaryFormulaExpr(expr.right, context)})`;
+}
+
+function isSummaryColumnRange(expr: FormulaExpr<string, never>) {
+  return expr.kind === "series" && expr.columnId === SUMMARY_COLUMN_RANGE.columnId;
 }
 
 function serializeSummaryRowFormulaExpr(

@@ -65,8 +65,45 @@ A formula column has no accessor. Its value type (number, text, boolean) is infe
 | `fx.safeDiv(a, b)`, `fx.safeDiv(a, b, { fallback, when })`                          | `IF(b<>0,a/b,0)`, no `#DIV/0!`                                     |
 | `fx.sum(refs.group("g"))`, `fx.average`, `fx.count`, `fx.min`, `fx.max`             | the function over every column of a group or dynamic block         |
 | `row.series("col").sum()`, `.average()`, `.min()`, `.max()`, `.count()`             | the function over the current row's sub-rows                       |
+| `fx.ifError(x, fallback)`, `fx.ifNa(x, fallback)`, `fx.isBlank(x)`                  | `IFERROR`, `IFNA` (written `_xlfn.IFNA`), `ISBLANK` (a condition)  |
+| `fx.roundUp(x, 2)`, `fx.roundDown`, `fx.int`, `fx.mod(a, b)`, `fx.power`, `fx.sqrt` | `ROUNDUP`, `ROUNDDOWN`, `INT`, `MOD`, `POWER`, `SQRT`              |
+| `fx.concat(a, b, …)`, `fx.text(x, "0.00")`, `fx.left`, `fx.right`, `fx.len`         | `CONCATENATE`, `TEXT`, `LEFT`, `RIGHT`, `LEN`                      |
+| `fx.upper`, `fx.lower`, `fx.trim`                                                   | `UPPER`, `LOWER`, `TRIM`                                           |
+| `fx.date(y, m, d)`, `fx.year`, `fx.month`, `fx.day`, `fx.eomonth(d, n)`             | `DATE`, `YEAR`, `MONTH`, `DAY`, `EOMONTH` (serials: set a format)  |
+| `fx.today()`, `fx.now()`                                                            | `TODAY()`, `NOW()`: recomputed every time the file opens           |
+| `fx.countA(refs.group("g"))`, `fx.countA(a, b, …)`                                  | `COUNTA`: non-empty cells or values                                |
+| `range.countIf(">0")`, `.sumIf(c)`, `.averageIf(c)`, `.countA()`, `.countBlank()`   | on `row.series(id)` and summary `column.cells()` / `row.cells()`   |
+| `fx.call("STDEV.S", range)`, `fx.call("ISNUMBER", x)`                               | any other Excel function; usable as a value or a condition         |
 
-Only these functions exist. For anything else (lookups, dates, text functions), compute the value in TypeScript with an accessor.
+Criteria follow Excel: `"paid"`, `0`, `">0"`, `"<>"`; compare with a cell through `fx.concat(">", refs.column("min"))`.
+
+`fx.call(name, ...args)` covers the rest (`SUMIFS`, `MEDIAN`, `XLOOKUP`, `NETWORKDAYS`, …). Names are upper-case. It adds the `_xlfn.` prefix Excel needs for functions newer than Excel 2007 (`STDEV.S`, `XLOOKUP`, `TEXTJOIN`, `IFS`, …); for one it does not know, pass `"_xlfn.NAME"`. Functions that spill an array (`FILTER`, `SORT`, `UNIQUE`, `LET`, …) are refused. Ranges come from `row.series(id)` (report formula columns) or `column.cells()` (summaries):
+
+```ts
+import { createExcelSchema } from "typed-xlsx";
+
+type Order = { id: string; lines: number[]; status: string[] };
+
+export const orders = createExcelSchema<Order>()
+  .column("id", { header: "Order", accessor: "id" })
+  .column("line", {
+    header: "Line",
+    accessor: (row) => row.lines,
+    summary: (s) => [
+      s.formula(({ column }) => column.cells().countIf(">0")),
+      s.formula(({ column, fx }) => fx.call("MEDIAN", column.cells())),
+    ],
+  })
+  .column("status", { header: "Status", accessor: (row) => row.status })
+  .column("paid", {
+    header: "Paid",
+    expansion: "single",
+    formula: ({ row, fx }) => fx.call("SUMIFS", row.series("line"), row.series("status"), "paid"),
+  })
+  .build();
+```
+
+`row.series(...)` is a type error in excel-table formulas, conditional styles and validation rules: they read one row. For lookups across tables, compute the value in TypeScript with an accessor.
 
 ## Scope: what a formula can reference
 

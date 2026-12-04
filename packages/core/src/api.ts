@@ -918,6 +918,40 @@ export function createExcelSchema<
     : SchemaBuilder.create<T, TContext>();
 }
 
+/**
+ * Starts a column set: columns defined once and added to schemas with `.columns(set)`, such as
+ * audit timestamps or money columns. `T` is the part of the row the set reads, and `TContext` the
+ * context fields it reads; a schema can use the set when its row and context have them. Formulas
+ * in a set can reference the set's own earlier columns. Pass `{ mode: "excel-table" }` for a set
+ * used in Excel table schemas.
+ */
+export function defineColumns<T extends object>(): SchemaBuilder<T>;
+export function defineColumns<T extends object, TContext extends object>(): SchemaBuilder<
+  T,
+  never,
+  never,
+  never,
+  TContext
+>;
+export function defineColumns<T extends object>(options: { mode: "report" }): SchemaBuilder<T>;
+export function defineColumns<T extends object, TContext extends object>(options: {
+  mode: "report";
+}): SchemaBuilder<T, never, never, never, TContext>;
+export function defineColumns<T extends object>(options: {
+  mode: "excel-table";
+}): ExcelTableSchemaBuilder<T>;
+export function defineColumns<T extends object, TContext extends object>(options: {
+  mode: "excel-table";
+}): ExcelTableSchemaBuilder<T, never, never, never, TContext>;
+export function defineColumns<
+  T extends object,
+  TContext extends SchemaContext = unknown,
+>(options?: { mode: SchemaKind }) {
+  return options?.mode === "excel-table"
+    ? ExcelTableSchemaBuilder.create<T, TContext>()
+    : SchemaBuilder.create<T, TContext>();
+}
+
 export function createWorkbook(options?: WorkbookOptions): Workbook {
   return new PublicWorkbook(options);
 }

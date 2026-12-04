@@ -1,5 +1,6 @@
 import {
   createExcelSchema,
+  defineColumns,
   spreadsheetThemes,
   type CellStyle,
   type TableStyleDefaults,
@@ -627,20 +628,8 @@ export const kitchenSinkHyperlinkSchema = createExcelSchema<{
   })
   .build();
 
-export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
-  customerName: string;
-  qty: number;
-  unitPrice: number;
-  segment: string;
-  discountRate: number;
-  activatedSeats: number;
-}>()
-  .column("customerName", {
-    header: "Customer",
-    accessor: "customerName",
-    minWidth: 18,
-    headerStyle,
-  })
+/** Column set: quantity and price columns shared by any schema whose rows have them. */
+const pricingColumns = defineColumns<{ qty: number; unitPrice: number }>()
   .column("qty", {
     header: "Qty",
     accessor: "qty",
@@ -656,7 +645,23 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
     minWidth: 12,
     style: currencyStyle,
     headerStyle,
+  });
+
+export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
+  customerName: string;
+  qty: number;
+  unitPrice: number;
+  segment: string;
+  discountRate: number;
+  activatedSeats: number;
+}>()
+  .column("customerName", {
+    header: "Customer",
+    accessor: "customerName",
+    minWidth: 18,
+    headerStyle,
   })
+  .columns(pricingColumns)
   .column("discountRate", {
     header: "Discount",
     accessor: "discountRate",
@@ -750,6 +755,22 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
           font: { color: { rgb: "166534" }, bold: true },
         }),
     headerStyle,
+    summary: (summary) => [summary.formula(({ column }) => column.cells().countIf("REVIEW"))],
+  })
+  .column("accountCode", {
+    header: "Code",
+    formula: ({ refs, fx }) => fx.upper(fx.left(fx.trim(refs.column("customerName")), 3)),
+    width: 8,
+    headerStyle,
+  })
+  .column("netPerSeat", {
+    header: "Net / Seat",
+    formula: ({ refs, fx }) =>
+      fx.ifError(fx.roundUp(refs.column("lineTotal").div(refs.column("activatedSeats")), 2), 0),
+    minWidth: 12,
+    style: currencyStyle,
+    headerStyle,
+    summary: (summary) => [summary.formula(({ column, fx }) => fx.call("MEDIAN", column.cells()))],
   })
   .build();
 
