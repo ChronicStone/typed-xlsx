@@ -1,21 +1,32 @@
 import { textElement, xmlDocument, xmlElement } from "./xml";
 
 export interface SharedStringsCollector {
+  /** Records one cell that references `value` and returns the value's index. */
   add(value: string): number;
+  /** Number of distinct strings (`uniqueCount`). */
   count(): number;
+  /** Number of cells that reference a shared string (`count`). */
+  references(): number;
   values(): string[];
   /** Marks the current state, so strings added by a batch that fails can be dropped. */
-  checkpoint(): number;
-  /** Drops every string added since `checkpoint()`. */
-  rollback(checkpoint: number): void;
+  checkpoint(): SharedStringsCheckpoint;
+  /** Drops every string and reference added since `checkpoint()`. */
+  rollback(checkpoint: SharedStringsCheckpoint): void;
+}
+
+export interface SharedStringsCheckpoint {
+  values: number;
+  references: number;
 }
 
 export function createSharedStringsCollector(): SharedStringsCollector {
   const index = new Map<string, number>();
   const values: string[] = [];
+  let references = 0;
 
   return {
     add(value: string) {
+      references += 1;
       const existing = index.get(value);
       if (existing !== undefined) return existing;
 
@@ -27,17 +38,21 @@ export function createSharedStringsCollector(): SharedStringsCollector {
     count() {
       return values.length;
     },
+    references() {
+      return references;
+    },
     values() {
       return [...values];
     },
     checkpoint() {
-      return values.length;
+      return { values: values.length, references };
     },
-    rollback(checkpoint: number) {
-      for (let next = checkpoint; next < values.length; next += 1) {
+    rollback(checkpoint) {
+      for (let next = checkpoint.values; next < values.length; next += 1) {
         index.delete(values[next]!);
       }
-      values.length = checkpoint;
+      values.length = checkpoint.values;
+      references = checkpoint.references;
     },
   };
 }
@@ -50,7 +65,7 @@ export function writeSharedStringsXml(sharedStrings: SharedStringsCollector) {
     "sst",
     {
       xmlns: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-      count: values.length,
+      count: sharedStrings.references(),
       uniqueCount: values.length,
     },
     items,

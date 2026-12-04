@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createWorkbookStream } from "../src/api";
 import { formulaCell } from "../src/cell-data";
 import * as Internal from "../src/index-internal";
+import { createSharedStringsCollector } from "../src/ooxml/shared-strings";
 import { appendExpandedRowXml } from "../src/stream/rows";
 import { MemorySpoolFactory, MemoryWorkbookSink } from "./helpers";
 import { unzipWorkbookEntries, workbookArchiveText } from "./support/xlsx";
@@ -947,11 +948,7 @@ describe("stream builder", () => {
         stylesByRow: [[undefined]],
       },
       startingRowIndex: 1,
-      sharedStrings: {
-        add: () => 0,
-        count: () => 0,
-        values: () => [],
-      },
+      sharedStrings: createSharedStringsCollector(),
     });
 
     expect(xml).toContain('<row r="2"');

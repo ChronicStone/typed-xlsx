@@ -1849,8 +1849,9 @@ function serializeSummaryCell(
 const tablelessSharedStrings: SharedStringsCollector = {
   add: () => 0,
   count: () => 0,
+  references: () => 0,
   values: () => [],
-  checkpoint: () => 0,
+  checkpoint: () => ({ values: 0, references: 0 }),
   rollback: () => {},
 };
 
