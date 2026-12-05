@@ -425,7 +425,31 @@ export function resolveColumnCellValues<T extends object>(params: {
     return [null];
   }
 
-  return toCellDataValues(params.transformed, params.column.wallClock);
+  const values = toCellDataValues(params.transformed, params.column.wallClock);
+  if (params.column.dataBar || params.column.colorScale) {
+    for (const value of values) assertNumericVisualValue(params.column, value);
+  }
+  return values;
+}
+
+/**
+ * `dataBar` and `colorScale` shade a cell by its number. The types reject other values for a path
+ * accessor; a `transform` or function accessor is checked here, as its cells are planned.
+ */
+function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
+  if (value === null || value === undefined || typeof value === "number") return;
+  const option = column.dataBar ? "dataBar" : "colorScale";
+  const kind =
+    typeof value === "string"
+      ? `the text ${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}…` : value)}`
+      : value instanceof Date
+        ? "a date"
+        : typeof value === "boolean"
+          ? "a boolean"
+          : "a value that is not a number";
+  throw new Error(
+    `Column '${column.id}' has a ${option}, which needs numbers, and got ${kind}. Return a number or null from the accessor or transform, or remove the ${option}.`,
+  );
 }
 
 function isColumnNode<T extends object>(

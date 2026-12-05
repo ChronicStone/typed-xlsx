@@ -1415,6 +1415,26 @@ type ExcelTableColumnOptions<T extends object, TContext extends SchemaContext> =
   >
 >;
 
+/**
+ * What a column's `transform` returns, read from the definition itself. `NumericVisualCheck` uses
+ * it instead of the `TTransformed` type parameter: naming that parameter in the check would fix it
+ * before the transform's return is inferred, as `never`.
+ */
+/**
+ * The cell value `NumericVisualCheck` checks, read from the definition alone: a path accessor's
+ * field, or a formula's result. Naming `column()`'s own `TAccessor` or `TTransformed` in the check
+ * fixes them while `transform`'s parameter is typed, so the transform's return was inferred as
+ * `never`. A column with a `transform` or a function accessor is checked when it is planned
+ * instead (`assertNumericVisualValue`).
+ */
+type CheckedCellValue<T extends object, TDef> = TDef extends { transform: unknown }
+  ? never
+  : TDef extends { formula: (...args: any[]) => infer R }
+    ? FormulaColumnValue<R>
+    : TDef extends { accessor: infer A extends string }
+      ? ColumnValueOfKind<T, ColumnKindOf<TDef>, A, never, never, never>
+      : never;
+
 /** What a non-numeric cell value is, in words, for `NumericVisualCheck`'s message. */
 type NonNumericKind<TValue> = [TValue] extends [string]
   ? "text"
@@ -2375,7 +2395,7 @@ export class SchemaBuilder<
           TResult
         >
       > &
-      NumericVisualCheck<TDef, ColumnValueOf<T, TDef, TAccessor, TTransformed, TDefault, TResult>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
   ): SchemaBuilder<
     T,
     TColumnId | TId,
@@ -2633,7 +2653,7 @@ export class ExcelTableSchemaBuilder<
           TResult
         >
       > &
-      NumericVisualCheck<TDef, ColumnValueOf<T, TDef, TAccessor, TTransformed, TDefault, TResult>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
   ): ExcelTableSchemaBuilder<
     T,
     TColumnId | TId,

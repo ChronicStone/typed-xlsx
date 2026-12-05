@@ -26,6 +26,22 @@ createExcelSchema<Row>()
   })
   .build();
 
+// A transform that returns a number makes the column numeric.
+createExcelSchema<Row>()
+  .column("regionLength", {
+    accessor: "region",
+    transform: ({ value }) => value.length,
+    dataBar: {},
+  })
+  .column("dueTime", { accessor: "due", transform: ({ value }) => value.getTime(), colorScale: {} })
+  .build();
+
+createExcelSchema<Row>({ mode: "excel-table" }).column("regionLength", {
+  accessor: "region",
+  transform: ({ value }) => value.length,
+  colorScale: {},
+});
+
 createExcelSchema<Row>({ mode: "excel-table" }).column("revenue", {
   accessor: "revenue",
   dataBar: { negativeColor: { rgb: "DC2626" } },
@@ -39,10 +55,11 @@ createExcelSchema<Row>().column("region", {
   dataBar: {},
 });
 
+// A column with a transform is checked when it is planned, not by its types: a check on the
+// transform's return would break its inference. Planning throws for this one.
 createExcelSchema<Row>().column("label", {
   accessor: "revenue",
   transform: ({ value }) => value.toFixed(2),
-  // @error colorScale: 'colorScale' needs a numeric column, and this column's cells hold text
   colorScale: {},
 });
 

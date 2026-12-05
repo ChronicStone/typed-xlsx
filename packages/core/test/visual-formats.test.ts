@@ -310,3 +310,42 @@ describe("theme colors and option checks", () => {
     }).toThrow(message);
   });
 });
+
+describe("data bars and color scales on values that are not numbers", () => {
+  const textSchema = createExcelSchema<Region>()
+    .column("label", {
+      accessor: "revenue",
+      transform: ({ value }) => value.toFixed(2),
+      colorScale: {},
+    })
+    .build();
+  const message =
+    /Column 'label' has a colorScale, which needs numbers, and got the text "120\.00"\. Return a number or null/;
+
+  it("throws when a transform returns text (buffered)", () => {
+    expect(() =>
+      createWorkbook().sheet("S").table("t", { schema: textSchema, rows }).toUint8Array(),
+    ).toThrow(message);
+  });
+
+  it("throws when a transform returns text (stream)", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { schema: textSchema });
+    await expect(table.commit({ rows })).rejects.toThrow(message);
+    await workbook.dispose();
+  });
+
+  it("accepts a transform that returns numbers", () => {
+    const lengths = createExcelSchema<Region>()
+      .column("length", {
+        accessor: "region",
+        transform: ({ value }) => value.length,
+        dataBar: {},
+      })
+      .build();
+    const xml = sheetXml(
+      createWorkbook().sheet("S").table("t", { schema: lengths, rows }).toUint8Array(),
+    );
+    expect(xml).toContain("<dataBar");
+  });
+});
