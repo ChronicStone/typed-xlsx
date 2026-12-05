@@ -102,7 +102,7 @@ Measured: 200k rows × 11 columns peak at 274 MiB with inline strings, 415 MiB w
 
 ## Splitting across sheets
 
-Excel stops at 1,048,576 rows per sheet, and readers struggle long before. Cap rows per sheet and open a new sheet and table when the cap is reached:
+Excel stops at 1,048,576 rows per sheet, and readers struggle long before. One sheet's XML must also stay under 4 GiB uncompressed (the workbook itself may be larger: it is written as ZIP64). Cap rows per sheet and open a new sheet and table when the cap is reached:
 
 ```ts
 import { createExcelSchema, createWorkbookStream } from "typed-xlsx";

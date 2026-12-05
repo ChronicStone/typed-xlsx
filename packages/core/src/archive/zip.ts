@@ -2,11 +2,19 @@ const SIG_LOCAL_FILE = 0x04034b50;
 const SIG_CENTRAL_DIR = 0x02014b50;
 const SIG_END_OF_CENTRAL_DIR = 0x06054b50;
 const SIG_DATA_DESCRIPTOR = 0x08074b50;
+const SIG_ZIP64_END_OF_CENTRAL_DIR = 0x06064b50;
+const SIG_ZIP64_END_OF_CENTRAL_DIR_LOCATOR = 0x07064b50;
+const ZIP64_EXTRA_FIELD = 0x0001;
 const FLAG_DATA_DESCRIPTOR = 0x0008;
 const DOS_EPOCH_DATE = 0x0021;
 const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
 const ZIP_VERSION = 20;
+const ZIP64_VERSION = 45;
+/** Largest size or offset a 32-bit field holds; this value itself means "see the ZIP64 record". */
+const MAX_UINT32 = 0xffffffff;
+/** Largest entry count the 16-bit field of the end record holds. */
+const MAX_UINT16 = 0xffff;
 
 const CRC_TABLE = createCrcTable();
 
@@ -120,6 +128,10 @@ function writeUint32(view: DataView, offset: number, value: number) {
   view.setUint32(offset, value, true);
 }
 
+function writeUint64(view: DataView, offset: number, value: number) {
+  view.setBigUint64(offset, BigInt(value), true);
+}
+
 function writeLocalFileHeader(
   view: DataView,
   offset: number,
@@ -157,10 +169,12 @@ function writeCentralDirectoryHeader(
     size: number;
     localOffset: number;
   },
+  version = ZIP_VERSION,
+  extraLength = 0,
 ) {
   writeUint32(view, offset, SIG_CENTRAL_DIR);
-  writeUint16(view, offset + 4, ZIP_VERSION);
-  writeUint16(view, offset + 6, ZIP_VERSION);
+  writeUint16(view, offset + 4, version);
+  writeUint16(view, offset + 6, version);
   writeUint16(view, offset + 8, entry.flags);
   writeUint16(view, offset + 10, entry.method);
   writeUint16(view, offset + 12, 0);
@@ -169,7 +183,7 @@ function writeCentralDirectoryHeader(
   writeUint32(view, offset + 20, entry.compressedSize);
   writeUint32(view, offset + 24, entry.size);
   writeUint16(view, offset + 28, entry.path.length);
-  writeUint16(view, offset + 30, 0);
+  writeUint16(view, offset + 30, extraLength);
   writeUint16(view, offset + 32, 0);
   writeUint16(view, offset + 34, 0);
   writeUint16(view, offset + 36, 0);
@@ -259,6 +273,14 @@ function layoutZip(prepared: PreparedZipEntry[]) {
   for (const entry of prepared) {
     localSize += 30 + entry.path.length + entry.payload.length;
     centralSize += 46 + entry.path.length;
+  }
+
+  // The in-memory builder writes 32-bit sizes and offsets only. A workbook this large is a
+  // streamed one (`createWorkbookStream`), whose writer switches to ZIP64.
+  if (localSize + centralSize > MAX_UINT32 - 1 || prepared.length >= MAX_UINT16) {
+    throw new Error(
+      "The workbook would be larger than 4 GiB, which createWorkbook() cannot write. Use createWorkbookStream(), which writes ZIP64 archives.",
+    );
   }
 
   const output = new Uint8Array(localSize + centralSize + 22);
@@ -357,18 +379,90 @@ function createDataDescriptor(checksum: number, compressedSize: number, size: nu
   return output;
 }
 
-function createStreamingCentralDirectoryHeader(entry: StreamingZipEntry) {
-  const output = new Uint8Array(46 + entry.path.length);
-  writeCentralDirectoryHeader(new DataView(output.buffer), 0, {
-    path: entry.path,
-    flags: FLAG_DATA_DESCRIPTOR,
-    method: entry.method,
-    crc32: entry.crc32,
-    compressedSize: entry.compressedSize,
-    size: entry.size,
-    localOffset: entry.offset,
-  });
+/**
+ * The central directory header of a streamed entry. An entry that starts past 4 GiB gets a ZIP64
+ * extra field with its uncompressed size, compressed size and offset, and 0xFFFFFFFF in the three
+ * 32-bit fields. All three, not the offset alone: LibreOffice reads the field by position.
+ */
+function createStreamingCentralDirectoryHeader(entry: StreamingZipEntry, zip64Limit: number) {
+  const zip64 = entry.offset >= zip64Limit;
+  const extraLength = zip64 ? 4 + 24 : 0;
+  const output = new Uint8Array(46 + entry.path.length + extraLength);
+  const view = new DataView(output.buffer);
+  writeCentralDirectoryHeader(
+    view,
+    0,
+    {
+      path: entry.path,
+      flags: FLAG_DATA_DESCRIPTOR,
+      method: entry.method,
+      crc32: entry.crc32,
+      compressedSize: zip64 ? MAX_UINT32 : entry.compressedSize,
+      size: zip64 ? MAX_UINT32 : entry.size,
+      localOffset: zip64 ? MAX_UINT32 : entry.offset,
+    },
+    zip64 ? ZIP64_VERSION : ZIP_VERSION,
+    extraLength,
+  );
   output.set(entry.path, 46);
+
+  if (zip64) {
+    const extraOffset = 46 + entry.path.length;
+    writeUint16(view, extraOffset, ZIP64_EXTRA_FIELD);
+    writeUint16(view, extraOffset + 2, 24);
+    writeUint64(view, extraOffset + 4, entry.size);
+    writeUint64(view, extraOffset + 12, entry.compressedSize);
+    writeUint64(view, extraOffset + 20, entry.offset);
+  }
+
+  return output;
+}
+
+/**
+ * The records that close the archive. When the entry count, the central directory size or its
+ * offset doesn't fit the classic end record, a ZIP64 end record and its locator come first, and
+ * the classic record holds 0xFFFF / 0xFFFFFFFF in the fields that overflow.
+ */
+function createEndRecords(
+  entryCount: number,
+  centralDirectorySize: number,
+  centralDirectoryOffset: number,
+  zip64Limit: number,
+) {
+  const zip64 =
+    entryCount >= Math.min(zip64Limit, MAX_UINT16) ||
+    centralDirectorySize >= zip64Limit ||
+    centralDirectoryOffset >= zip64Limit;
+  const zip64Size = zip64 ? 56 + 20 : 0;
+  const output = new Uint8Array(zip64Size + 22);
+  const view = new DataView(output.buffer);
+
+  if (zip64) {
+    const zip64EndOffset = centralDirectoryOffset + centralDirectorySize;
+    writeUint32(view, 0, SIG_ZIP64_END_OF_CENTRAL_DIR);
+    writeUint64(view, 4, 56 - 12);
+    writeUint16(view, 12, ZIP64_VERSION);
+    writeUint16(view, 14, ZIP64_VERSION);
+    writeUint32(view, 16, 0);
+    writeUint32(view, 20, 0);
+    writeUint64(view, 24, entryCount);
+    writeUint64(view, 32, entryCount);
+    writeUint64(view, 40, centralDirectorySize);
+    writeUint64(view, 48, centralDirectoryOffset);
+
+    writeUint32(view, 56, SIG_ZIP64_END_OF_CENTRAL_DIR_LOCATOR);
+    writeUint32(view, 60, 0);
+    writeUint64(view, 64, zip64EndOffset);
+    writeUint32(view, 72, 1);
+  }
+
+  writeEndOfCentralDirectory(
+    view,
+    zip64Size,
+    zip64 && entryCount >= Math.min(zip64Limit, MAX_UINT16) ? MAX_UINT16 : entryCount,
+    zip64 && centralDirectorySize >= zip64Limit ? MAX_UINT32 : centralDirectorySize,
+    zip64 && centralDirectoryOffset >= zip64Limit ? MAX_UINT32 : centralDirectoryOffset,
+  );
 
   return output;
 }
@@ -391,11 +485,27 @@ async function* toAsyncChunks(source: ZipEntrySource): AsyncIterable<Uint8Array>
 
 function ignore() {}
 
+/**
+ * Writes a ZIP archive entry by entry, without knowing sizes up front. An archive past 4 GiB, or
+ * with 65,535 entries or more, gets ZIP64 offsets and end records; smaller archives are plain ZIP.
+ *
+ * One entry stays under 4 GiB, compressed and not: its local header is written before its size is
+ * known, and a reader such as LibreOffice only accepts the 64-bit sizes that follow the data when
+ * that header announced them. Writing every entry that way would change every file, so an entry
+ * that reaches 4 GiB throws instead.
+ */
 export class ZipStreamWriter {
   private readonly entries: StreamingZipEntry[] = [];
   private offset = 0;
+  /** Offsets from this value on use ZIP64 records, and entries may not reach it. Lowered by tests only. */
+  private readonly zip64Limit: number;
 
-  constructor(private readonly sink: ZipChunkSink) {}
+  constructor(
+    private readonly sink: ZipChunkSink,
+    options?: { zip64Limit?: number },
+  ) {
+    this.zip64Limit = options?.zip64Limit ?? MAX_UINT32;
+  }
 
   async add(path: string, source: ZipEntrySource) {
     const encodedPath = encodePath(path);
@@ -421,6 +531,7 @@ export class ZipStreamWriter {
             return;
           }
           compressedSize += next.value.length;
+          this.assertEntrySize(path, compressedSize);
           await this.write(next.value);
         }
       })().catch((error: unknown) => {
@@ -432,6 +543,7 @@ export class ZipStreamWriter {
         for await (const chunk of toAsyncChunks(source)) {
           checksum = updateCrc32(checksum, chunk);
           size += chunk.length;
+          this.assertEntrySize(path, size);
           await writer.write(chunk);
         }
         await writer.close();
@@ -450,6 +562,7 @@ export class ZipStreamWriter {
       for await (const chunk of toAsyncChunks(source)) {
         checksum = updateCrc32(checksum, chunk);
         size += chunk.length;
+        this.assertEntrySize(path, size);
         await this.write(chunk);
       }
 
@@ -473,18 +586,25 @@ export class ZipStreamWriter {
     const centralDirectoryOffset = this.offset;
 
     for (const entry of this.entries) {
-      await this.write(createStreamingCentralDirectoryHeader(entry));
+      await this.write(createStreamingCentralDirectoryHeader(entry, this.zip64Limit));
     }
 
-    const end = new Uint8Array(22);
-    writeEndOfCentralDirectory(
-      new DataView(end.buffer),
-      0,
-      this.entries.length,
-      this.offset - centralDirectoryOffset,
-      centralDirectoryOffset,
+    await this.write(
+      createEndRecords(
+        this.entries.length,
+        this.offset - centralDirectoryOffset,
+        centralDirectoryOffset,
+        this.zip64Limit,
+      ),
     );
-    await this.write(end);
+  }
+
+  private assertEntrySize(path: string, size: number) {
+    if (size >= this.zip64Limit) {
+      throw new Error(
+        `The file part '${path}' passed 4 GiB, more than typed-xlsx can write for one part. Split the rows across several sheets (see the streaming guide).`,
+      );
+    }
   }
 
   private async write(chunk: Uint8Array) {
