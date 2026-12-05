@@ -62,15 +62,15 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 
 ## Sheet options
 
-| Option                                          | Purpose                                                                                              |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. Counts worksheet rows: with a `title`, the header is row 2 |
-| `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                             |
-| `rightToLeft`                                   | mirrored sheet for RTL languages                                                                     |
-| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                           |
-| `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                   |
-| `print`                                         | page setup, see below                                                                                |
-| `protection`                                    | `true` or permissions                                                                                |
+| Option                                          | Purpose                                                                                                                                                                |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. `rows: "header"` freezes through the first table's header (title and group headers included); a number counts worksheet rows |
+| `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                                                                                               |
+| `rightToLeft`                                   | mirrored sheet for RTL languages                                                                                                                                       |
+| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                                                                                             |
+| `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                                                                                     |
+| `print`                                         | page setup, see below                                                                                                                                                  |
+| `protection`                                    | `true` or permissions                                                                                                                                                  |
 
 ```ts
 import { createWorkbook, headerFooter } from "typed-xlsx";

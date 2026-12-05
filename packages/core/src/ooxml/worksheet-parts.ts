@@ -323,9 +323,10 @@ export function partitionWorksheetHyperlinks(hyperlinks: WorksheetHyperlink[]) {
 }
 
 function writeFreezePane(freezePane: FreezePane) {
-  const rows = freezePane.rows ?? 0;
+  // "header" is resolved against the sheet's tables before this point.
+  const rows = typeof freezePane.rows === "number" ? freezePane.rows : 0;
   const columns = freezePane.columns ?? 0;
-  const topLeftCell = `${toWorksheetCol(freezePane.columns ?? 0)}${(freezePane.rows ?? 0) + 1}`;
+  const topLeftCell = `${toWorksheetCol(columns)}${rows + 1}`;
   const activePane =
     rows > 0 && columns > 0 ? "bottomRight" : columns > 0 ? "topRight" : "bottomLeft";
 

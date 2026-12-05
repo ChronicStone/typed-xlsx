@@ -136,6 +136,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
   type PositionedTable,
 } from "./internal/layout";
 import {
@@ -1815,7 +1816,7 @@ async function* streamWorksheetXml(
         outline: groupsRows ? { summaryBelow: false } : undefined,
       }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
-      `${writeWorksheetViews(sheet.view)}` +
+      `${writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables))}` +
       writeWorksheetFormatProperties(groupsRows ? 1 : 0) +
       `${writeStreamColumns(positionedTables, extras)}` +
       `<sheetData>`,

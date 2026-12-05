@@ -56,6 +56,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
   type PositionedMergeRange,
   type PositionedTable,
 } from "../workbook/internal/layout";
@@ -230,7 +231,7 @@ export function serializeWorksheet(
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
-        writeWorksheetViews(sheet.view),
+        writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables)),
         writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
           mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
