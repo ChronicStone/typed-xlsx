@@ -3,6 +3,7 @@ import type {
   ColumnDefinition,
   DynamicDefinition,
   GroupDefinition,
+  HyperlinkMode,
   PrimitiveCellValue,
   ResolvedExcelTableTotalsRowDefinition,
   SchemaContext,
@@ -69,6 +70,7 @@ export interface PlannedHyperlink {
   target: string;
   tooltip?: string;
   style?: CellStyle;
+  as?: HyperlinkMode;
 }
 
 export interface PlannedImage extends ResolvedImageValue {}

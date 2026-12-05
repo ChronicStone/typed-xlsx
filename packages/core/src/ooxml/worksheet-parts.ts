@@ -125,16 +125,26 @@ export function createWorksheetRowNode(
   const defaultRowHeight = getDefaultRowHeight();
   const resolvedRowHeight = clampRowHeight(rowHeight ?? defaultRowHeight);
 
-  return xmlElement(
-    "row",
-    {
-      r: rowIndex + 1,
-      ht: resolvedRowHeight,
-      customHeight: 1,
-      ...worksheetRowOutlineAttributes(outline),
-    },
-    cells,
-  );
+  return writeWorksheetRow(rowIndex + 1, resolvedRowHeight, cells.join(""), outline);
+}
+
+/**
+ * A `<row>` of custom height around its cells' XML. Written as text, as it runs once per row: the
+ * attributes and their order are those of `worksheetRowOutlineAttributes`.
+ */
+export function writeWorksheetRow(
+  rowNumber: number,
+  height: number,
+  cells: string,
+  outline?: WorksheetRowOutline,
+) {
+  let attributes = `r="${rowNumber}" ht="${height}" customHeight="1"`;
+  if (outline) {
+    if (outline.hidden) attributes += ' hidden="1"';
+    if (outline.level > 0) attributes += ` outlineLevel="${outline.level}"`;
+    if (outline.collapsed) attributes += ' collapsed="1"';
+  }
+  return `<row ${attributes}>${cells}</row>`;
 }
 
 /** `<sheetFormatPr>`, with the deepest row outline level when the sheet groups rows. */

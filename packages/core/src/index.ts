@@ -87,6 +87,7 @@ export type {
   SpreadsheetThemeSlotName,
   SpreadsheetThemeTokens,
   HyperlinkInput,
+  HyperlinkMode,
   ResolvedSparklineDefinition,
   SparklineAxisBound,
   SparklineAxisType,

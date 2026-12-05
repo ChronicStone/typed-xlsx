@@ -110,6 +110,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.
+- A sheet would get more than 65,530 hyperlinks with `as: "link"` (the default `"auto"` writes the rest as `HYPERLINK()` formulas), a link has `as: "formula"` and a `tooltip`, or a `HYPERLINK()` formula would pass 8,192 characters.
 
 ## Pitfalls
 

@@ -51,7 +51,7 @@
     },
     "packages/core": {
       "name": "typed-xlsx",
-      "version": "5.0.0",
+      "version": "5.3.0",
       "devDependencies": {
         "@faker-js/faker": "10.6.0",
         "@types/node": "26.6.6",

@@ -179,10 +179,23 @@ type FormulaLikeReference<TCurrentColumnId extends string, TColumnId extends str
   | TColumnId
   | TCurrentColumnId;
 
+/**
+ * How a link is written:
+ *
+ * - `"auto"` (default): a worksheet hyperlink while the sheet holds fewer than 65,530 of them
+ *   (Excel's limit), then a `HYPERLINK()` formula cell.
+ * - `"link"`: always a worksheet hyperlink; throws past 65,530 on one sheet.
+ * - `"formula"`: always a `HYPERLINK("<target>", <value>)` formula cell, with no limit. A formula
+ *   link has no tooltip and shows rich text as plain text.
+ */
+export type HyperlinkMode = "auto" | "link" | "formula";
+
 export interface HyperlinkDefinition<TContext = void> {
   target: string;
   tooltip?: LazyText<TContext>;
   style?: CellStyle;
+  /** @defaultValue "auto" */
+  as?: HyperlinkMode;
 }
 
 export type HyperlinkInput<T extends object, TContext extends SchemaContext = SchemaContext> =
@@ -648,6 +661,12 @@ type HyperlinkRendererColumnInput<
   target: HyperlinkInput<T, TContext>;
   tooltip?: LazyText<BoundRowHyperlinkContext<T, TContext>>;
   linkStyle?: CellStyle;
+  /**
+   * How the links are written; see {@link HyperlinkMode}. A target object's own `as` wins.
+   *
+   * @defaultValue "auto"
+   */
+  as?: HyperlinkMode;
   hyperlink?: never;
 };
 
@@ -791,6 +810,12 @@ type ExcelTableHyperlinkRendererColumnInput<
   target: HyperlinkInput<T, TContext>;
   tooltip?: LazyText<BoundRowHyperlinkContext<T, TContext>>;
   linkStyle?: CellStyle;
+  /**
+   * How the links are written; see {@link HyperlinkMode}. A target object's own `as` wins.
+   *
+   * @defaultValue "auto"
+   */
+  as?: HyperlinkMode;
   hyperlink?: never;
 };
 
@@ -1508,6 +1533,7 @@ function normalizeColumnDefinition<T extends object, TContext extends SchemaCont
   id: string,
   definition: ColumnDefinition<T, TContext, any, any, any, any, any>,
 ) {
+  assertFormulaHyperlinkHasNoTooltip(id, definition);
   const normalizedDefinition = normalizeRendererColumnDefinition(definition) as ColumnDefinition<
     T,
     TContext,
@@ -1535,6 +1561,28 @@ function normalizeColumnDefinition<T extends object, TContext extends SchemaCont
       : {}),
     ...(normalizedDefinition.type === "sparkline" && sparkline ? { sparkline } : {}),
   } as ColumnDefinition<T, TContext, any, any, any, any, any>;
+}
+
+/** A `HYPERLINK()` formula cannot carry a tooltip, so asking for both is an error at build time. */
+function assertFormulaHyperlinkHasNoTooltip(id: string, definition: object) {
+  const column = definition as {
+    type?: string;
+    as?: HyperlinkMode;
+    tooltip?: unknown;
+    target?: unknown;
+    hyperlink?: unknown;
+  };
+  const link = (column.type === "hyperlink" ? column.target : column.hyperlink) as
+    | { as?: HyperlinkMode; tooltip?: unknown }
+    | undefined;
+  const staticLink = link && typeof link === "object" ? link : undefined;
+  const as = staticLink?.as ?? (column.type === "hyperlink" ? column.as : undefined);
+  const tooltip = staticLink?.tooltip ?? (column.type === "hyperlink" ? column.tooltip : undefined);
+  if (as === "formula" && tooltip !== undefined) {
+    throw new Error(
+      `Column '${id}' has a hyperlink with as: "formula" and a tooltip. A HYPERLINK() formula cannot show a tooltip: remove the tooltip or use as: "auto" or "link".`,
+    );
+  }
 }
 
 function normalizeRendererColumnDefinition<T extends object, TContext extends SchemaContext>(
@@ -1652,7 +1700,7 @@ function normalizeRendererColumnDefinition<T extends object, TContext extends Sc
   }
 
   if (definition.type === "hyperlink") {
-    const { linkStyle, target, tooltip, ...rest } = definition as ColumnDefinition<
+    const { as, linkStyle, target, tooltip, ...rest } = definition as ColumnDefinition<
       T,
       TContext,
       any,
@@ -1661,6 +1709,7 @@ function normalizeRendererColumnDefinition<T extends object, TContext extends Sc
       any,
       any
     > & {
+      as?: HyperlinkMode;
       linkStyle?: CellStyle;
       target: HyperlinkInput<T, TContext>;
       tooltip?: LazyText<BoundRowHyperlinkContext<T, TContext>>;
@@ -1668,7 +1717,7 @@ function normalizeRendererColumnDefinition<T extends object, TContext extends Sc
 
     return {
       ...rest,
-      hyperlink: normalizeHyperlinkRendererTarget(target, tooltip, linkStyle),
+      hyperlink: normalizeHyperlinkRendererTarget(target, tooltip, linkStyle, as),
     };
   }
 
@@ -1854,8 +1903,9 @@ function normalizeHyperlinkRendererTarget<T extends object, TContext extends Sch
   target: HyperlinkInput<T, TContext>,
   tooltip?: LazyText<BoundRowHyperlinkContext<T, TContext>>,
   linkStyle?: CellStyle,
+  as?: HyperlinkMode,
 ): HyperlinkInput<T, TContext> {
-  if (!tooltip && !linkStyle) {
+  if (!tooltip && !linkStyle && !as) {
     return target;
   }
 
@@ -1870,13 +1920,16 @@ function normalizeHyperlinkRendererTarget<T extends object, TContext extends Sch
         target: resolved,
         tooltip,
         style: linkStyle,
+        ...(as ? { as } : {}),
       };
     }
 
+    const resolvedAs = resolved.as ?? as;
     return {
       ...resolved,
       tooltip: resolved.tooltip ?? tooltip,
       style: resolved.style ?? linkStyle,
+      ...(resolvedAs ? { as: resolvedAs } : {}),
     };
   };
 }

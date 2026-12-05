@@ -16,7 +16,7 @@ const MAX_UINT32 = 0xffffffff;
 /** Largest entry count the 16-bit field of the end record holds. */
 const MAX_UINT16 = 0xffff;
 
-const CRC_TABLE = createCrcTable();
+let crcTable: Uint32Array | undefined;
 
 function createCrcTable() {
   const table = new Uint32Array(256);
@@ -34,18 +34,39 @@ function createCrcTable() {
   return table;
 }
 
-function updateCrc32(current: number, bytes: Uint8Array) {
-  let crc = current;
+/** CRC-32 of `previous`'s bytes followed by `bytes`, in plain JavaScript. Start with 0. */
+export function updateCrc32Portable(previous: number, bytes: Uint8Array) {
+  const table = (crcTable ??= createCrcTable());
+  let crc = ~previous;
 
   for (let index = 0; index < bytes.length; index += 1) {
-    crc = CRC_TABLE[(crc ^ bytes[index]!) & 0xff]! ^ (crc >>> 8);
+    crc = table[(crc ^ bytes[index]!) & 0xff]! ^ (crc >>> 8);
   }
 
-  return crc;
+  return ~crc >>> 0;
+}
+
+type Crc32Update = (previous: number, bytes: Uint8Array) => number;
+
+let crc32Update: Crc32Update | undefined;
+
+// Node 20.15 and 22.2 have `zlib.crc32`, many times faster than the table; browsers do not.
+function resolveCrc32Update(): Crc32Update {
+  const zlib = (getBuiltinModule("node:zlib") ?? getBuiltinModule("zlib")) as
+    | { crc32?: (data: Uint8Array, value?: number) => number }
+    | undefined;
+  const native = zlib?.crc32;
+  if (typeof native !== "function") return updateCrc32Portable;
+  return (previous, bytes) => native(bytes, previous);
+}
+
+/** CRC-32 of `previous`'s bytes followed by `bytes`. Start with 0. */
+export function updateCrc32(previous: number, bytes: Uint8Array) {
+  return (crc32Update ??= resolveCrc32Update())(previous, bytes);
 }
 
 export function crc32(bytes: Uint8Array) {
-  return (updateCrc32(-1, bytes) ^ -1) >>> 0;
+  return updateCrc32(0, bytes);
 }
 
 type SyncDeflate = (bytes: Uint8Array) => Uint8Array;
@@ -516,7 +537,7 @@ export class ZipStreamWriter {
 
     await this.write(localHeader);
 
-    let checksum = -1;
+    let checksum = 0;
     let size = 0;
     let compressedSize = 0;
 
@@ -569,13 +590,12 @@ export class ZipStreamWriter {
       compressedSize = size;
     }
 
-    const normalizedChecksum = (checksum ^ -1) >>> 0;
-    await this.write(createDataDescriptor(normalizedChecksum, compressedSize, size));
+    await this.write(createDataDescriptor(checksum, compressedSize, size));
 
     this.entries.push({
       path: encodedPath,
       offset: entryOffset,
-      crc32: normalizedChecksum,
+      crc32: checksum,
       method,
       compressedSize,
       size,
