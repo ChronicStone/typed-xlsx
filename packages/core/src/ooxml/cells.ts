@@ -1,9 +1,9 @@
 import { toExcelSerial } from "../excel-date";
-import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
+import { formulaText, textElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
-import { isFormulaCell, type CellData } from "../cell-data";
+import { bigintCellValue, isFormulaCell, type CellData, type FormulaErrorCode } from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
 import { toArgbColor } from "../styles/color";
@@ -48,10 +48,8 @@ function toWritableValue(
         );
       }
       return value;
-    case "bigint": {
-      const asNumber = Number(value);
-      return Number.isSafeInteger(asNumber) ? asNumber : value.toString();
-    }
+    case "bigint":
+      return bigintCellValue(value);
     case "object":
       if (value instanceof Date) return value;
       break;
@@ -117,11 +115,12 @@ export function serializeCell(
 
   if (isFormulaCell(value)) {
     return serializeFormulaCell(
+      opening,
       ref,
-      { r: ref, s: styleIndex && styleIndex > 0 ? styleIndex : undefined },
       value.formula,
       value.value,
       textOverflow,
+      value.error,
     );
   }
 
@@ -133,6 +132,9 @@ export function serializeCell(
 
   if (typeof writable === "string") {
     const index = sharedStrings.add(writable);
+    // -1: the shared-strings table takes no more strings (or none at all), so the text goes inline.
+    if (index < 0)
+      return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(writable)}</is></c>`;
     return `${opening} t="s"><v>${index}</v></c>`;
   }
 
@@ -147,40 +149,27 @@ export function serializeCell(
   return `${opening}><v>${toExcelSerialDate(ref, writable)}</v></c>`;
 }
 
+/** `opening` is `<c r=".." s=".."` without its end; the cached value's type follows it. */
 function serializeFormulaCell(
+  opening: string,
   ref: string,
-  attributes: { r: string; s: number | undefined },
   formula: string,
   rawValue?: PrimitiveCellValue,
   textOverflow?: TextOverflowPolicy,
+  error?: FormulaErrorCode,
 ) {
+  const f = `<f>${formulaText(formula)}</f>`;
+  // A formula error is stored as its code, e.g. `#DIV/0!`, with t="e".
+  if (error) return `${opening} t="e">${f}<v>${xmlEscape(error)}</v></c>`;
+
   const value = toWritableValue(ref, rawValue, textOverflow);
-  const children = [xmlElement("f", undefined, formulaText(formula))];
-  const formulaAttributes: Record<string, number | string | undefined> = { ...attributes };
-
-  if (value === null) {
-    return xmlElement("c", formulaAttributes, children);
-  }
-
+  if (value === null) return `${opening}>${f}</c>`;
   if (typeof value === "string") {
-    formulaAttributes.t = "str";
-    children.push(xmlElement("v", undefined, xmlEscape(xstring(value))));
-    return xmlElement("c", formulaAttributes, children);
+    return `${opening} t="str">${f}<v>${xmlEscape(xstring(value))}</v></c>`;
   }
-
-  if (typeof value === "boolean") {
-    formulaAttributes.t = "b";
-    children.push(xmlElement("v", undefined, value ? "1" : "0"));
-    return xmlElement("c", formulaAttributes, children);
-  }
-
-  if (value instanceof Date) {
-    children.push(xmlElement("v", undefined, String(toExcelSerialDate(ref, value))));
-    return xmlElement("c", formulaAttributes, children);
-  }
-
-  children.push(xmlElement("v", undefined, String(value)));
-  return xmlElement("c", formulaAttributes, children);
+  if (typeof value === "boolean") return `${opening} t="b">${f}<v>${value ? "1" : "0"}</v></c>`;
+  if (value instanceof Date) return `${opening}>${f}<v>${toExcelSerialDate(ref, value)}</v></c>`;
+  return `${opening}>${f}<v>${value}</v></c>`;
 }
 
 export function serializeInlineStringCell(

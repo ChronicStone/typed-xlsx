@@ -83,14 +83,20 @@ export function buildWorksheetSparklineGroups(params: {
   });
 }
 
-export function writeWorksheetSparklines(groups: WorksheetSparklineGroup[]) {
+/**
+ * The worksheet's `extLst`: `leadingExtensions` (the conditional formatting `ext`, which Excel
+ * writes first) then the sparkline groups. Empty when there is neither.
+ */
+export function writeWorksheetSparklines(
+  groups: WorksheetSparklineGroup[],
+  leadingExtensions = "",
+) {
   if (groups.length === 0) {
-    return "";
+    return leadingExtensions ? `<extLst>${leadingExtensions}</extLst>` : "";
   }
 
-  return xmlElement(
-    "extLst",
-    undefined,
+  return xmlElement("extLst", undefined, [
+    leadingExtensions,
     xmlElement(
       "ext",
       { "xmlns:x14": SPARKLINE_X14_NAMESPACE, uri: SPARKLINE_EXTENSION_URI },
@@ -142,7 +148,7 @@ export function writeWorksheetSparklines(groups: WorksheetSparklineGroup[]) {
         ),
       ),
     ),
-  );
+  ]);
 }
 
 export function worksheetSparklineNamespaceAttributes(_hasSparklines: boolean) {

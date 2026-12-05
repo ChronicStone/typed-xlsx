@@ -22,33 +22,39 @@
 
 `.column(id, options)`. The id must be unique in the schema; it is how formulas, `select`, charts and pivots refer to the column. The header defaults to the id.
 
-| Option                                       | Type                                                              | Purpose                                                             |
-| -------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `header`                                     | `string \| ({ ctx }) => string`                                   | header text                                                         |
-| `accessor`                                   | path or `(row) => value`                                          | where the value comes from                                          |
-| `transform`                                  | `({ value, row, rowIndex, ctx }) => value`                        | reshape the value                                                   |
-| `defaultValue`                               | cell value                                                        | used when the value is `null` or `undefined`                        |
-| `formula`                                    | `({ refs, fx, row, ctx }) => …`                                   | write an Excel formula instead of a value ([formulas](formulas.md)) |
-| `format`                                     | number format, or `({ row, ctx }) => string`                      | shorthand for `style.numFmt`                                        |
-| `style`                                      | `CellStyle \| ({ row, rowIndex, subRowIndex, ctx }) => CellStyle` | body cell style ([styling](styling.md))                             |
-| `headerStyle`                                | `CellStyle`                                                       | header cell style                                                   |
-| `conditionalStyle`                           | builder                                                           | native conditional formats                                          |
-| `summary`                                    | `(s) => [...]`                                                    | summary rows, report mode                                           |
-| `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                        |
-| `validation`                                 | builder                                                           | native data validation                                              |
-| `hyperlink`                                  | string, object or function                                        | link on the cell                                                    |
-| `note`                                       | text, `{ text, author }` or `({ row, value, ctx }) => …`          | Excel note on body cells                                            |
-| `headerNote`                                 | text or `{ text, author }`                                        | Excel note on the header cell                                       |
-| `expansion`                                  | `"auto" \| "single" \| "expand"`                                  | where a formula goes on sub-rows                                    |
-| `width`, `minWidth`, `maxWidth`, `autoWidth` | numbers, boolean                                                  | column width in characters                                          |
-| `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                  |
-| `type`                                       | `"badge" \| "checkbox" \| "sparkline" \| "image"`                 | a cell type, with its own options                                   |
+| Option                                       | Type                                                              | Purpose                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `header`                                     | `string \| ({ ctx }) => string`                                   | header text                                                                |
+| `accessor`                                   | path or `(row, ctx) => value`                                     | where the value comes from                                                 |
+| `transform`                                  | `({ value, row, rowIndex, ctx }) => value`                        | reshape the value                                                          |
+| `defaultValue`                               | cell value                                                        | used when the value is `null` or `undefined`                               |
+| `formula`                                    | `({ refs, fx, row, ctx }) => …`                                   | write an Excel formula instead of a value ([formulas](formulas.md))        |
+| `format`                                     | number format, or `({ row, ctx }) => string`                      | shorthand for `style.numFmt`                                               |
+| `style`                                      | `CellStyle \| ({ row, rowIndex, subRowIndex, ctx }) => CellStyle` | body cell style ([styling](styling.md))                                    |
+| `headerStyle`                                | `CellStyle`                                                       | header cell style                                                          |
+| `conditionalStyle`                           | builder                                                           | native conditional formats                                                 |
+| `dataBar`                                    | `{ color, negativeColor, min, max, gradient, barOnly }`           | in-cell bars, number columns only ([styling](styling.md))                  |
+| `colorScale`                                 | `{ colors, min, mid, max }`                                       | heat-map fill, number columns only ([styling](styling.md))                 |
+| `summary`                                    | `(s) => [...]`                                                    | summary rows, report mode                                                  |
+| `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                               |
+| `validation`                                 | builder                                                           | native data validation                                                     |
+| `hyperlink`                                  | string, object or function                                        | link on the cell                                                           |
+| `note`                                       | text, `{ text, author }` or `({ row, value, ctx }) => …`          | Excel note on body cells                                                   |
+| `headerNote`                                 | text or `{ text, author }`                                        | Excel note on the header cell                                              |
+| `expansion`                                  | `"auto" \| "single" \| "expand"`                                  | where a formula goes on sub-rows                                           |
+| `width`, `minWidth`, `maxWidth`, `autoWidth` | numbers, boolean                                                  | column width in characters                                                 |
+| `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                         |
+| `hidden`                                     | `boolean`                                                         | write the column, hidden in Excel (also `.group(id, { hidden: true }, …)`) |
+| `timeZone`                                   | `"utc" \| "local" \| IANA name`                                   | how `Date` values are written; overrides the workbook's                    |
+| `type`                                       | `"badge" \| "checkbox" \| "hyperlink" \| "sparkline" \| "image"`  | a cell type, with its own options                                          |
 
 A column has an `accessor` or a `formula`, not both. Options that don't fit the column kind are type errors.
 
 ## From row to cell
 
 `accessor` → `transform` → `defaultValue` → `format` and `style`.
+
+A function accessor receives the row object itself and the context: `(row, ctx) => row.amount * ctx.fxRate`. `({ row, ctx }) => …` and `(c) => c.amount * c.ctx.fxRate` also work: an accessor that destructures its first argument or reads `.row`/`.ctx` from it gets a view of the row's fields plus `row` and `ctx` (detected once per function from its source). Passing the first argument on to a helper that reads `ctx` is not detected; write `(row, ctx) => helper(row, ctx)`.
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";
@@ -210,6 +216,8 @@ export const tickets = createExcelSchema<Ticket>()
 ## Hyperlinks
 
 The cell keeps its value; `hyperlink` adds the link. Return `null` for rows without one. Internal links use `#'Sheet name'!A1`.
+
+Excel reads at most 65,530 hyperlinks per sheet. `as` on the link object or on a `type: "hyperlink"` column decides what happens: `"auto"` (default) writes worksheet hyperlinks up to that count, then `HYPERLINK("<target>", <value>)` formula cells (no tooltip, rich text as plain text); `"link"` throws past the limit; `"formula"` always writes the formula and cannot have a `tooltip`. For one link per row on a large sheet, use `as: "formula"`.
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";

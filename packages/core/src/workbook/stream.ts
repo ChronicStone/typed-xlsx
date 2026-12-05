@@ -1,5 +1,18 @@
+import {
+  assertWorkbookProperties,
+  serializeDocumentProperties,
+  type WorkbookProperties,
+} from "../ooxml/doc-props";
+import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
+import { storesFormulaValues, type WorkbookFormulaValues } from "./internal/formula-values";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
+import { staticColumnNumFmt } from "../planner/metrics";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
 import { writeSharedStringsXmlChunks, createSharedStringsCollector } from "../ooxml/shared-strings";
@@ -92,6 +105,7 @@ import {
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
   writeWorksheetConditionalFormatting,
+  writeWorksheetConditionalFormattingExtension,
   writeWorksheetDataValidations,
   writeWorksheetHyperlinks,
   writeWorksheetMerges,
@@ -119,6 +133,12 @@ import {
 } from "../ooxml/cells";
 import { isRichText, type RichText } from "../rich-text";
 import { fitCellText, type TextOverflowPolicy } from "./internal/limits";
+import {
+  createSheetHyperlinkBudget,
+  hyperlinkFormulaCell,
+  routeHyperlink,
+  type SheetHyperlinkBudget,
+} from "./internal/hyperlinks";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
@@ -130,6 +150,8 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
+  tableBodyRowCount,
   type PositionedTable,
 } from "./internal/layout";
 import {
@@ -143,8 +165,9 @@ import { resolveExcelTableName } from "./internal/excel-table";
 import { buildReportChrome, shiftFormulaCellsInWorksheetXml } from "./internal/report-chrome";
 import {
   createExcelTotalsRowStats,
+  excelTotalsRowCellStyle,
   finalizeExcelTotalsRowStats,
-  stepExcelTotalsRowStats,
+  stepExcelTotalsRowCell,
   type ExcelTotalsRowStats,
 } from "./internal/totals-row";
 import {
@@ -165,7 +188,7 @@ import {
   writeFeaturePropertyBagXml,
 } from "../ooxml/feature-property-bag";
 import type { ImageMediaType } from "../image/types";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, type CellData } from "../cell-data";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -212,6 +235,10 @@ interface StreamTableState<
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
   totalsRowStatsByColumnId: Map<string, ExcelTotalsRowStats>;
+  /** Formula cells store their computed value. */
+  storeFormulaValues: boolean;
+  /** Body cells of each column a summary formula reads, folded, when summary values are stored. */
+  summaryRangeStatsByColumnId: Map<string, FormulaRangeStats>;
   subRowGroups?: SubRowGroups;
 }
 
@@ -232,11 +259,14 @@ interface StreamTableFinalization {
     style?: CellStyle;
     totalsStyleIndex?: number;
     width: number;
+    hidden?: boolean;
     summary: ReturnType<typeof normalizeColumnSummary>;
   }>;
   committedLogicalRows: number;
   committedPhysicalRows: number;
   logicalRows?: LogicalRowStarts;
+  /** Set when summary formulas store their value: each summarized column's cells, folded. */
+  summaryRangeStatsByColumnId: Map<string, FormulaRangeStats>;
   merges: PlannedMergeRange[];
   summaries: PlannedSummaryCell[];
   hyperlinks: import("./types").WorksheetHyperlink[];
@@ -391,6 +421,8 @@ class StreamTableBuilder<
   /** Spool writes of committed batches, chained so batches land in call order. */
   private writes: Promise<void> = Promise.resolve();
   private sheetName = "";
+  /** Shared by the sheet's tables: the sheet's `<hyperlink>` records so far. */
+  private hyperlinkBudget: SheetHyperlinkBudget = createSheetHyperlinkBudget();
   private headerRows: number | undefined;
   private noteSpool: StreamSheetSpool | undefined;
   private readonly fontOfStyle = (styleIndex: number | undefined) =>
@@ -414,10 +446,7 @@ class StreamTableBuilder<
         this.state.columns.map((column) => ({
           id: column.id,
           headerLabel: column.headerLabel,
-          format:
-            typeof column.style === "object" && column.style !== null
-              ? column.style.numFmt
-              : undefined,
+          format: staticColumnNumFmt(column) ?? undefined,
         })),
         this.state.theme,
       ),
@@ -432,7 +461,6 @@ class StreamTableBuilder<
     spool: StreamSheetSpool,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
-    private readonly stringMode: "inline" | "shared",
     private readonly textOverflow: TextOverflowPolicy | undefined,
     context?: TSchemaContext,
     selection?: TableSelection<TColumnId>,
@@ -450,10 +478,16 @@ class StreamTableBuilder<
       notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
       /** The table sits on a right-to-left sheet. */
       rightToLeft?: boolean;
+      formulaValues?: WorkbookFormulaValues;
+      /** The workbook's zone for Date values. */
+      timeZone?: TimeZone;
     },
   ) {
     this.notes = options?.notes;
-    const selected = applySelection(resolveColumns(schema, context, selection), selection);
+    const selected = applyColumnTimeZones(
+      applySelection(resolveColumns(schema, context, selection), selection),
+      options?.timeZone,
+    );
     assertUniqueColumnIds(tableId, selected);
     const columns =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
@@ -467,7 +501,12 @@ class StreamTableBuilder<
       rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
-    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding);
+    this.bodyStyles = new TableBodyStyles(
+      styles,
+      defaults,
+      cellPadding,
+      columns.map((column) => column.id),
+    );
     const resolvedExcelTable =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
@@ -495,6 +534,7 @@ class StreamTableBuilder<
       }
     }
     const summaryBindings = createSummaryBindings(columns);
+    const storeFormulaValues = storesFormulaValues(options?.formulaValues, schema.kind);
     this.state = {
       tableId,
       theme: options?.theme ?? schema.theme,
@@ -529,6 +569,16 @@ class StreamTableBuilder<
             )
           : [],
       ),
+      storeFormulaValues,
+      summaryRangeStatsByColumnId: new Map(
+        storeFormulaValues
+          ? summaryBindings.flatMap((binding) =>
+              binding.definition.formula
+                ? [[binding.columnId, createFormulaRangeStats()] as const]
+                : [],
+            )
+          : [],
+      ),
     };
 
     this.state.autoFilter = resolveAutoFilter({
@@ -541,8 +591,9 @@ class StreamTableBuilder<
   }
 
   /** Called by the sheet that owns the table, so limit errors can name the sheet. */
-  bindToSheet(sheetName: string) {
+  bindToSheet(sheetName: string, hyperlinkBudget?: SheetHyperlinkBudget) {
     this.sheetName = sheetName;
+    if (hyperlinkBudget) this.hyperlinkBudget = hyperlinkBudget;
     assertColumnCount(sheetName, this.state.columns.length);
   }
 
@@ -584,6 +635,7 @@ class StreamTableBuilder<
           this.state.excelTable?.name,
           this.state.context,
           this.textOverflow,
+          this.state.storeFormulaValues,
         );
         assertRowCount(
           this.sheetName,
@@ -600,6 +652,9 @@ class StreamTableBuilder<
           pivotRows.push((column) => pivotValueOf(expanded.valuesByColumn[column]?.[0]));
         }
         this.state.logicalRows?.record(this.state.committedLogicalRows, startRow, expanded.height);
+        // Before the stats: a link written as HYPERLINK() is a formula cell, which COUNTA and the
+        // totals row count even when it shows nothing.
+        this.routeHyperlinks(expanded);
 
         updateColumnWidthStats({
           columns: this.state.columns,
@@ -613,6 +668,15 @@ class StreamTableBuilder<
             expandedRow: expanded,
             statsByColumnId: this.state.totalsRowStatsByColumnId,
           });
+        if (this.state.summaryRangeStatsByColumnId.size > 0) {
+          this.state.columns.forEach((column, columnIndex) => {
+            const stats = this.state.summaryRangeStatsByColumnId.get(column.id);
+            if (!stats) return;
+            for (const value of expanded.valuesByColumn[columnIndex] ?? []) {
+              stepFormulaRangeStats(stats, value);
+            }
+          });
+        }
 
         if (expanded.height > 1) {
           expanded.valuesByColumn.forEach((values, columnIndex) => {
@@ -640,37 +704,27 @@ class StreamTableBuilder<
           expandedRow: expanded,
           startingRowIndex: headerRows + this.state.committedPhysicalRows,
           sharedStrings: this.sharedStrings,
-          stringMode: this.stringMode,
           textOverflow: this.textOverflow,
-          styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) =>
-            rowStyles.map((style, columnIndex) =>
+          styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) => {
+            const rowValue = (index: number) => {
+              const values = expanded.valuesByColumn[index];
+              return values?.[subRowIndex] ?? values?.[0];
+            };
+            return rowStyles.map((style, columnIndex) =>
               this.bodyStyles.resolve(columnIndex, {
                 style,
-                hyperlink: expanded.hyperlinksByColumn[columnIndex]?.[subRowIndex],
+                hyperlink: expanded.hyperlinksByColumn?.[columnIndex]?.[subRowIndex],
                 value: expanded.valuesByColumn[columnIndex]?.[subRowIndex],
-                rowValue: (index) => {
-                  const values = expanded.valuesByColumn[index];
-                  return values?.[subRowIndex] ?? values?.[0];
-                },
+                rowValue,
               }),
-            ),
-          ),
+            );
+          }),
           rowHeight: this.state.defaults?.rowHeight,
           subRowGroups: this.state.subRowGroups,
           fontOfStyle: this.fontOfStyle,
         });
 
         pendingXml += fragment;
-        expanded.hyperlinksByColumn.forEach((links, columnIndex) => {
-          links.forEach((hyperlink, subRowIndex) => {
-            if (!hyperlink) return;
-            this.state.hyperlinks.push({
-              ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
-              target: hyperlink.target,
-              tooltip: hyperlink.tooltip,
-            });
-          });
-        });
         expanded.notesByColumn?.forEach((notes, columnIndex) => {
           notes.forEach((note, subRowIndex) => {
             if (!note) return;
@@ -802,6 +856,39 @@ class StreamTableBuilder<
     }
   }
 
+  /**
+   * Writes each link of a planned record as a `<hyperlink>` record, kept until the sheet is
+   * written, or as a `HYPERLINK()` formula in its cell, which keeps nothing.
+   */
+  private routeHyperlinks(expanded: ReturnType<typeof expandCommittedRow<T>>) {
+    const linksByColumn = expanded.hyperlinksByColumn;
+    if (!linksByColumn) return;
+    // Row by row, as the buffered writer goes, so both turn the same links into formulas once the
+    // sheet runs out of link records.
+    for (let subRowIndex = 0; subRowIndex < expanded.height; subRowIndex += 1) {
+      linksByColumn.forEach((links, columnIndex) => {
+        const hyperlink = links?.[subRowIndex];
+        if (!hyperlink) return;
+        const column = this.state.columns[columnIndex]!;
+        if (routeHyperlink(this.hyperlinkBudget, hyperlink, this.sheetName, column.id) === "link") {
+          this.state.hyperlinks.push({
+            ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
+            target: hyperlink.target,
+            tooltip: hyperlink.tooltip,
+          });
+          return;
+        }
+        const value = expanded.valuesByColumn[columnIndex]?.[subRowIndex] ?? null;
+        // The lower rows of a value merged across the record need no link of their own.
+        if (subRowIndex > 0 && value === null) return;
+        // The array can be the accessor's own result, so it is copied, not changed.
+        const values = [...expanded.valuesByColumn[columnIndex]!];
+        values[subRowIndex] = hyperlinkFormulaCell(hyperlink.target, value, column.id);
+        expanded.valuesByColumn[columnIndex] = values;
+      });
+    }
+  }
+
   /** Captures what a batch changes, so a batch that throws can be undone. Cost is per column, not per row. */
   private checkpoint() {
     const state = this.state;
@@ -810,6 +897,7 @@ class StreamTableBuilder<
       committedPhysicalRows: state.committedPhysicalRows,
       merges: state.merges.length,
       hyperlinks: state.hyperlinks.length,
+      hyperlinkRecords: this.hyperlinkBudget.records,
       images: state.images.length,
       autoFilter: state.autoFilter,
       // Reducers run last and only over a planned batch; see `stepSummaries`.
@@ -819,6 +907,10 @@ class StreamTableBuilder<
         stats,
         copy: { ...stats },
         values: stats.values?.length,
+      })),
+      summaryRangeStats: [...state.summaryRangeStatsByColumnId.values()].map((stats) => ({
+        stats,
+        copy: { ...stats },
       })),
       sharedStrings: this.sharedStrings.checkpoint(),
       // Planning a row registers its cell styles; a batch that fails keeps none of them.
@@ -837,6 +929,7 @@ class StreamTableBuilder<
     // starts of the records restored away here.
     state.merges.length = checkpoint.merges;
     state.hyperlinks.length = checkpoint.hyperlinks;
+    this.hyperlinkBudget.records = checkpoint.hyperlinkRecords;
     state.images.length = checkpoint.images;
     state.autoFilter = checkpoint.autoFilter;
     state.summaryBindings.forEach((binding, index) => {
@@ -852,6 +945,7 @@ class StreamTableBuilder<
       Object.assign(stats, copy);
       if (stats.values && values !== undefined) stats.values.length = values;
     }
+    for (const { stats, copy } of checkpoint.summaryRangeStats) Object.assign(stats, copy);
     this.sharedStrings.rollback(checkpoint.sharedStrings);
     this.styles.rollback(checkpoint.styles);
     this.bodyStyles.forgetStylesFrom(checkpoint.styles.xfs);
@@ -912,20 +1006,26 @@ class StreamTableBuilder<
             defaults,
             withTableDefaultSummaryStyle(
               defaults,
-              typeof column.style === "function" ? undefined : column.style,
+              excelTotalsRowCellStyle(
+                column,
+                this.state.excelTable?.totalsRowColumns[columnIndex]?.totalsRow,
+              ),
             ),
             totalsRowValue(columnIndex, column.id),
           ),
         ),
         width: this.state.stats.columnWidths.get(column.id) ?? column.width ?? 8,
+        hidden: column.hidden,
         summary: normalizeColumnSummary(column.summary),
       })),
       committedLogicalRows: this.state.committedLogicalRows,
       committedPhysicalRows: this.state.committedPhysicalRows,
+      summaryRangeStatsByColumnId: this.state.summaryRangeStatsByColumnId,
       logicalRows: this.state.logicalRows,
       merges: [...this.state.merges],
       summaries,
-      hyperlinks: [...this.state.hyperlinks],
+      // At most 65,530 per sheet, and the table takes no rows after this.
+      hyperlinks: this.state.hyperlinks,
       images: [...this.state.images],
       defaults: this.state.defaults,
       headerStyleIndexes: this.state.columns.map((column) =>
@@ -961,6 +1061,7 @@ class StreamTableBuilder<
         rowEnd: this.state.committedPhysicalRows,
         columnOffset: 0,
         mode: this.state.schema.kind,
+        visualDefaults: this.state.defaults,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: this.state.columns,
@@ -1007,7 +1108,7 @@ function updateExcelTotalsRowStats<T extends object>(params: {
     }
 
     params.expandedRow.valuesByColumn[columnIndex]?.forEach((value) => {
-      stepExcelTotalsRowStats(stats, getCellPrimitiveValue(value));
+      stepExcelTotalsRowCell(stats, value);
     });
   });
 }
@@ -1048,6 +1149,7 @@ class StreamSheetBuilder {
   private readonly tables: StreamTableBuilder<any, string, any>[] = [];
   private readonly charts: ChartPlan[] = [];
   private readonly pivots: StreamPivotPlan[] = [];
+  private readonly hyperlinkBudget = createSheetHyperlinkBudget();
   private disposed = false;
 
   constructor(
@@ -1055,7 +1157,6 @@ class StreamSheetBuilder {
     private readonly spoolFactory: StreamSpoolFactory,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
-    private readonly stringMode: "inline" | "shared",
     private readonly textOverflow: TextOverflowPolicy | undefined,
     private readonly layout?: SheetLayoutOptions,
     private readonly view?: SheetViewOptions,
@@ -1064,6 +1165,8 @@ class StreamSheetBuilder {
     private readonly state?: SheetVisibility,
     private readonly print?: SheetPrintOptions,
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
+    private readonly formulaValues?: WorkbookFormulaValues,
+    private readonly timeZone?: TimeZone,
   ) {}
 
   async table<
@@ -1086,7 +1189,6 @@ class StreamSheetBuilder {
       spool,
       this.sharedStrings,
       this.styles,
-      this.stringMode,
       this.textOverflow,
       "context" in params ? params.context : undefined,
       params.select,
@@ -1117,9 +1219,11 @@ class StreamSheetBuilder {
           authors: this.noteAuthors,
           createSpool: () => this.spoolFactory.create(`${this.name}:${id}:notes`),
         },
+        formulaValues: this.formulaValues,
+        timeZone: this.timeZone,
       },
     );
-    builder.bindToSheet(this.name);
+    builder.bindToSheet(this.name, this.hyperlinkBudget);
     this.tables.push(builder);
     return builder;
   }
@@ -1203,21 +1307,28 @@ export class StreamWorkbookBuilder {
   private finished = false;
   private disposed = false;
   private disposePromise: Promise<void> | undefined;
-  private readonly stringMode: "inline" | "shared";
   private readonly protection: StreamWorkbookProtection | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
+  private readonly timeZone: TimeZone | undefined;
+  private readonly properties: WorkbookProperties | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
-    stringMode: "inline" | "shared",
+    stringMode: StreamStringMode,
     sink?: StreamWorkbookSink,
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
+    private readonly formulaValues?: WorkbookFormulaValues,
+    timeZone?: TimeZone,
+    properties?: WorkbookProperties,
   ) {
-    this.stringMode = stringMode;
     this.textOverflow = textOverflow;
-    this.sharedStrings =
-      stringMode === "shared" ? createSharedStringsCollector() : createDisabledSharedStrings();
+    // Validates the zone name now, not when the first table opens.
+    createWallClock(timeZone);
+    this.timeZone = timeZone;
+    assertWorkbookProperties(properties);
+    this.properties = properties;
+    this.sharedStrings = createStreamSharedStrings(stringMode);
     this.sink = sink;
     this.protection = protection;
   }
@@ -1226,15 +1337,21 @@ export class StreamWorkbookBuilder {
     spoolFactory: StreamSpoolFactory;
     sink?: StreamWorkbookSink;
     protection?: WorkbookProtectionInput;
-    stringMode?: "inline" | "shared";
+    stringMode?: StreamStringMode;
     textOverflow?: TextOverflowPolicy;
+    formulaValues?: WorkbookFormulaValues;
+    timeZone?: TimeZone;
+    properties?: WorkbookProperties;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
-      params.stringMode ?? "shared",
+      params.stringMode ?? "auto",
       params.sink,
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
+      params.formulaValues,
+      params.timeZone,
+      params.properties,
     );
   }
 
@@ -1249,7 +1366,6 @@ export class StreamWorkbookBuilder {
       this.spoolFactory,
       this.sharedStrings,
       this.styles,
-      this.stringMode,
       this.textOverflow,
       setup.layout,
       setup.view,
@@ -1258,6 +1374,8 @@ export class StreamWorkbookBuilder {
       setup.state,
       setup.print,
       this.noteAuthors,
+      this.formulaValues,
+      this.timeZone,
     );
     this.sheets.push(builder);
     return builder;
@@ -1352,13 +1470,9 @@ export class StreamWorkbookBuilder {
         tableIndex,
         this.textOverflow,
       );
+      // Only the relationships are read from this, so the cell refs need no shifting.
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
-        positionedTables.flatMap((positioned) =>
-          positioned.table.hyperlinks.map((hyperlink) => ({
-            ...hyperlink,
-            ref: shiftWorksheetRef(hyperlink.ref, positioned.rowOffset, positioned.columnOffset),
-          })),
-        ),
+        positionedTables.flatMap((positioned) => positioned.table.hyperlinks),
       );
       const worksheetImages = positionedTables.flatMap((positioned) =>
         positioned.table.images.map((image) => ({
@@ -1582,6 +1696,7 @@ export class StreamWorkbookBuilder {
         commentCount: noteCount,
         hasFeaturePropertyBag,
         mediaTypes: mediaParts.map((part) => part.mediaType),
+        documentProperties: serializeDocumentProperties(this.properties),
       },
       targetSink,
     );
@@ -1645,7 +1760,9 @@ function buildStreamWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.committedPhysicalRows,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -1785,7 +1902,7 @@ async function* streamWorksheetXml(
         outline: groupsRows ? { summaryBelow: false } : undefined,
       }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
-      `${writeWorksheetViews(sheet.view)}` +
+      `${writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables))}` +
       writeWorksheetFormatProperties(groupsRows ? 1 : 0) +
       `${writeStreamColumns(positionedTables, extras)}` +
       `<sheetData>`,
@@ -1817,7 +1934,7 @@ async function* streamWorksheetXml(
   }
 
   yield encodeXml(
-    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups)}</worksheet>`,
+    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups, writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName))}</worksheet>`,
   );
 }
 
@@ -1941,6 +2058,9 @@ function appendTableTrailerRows(
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
               owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
+                ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
+                : undefined,
               formulaContext: {
                 startRow: positioned.rowOffset + chrome.bodyRowOffset,
                 endRow:
@@ -1985,7 +2105,10 @@ function appendTableTrailerRows(
   }
 
   if (positioned.table.excelTable?.totalsRow) {
-    const totalsRowIndex = positioned.rowOffset + positioned.table.committedPhysicalRows + 1;
+    const totalsRowIndex =
+      positioned.rowOffset +
+      tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows) +
+      1;
     appendCells(
       rowMap,
       totalsRowIndex,
@@ -2213,17 +2336,8 @@ function serializeSummaryCell(
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
 ) {
-  if (typeof value === "string") {
-    return serializeInlineStringCell(
-      rowNumber - 1,
-      columnIndex,
-      value,
-      styleIndex,
-      undefined,
-      textOverflow,
-    );
-  }
-
+  // Summary text is written inline: the empty table below takes no strings. A bigint too large
+  // for a number becomes text in serializeCell, so it is written inline too.
   return serializeCell(
     rowNumber - 1,
     columnIndex,
@@ -2235,17 +2349,33 @@ function serializeSummaryCell(
   );
 }
 
+/** Takes no strings, so every cell serialized with it writes its text inline. */
 const tablelessSharedStrings: SharedStringsCollector = {
-  add: () => 0,
+  add: () => -1,
   count: () => 0,
   references: () => 0,
   values: () => [],
-  checkpoint: () => ({ values: 0, references: 0 }),
+  checkpoint: () => ({ values: 0, references: 0, characters: 0 }),
   rollback: () => {},
 };
 
-function createDisabledSharedStrings(): SharedStringsCollector {
-  return tablelessSharedStrings;
+export type StreamStringMode = "auto" | "inline" | "shared";
+
+/** Bounds of the `"auto"` table: past either, new strings are written inline. */
+export const AUTO_SHARED_STRINGS_LIMITS = {
+  maxUnique: 65_536,
+  maxChars: 4 * 1024 * 1024,
+} as const;
+
+function createStreamSharedStrings(mode: StreamStringMode): SharedStringsCollector {
+  switch (mode) {
+    case "inline":
+      return tablelessSharedStrings;
+    case "shared":
+      return createSharedStringsCollector();
+    default:
+      return createSharedStringsCollector(AUTO_SHARED_STRINGS_LIMITS);
+  }
 }
 
 function getSummaryStyleIndex(table: StreamTableFinalization, target: PlannedSummaryCell) {
@@ -2262,20 +2392,26 @@ function writeStreamColumns(
   extras?: WorksheetExtras,
 ) {
   const columns = new Map<number, number>();
-  for (const column of extras?.columns ?? []) columns.set(column.index, column.width);
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  for (const column of extras?.columns ?? []) {
+    columns.set(column.index, column.width);
+    hidden.set(column.index, false);
+  }
 
   // A pivot below a table shares its columns: the wider one wins, so neither is cut off.
   positionedTables.forEach((positioned) => {
     positioned.table.columns.forEach((column, columnIndex) => {
       const index = positioned.columnOffset + columnIndex;
       columns.set(index, Math.max(columns.get(index) ?? 0, column.width));
+      hidden.set(index, (hidden.get(index) ?? true) && column.hidden === true);
     });
   });
 
   return writeWorksheetColumns(
     [...columns.entries()]
       .sort(([left], [right]) => left - right)
-      .map(([index, width]) => ({ index, width })),
+      .map(([index, width]) => ({ index, width, hidden: hidden.get(index) })),
   );
 }
 

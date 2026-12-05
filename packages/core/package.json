@@ -28,7 +28,7 @@
     "xlsx",
     "xlsx-writer"
   ],
-  "homepage": "https://typed-xlsx.vercel.app/",
+  "homepage": "https://typed-xlsx.chronicstone.dev/",
   "bugs": "https://github.com/ChronicStone/typed-xlsx/issues",
   "license": "MIT",
   "author": "ChronicStone <cthao.pro@gmail.com>",
@@ -43,14 +43,46 @@
     "README.md"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./build/index.js",
   "types": "./build/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "core": [
+        "./build/core.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
-      "types": "./build/index.d.ts",
-      "import": "./build/index.js",
-      "default": "./build/index.js"
-    }
+      "import": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      },
+      "require": {
+        "types": "./build/index.d.cts",
+        "default": "./build/index.js"
+      },
+      "default": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      }
+    },
+    "./core": {
+      "import": {
+        "types": "./build/core.d.ts",
+        "default": "./build/core.js"
+      },
+      "require": {
+        "types": "./build/core.d.cts",
+        "default": "./build/core.js"
+      },
+      "default": {
+        "types": "./build/core.d.ts",
+        "default": "./build/core.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "publishConfig": {
     "access": "public"
@@ -71,5 +103,8 @@
     "@types/node": "26.6.6",
     "@xmldom/xmldom": "0.9.12",
     "fflate": "0.8.3"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

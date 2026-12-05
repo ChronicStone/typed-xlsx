@@ -23,6 +23,7 @@ import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
 import type { LazyRichText, LazyText } from "../text";
 import type { RichText } from "../rich-text";
+import { escapeStructuredReferenceHeader } from "../formula/structured-reference";
 
 export interface WorksheetHyperlink {
   ref: string;
@@ -87,6 +88,10 @@ export interface TableStyleDefaults {
     hidden?: CellStyle | TableStyleDefault;
   };
   sparkline?: SparklineDefaults;
+  /** Colors of data bars that set none. */
+  dataBar?: { color?: string; negativeColor?: string; axisColor?: string };
+  /** Colors of color scales that set none: low, middle and high. */
+  colorScale?: { low?: string; mid?: string; high?: string };
 }
 
 export interface ReportTableRenderOptions {
@@ -169,12 +174,13 @@ export interface ResolvedExcelTableOptions {
 }
 
 export function serializeExcelTotalsRowFormula(
-  _displayName: string,
+  tableName: string,
   headerLabel: string,
   functionName: string,
 ) {
-  const escapedHeader = headerLabel.replaceAll("]", "]]");
-  const localColumnRef = `[${escapedHeader}]`;
+  // Qualified with the table name, as Excel stores it: LibreOffice reads an escaped header
+  // (`'[`, `'#`) only in a qualified reference.
+  const localColumnRef = `${tableName}[${escapeStructuredReferenceHeader(headerLabel)}]`;
 
   switch (functionName) {
     case "sum":
@@ -247,7 +253,12 @@ export type BufferedTableInput<
   | BufferedExcelTableInput<T, TSelectableId, TSchemaContext>;
 
 export interface FreezePane {
-  rows?: number;
+  /**
+   * Rows kept in view at the top. `"header"` keeps every row down to the header row of the sheet's
+   * first table (its title and group header rows included), so a titled table freezes below its
+   * header rather than below its title.
+   */
+  rows?: number | "header";
   columns?: number;
 }
 
@@ -405,6 +416,8 @@ export interface BufferedTablePlan<T extends object> {
   cellPadding?: TableCellPaddingPlan;
   theme?: SpreadsheetTheme;
   summaries: PlannedSummaryCell[];
+  /** Summary formulas store their computed value (`formulaValues: "all"`). */
+  storeFormulaValues?: boolean;
   conditionalFormatting?: WorksheetConditionalFormattingBlock[];
   dataValidations?: WorksheetDataValidation[];
   hyperlinks?: WorksheetHyperlink[];
@@ -439,6 +452,9 @@ export interface BufferedWorkbookPlan {
   excelTables: BufferedExcelTablePart[];
   protection?: ResolvedWorkbookProtectionOptions;
   textOverflow?: import("./internal/limits").TextOverflowPolicy;
+  properties?: import("../ooxml/doc-props").WorkbookProperties;
+  /** Optional features the workbook was created with; see `BufferedFeatures`. */
+  features?: import("./internal/features").BufferedFeatures;
 }
 
 export interface StreamWorkbookSink {

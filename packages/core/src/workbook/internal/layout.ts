@@ -1,6 +1,6 @@
 import { groupSummaryRows } from "./summaries";
 import type { PlannedMergeRange } from "../../planner/rows";
-import type { SheetLayoutOptions } from "../types";
+import type { SheetLayoutOptions, SheetViewOptions } from "../types";
 import type { PlannedSummaryCell } from "../types";
 import { buildReportChrome } from "./report-chrome";
 import type { RichText } from "../../rich-text";
@@ -37,6 +37,14 @@ export interface PositionedMergeRange {
   endCol: number;
 }
 
+/**
+ * Body rows a table takes on the sheet. An Excel table needs at least one body row: with no
+ * rows it keeps one blank row, or Excel repairs the file and LibreOffice drops the table.
+ */
+export function tableBodyRowCount(table: { excelTable?: unknown }, rowCount: number) {
+  return table.excelTable && rowCount === 0 ? 1 : rowCount;
+}
+
 export function getTableHeight(table: LayoutTableLike) {
   const reportChrome = table.excelTable
     ? undefined
@@ -48,7 +56,7 @@ export function getTableHeight(table: LayoutTableLike) {
 
   return (
     (reportChrome?.headerHeight ?? 1) +
-    table.planner.rows.length +
+    tableBodyRowCount(table, table.planner.rows.length) +
     groupSummaryRows(table.summaries).length +
     (table.excelTable?.totalsRow ? 1 : 0)
   );
@@ -136,4 +144,34 @@ export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
       );
     }
   }
+}
+
+/** Rows from the top of the sheet to the bottom of the header of the first row of tables. */
+function headerBottom(positioned: PositionedTable<LayoutTableLike>[]) {
+  const first = positioned[0];
+  if (!first) return 0;
+  let bottom = 0;
+  for (const entry of positioned) {
+    if (entry.rowOffset !== first.rowOffset) continue;
+    const headerHeight = entry.table.excelTable
+      ? 1
+      : buildReportChrome({
+          columns: entry.table.planner.columns.map((column) => ({
+            groupPath: column.groupPath ?? [],
+          })),
+          title: entry.table.title,
+          render: entry.table.render,
+        }).headerHeight;
+    bottom = Math.max(bottom, entry.rowOffset + headerHeight);
+  }
+  return bottom;
+}
+
+/** The sheet view with `freezePane.rows: "header"` resolved to a row count. */
+export function resolveSheetViewFreezePane(
+  view: SheetViewOptions | undefined,
+  positioned: PositionedTable<LayoutTableLike>[],
+): SheetViewOptions | undefined {
+  if (view?.freezePane?.rows !== "header") return view;
+  return { ...view, freezePane: { ...view.freezePane, rows: headerBottom(positioned) } };
 }

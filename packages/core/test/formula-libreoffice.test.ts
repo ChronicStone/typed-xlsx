@@ -213,19 +213,11 @@ describe.skipIf(!SOFFICE)("formula helpers recalculated by LibreOffice", () => {
       return same ? [] : [`${entry.id}: cached ${value}, LibreOffice ${libreOffice}`];
     });
     expect(mismatches).toEqual([]);
-    // Left to Excel: IFERROR over a real error, TEXT (locale-dependent), fx.call, and anything
+    // Left to Excel: TEXT (locale-dependent), fx.call, and anything
     // reading a formula whose result is empty (Excel reads it as 0). The rest is
     // cached, so the comparison above covers it.
     expect(
       cached.flatMap(([, , value], index) => (value === undefined ? [cases[index]!.id] : [])),
-    ).toEqual([
-      "ifError",
-      "text",
-      "call",
-      "copyEmpty",
-      "blankOfCopy",
-      "countAOfCopy",
-      "concatOfCopy",
-    ]);
+    ).toEqual(["text", "call", "copyEmpty", "blankOfCopy", "countAOfCopy", "concatOfCopy"]);
   });
 });

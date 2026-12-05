@@ -1,6 +1,7 @@
 import { clampRowHeight, getDefaultRowHeight } from "../planner/metrics";
 import { assertRelativeRefsResolved } from "./relative-refs";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
+import { dataBarId, writeDataBarExtension, writeVisualFormatRule } from "../styles/visual-formats";
 import type { StylesCollector } from "../styles/collector";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type {
@@ -17,6 +18,7 @@ import { formulaText, xmlElement, xmlSelfClosing, xstring } from "./xml";
 export interface WorksheetColumnDefinition {
   index: number;
   width: number;
+  hidden?: boolean;
 }
 
 export interface WorksheetMergeRange {
@@ -125,16 +127,26 @@ export function createWorksheetRowNode(
   const defaultRowHeight = getDefaultRowHeight();
   const resolvedRowHeight = clampRowHeight(rowHeight ?? defaultRowHeight);
 
-  return xmlElement(
-    "row",
-    {
-      r: rowIndex + 1,
-      ht: resolvedRowHeight,
-      customHeight: 1,
-      ...worksheetRowOutlineAttributes(outline),
-    },
-    cells,
-  );
+  return writeWorksheetRow(rowIndex + 1, resolvedRowHeight, cells.join(""), outline);
+}
+
+/**
+ * A `<row>` of custom height around its cells' XML. Written as text, as it runs once per row: the
+ * attributes and their order are those of `worksheetRowOutlineAttributes`.
+ */
+export function writeWorksheetRow(
+  rowNumber: number,
+  height: number,
+  cells: string,
+  outline?: WorksheetRowOutline,
+) {
+  let attributes = `r="${rowNumber}" ht="${height}" customHeight="1"`;
+  if (outline) {
+    if (outline.hidden) attributes += ' hidden="1"';
+    if (outline.level > 0) attributes += ` outlineLevel="${outline.level}"`;
+    if (outline.collapsed) attributes += ' collapsed="1"';
+  }
+  return `<row ${attributes}>${cells}</row>`;
 }
 
 /** `<sheetFormatPr>`, with the deepest row outline level when the sheet groups rows. */
@@ -157,6 +169,7 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
         max: column.index + 1,
         width: Math.min(Math.max(column.width + 5, 1), EXCEL_MAX_COLUMN_WIDTH),
         customWidth: 1,
+        hidden: column.hidden ? 1 : undefined,
       }),
     ),
   );
@@ -187,17 +200,18 @@ export function writeWorksheetAutoFilter(range?: WorksheetAutoFilterRange) {
 export function writeWorksheetConditionalFormatting(
   blocks: WorksheetConditionalFormattingBlock[],
   styles: StylesCollector,
+  /** Names the sheet's data bars; see `writeWorksheetConditionalFormattingExtension`. */
+  sheetName = "",
 ) {
   if (blocks.length === 0) return "";
 
   let priority = 1;
+  let dataBarIndex = 0;
 
   return blocks
     .map((block) =>
-      xmlElement(
-        "conditionalFormatting",
-        { sqref: block.ref },
-        block.rules.map((rule) => {
+      xmlElement("conditionalFormatting", { sqref: block.ref }, [
+        ...block.rules.map((rule) => {
           assertRelativeRefsResolved(rule.formula);
           const dxfId = styles.addDifferentialStyle(rule.style);
 
@@ -211,9 +225,36 @@ export function writeWorksheetConditionalFormatting(
             xmlElement("formula", undefined, formulaText(rule.formula)),
           );
         }),
-      ),
+        ...(block.visuals ?? []).map((format) =>
+          writeVisualFormatRule(
+            format,
+            priority++,
+            format.kind === "dataBar" ? dataBarId(sheetName, dataBarIndex++) : undefined,
+          ),
+        ),
+      ]),
     )
     .join("");
+}
+
+/**
+ * The worksheet `ext` holding the Excel 2010 form of the sheet's data bars, numbered as
+ * `writeWorksheetConditionalFormatting` numbers them. Empty when the sheet has none.
+ */
+export function writeWorksheetConditionalFormattingExtension(
+  blocks: WorksheetConditionalFormattingBlock[],
+  sheetName = "",
+) {
+  let dataBarIndex = 0;
+  return writeDataBarExtension(
+    blocks.flatMap((block) =>
+      (block.visuals ?? []).flatMap((format) =>
+        format.kind === "dataBar"
+          ? [{ guid: dataBarId(sheetName, dataBarIndex++), sqref: block.ref, format }]
+          : [],
+      ),
+    ),
+  );
 }
 
 export function writeWorksheetDataValidations(validations: WorksheetDataValidation[]) {
@@ -321,9 +362,10 @@ export function partitionWorksheetHyperlinks(hyperlinks: WorksheetHyperlink[]) {
 }
 
 function writeFreezePane(freezePane: FreezePane) {
-  const rows = freezePane.rows ?? 0;
+  // "header" is resolved against the sheet's tables before this point.
+  const rows = typeof freezePane.rows === "number" ? freezePane.rows : 0;
   const columns = freezePane.columns ?? 0;
-  const topLeftCell = `${toWorksheetCol(freezePane.columns ?? 0)}${(freezePane.rows ?? 0) + 1}`;
+  const topLeftCell = `${toWorksheetCol(columns)}${rows + 1}`;
   const activePane =
     rows > 0 && columns > 0 ? "bottomRight" : columns > 0 ? "topRight" : "bottomLeft";
 

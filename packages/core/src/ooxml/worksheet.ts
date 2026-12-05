@@ -32,6 +32,7 @@ import {
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
   writeWorksheetConditionalFormatting,
+  writeWorksheetConditionalFormattingExtension,
   writeWorksheetDataValidations,
   writeWorksheetHyperlinks,
   writeWorksheetProtection,
@@ -45,23 +46,30 @@ import { writeWorksheetDrawing } from "./drawing";
 import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
 import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
-import {
-  buildWorksheetSparklineGroups,
-  worksheetSparklineNamespaceAttributes,
-  writeWorksheetSparklines,
-} from "../sparkline/runtime";
+import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
+import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
+  tableBodyRowCount,
   type PositionedMergeRange,
   type PositionedTable,
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
-import { formulaCell, getCellPrimitiveValue, isFormulaCell } from "../cell-data";
-import { summarizeExcelTotalsRowValues } from "../workbook/internal/totals-row";
+import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
+import {
+  excelTotalsRowCellStyle,
+  summarizeExcelTotalsRowValues,
+} from "../workbook/internal/totals-row";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -80,6 +88,7 @@ export function serializeWorksheet(
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
+  sparklines?: BufferedFeatures["sparklines"],
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
@@ -147,20 +156,30 @@ export function serializeWorksheet(
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
     ),
   );
-  const sparklineGroups = positionedTables.flatMap((positioned) =>
-    buildWorksheetSparklineGroups({
-      columns: positioned.table.planner.columns,
-      rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
-      rowEnd:
-        positioned.rowOffset +
-        getReportChrome(positioned.table).bodyRowOffset +
-        positioned.table.planner.rows.length -
-        1,
-      columnOffset: positioned.columnOffset,
-      sheetName: worksheetName,
-      defaults: positioned.table.defaults?.sparkline,
-    }),
-  );
+  if (
+    !sparklines &&
+    positionedTables.some((positioned) =>
+      positioned.table.planner.columns.some((column) => column.sparkline),
+    )
+  ) {
+    missingCoreFeature("Sparkline columns");
+  }
+  const sparklineGroups = !sparklines
+    ? []
+    : positionedTables.flatMap((positioned) =>
+        sparklines.buildGroups({
+          columns: positioned.table.planner.columns,
+          rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+          rowEnd:
+            positioned.rowOffset +
+            getReportChrome(positioned.table).bodyRowOffset +
+            positioned.table.planner.rows.length -
+            1,
+          columnOffset: positioned.columnOffset,
+          sheetName: worksheetName,
+          defaults: positioned.table.defaults?.sparkline,
+        }),
+      );
 
   for (const positioned of positionedTables) {
     const chrome = getReportChrome(positioned.table);
@@ -213,6 +232,11 @@ export function serializeWorksheet(
     return Math.max(max, positioned.columnOffset + positioned.width - 1);
   }, extras?.lastCol ?? 0);
 
+  const dataBarExtension = writeWorksheetConditionalFormattingExtension(
+    conditionalFormatting,
+    worksheetName,
+  );
+
   return {
     xml: xmlDocument(
       "worksheet",
@@ -230,7 +254,7 @@ export function serializeWorksheet(
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
-        writeWorksheetViews(sheet.view),
+        writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables)),
         writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
           mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
@@ -239,7 +263,7 @@ export function serializeWorksheet(
         writeWorksheetProtection(sheet.protection),
         writeWorksheetAutoFilter(autoFilter),
         writeWorksheetMerges(merges),
-        writeWorksheetConditionalFormatting(conditionalFormatting, styles),
+        writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName),
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
         writeWorksheetPrintSetup(sheet.print),
@@ -248,7 +272,10 @@ export function serializeWorksheet(
         ),
         writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
-        writeWorksheetSparklines(sparklineGroups),
+        // Data bars are part of typed-xlsx/core, so their extension does not need sparklines.
+        sparklines
+          ? sparklines.write(sparklineGroups, dataBarExtension)
+          : dataBarExtension && `<extLst>${dataBarExtension}</extLst>`,
       ],
     ),
     tableParts,
@@ -291,7 +318,9 @@ export function buildWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.planner.rows.length,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.planner.rows.length),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -478,7 +507,12 @@ function writeTableIntoRowMap(
 
   // The style callback still runs per cell; merging defaults and registering the style only run
   // when a column's resolved style changes.
-  const bodyStyles = new TableBodyStyles(styles, table.defaults, table.cellPadding);
+  const bodyStyles = new TableBodyStyles(
+    styles,
+    table.defaults,
+    table.cellPadding,
+    table.planner.columns.map((column) => column.id),
+  );
 
   table.planner.rows.forEach((row, rowIndex) => {
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
@@ -504,7 +538,7 @@ function writeTableIntoRowMap(
                   rowOffset + reportChrome.bodyRowOffset - 1,
                   columnOffset,
                 ),
-                cell.value.value,
+                formulaCellResult(cell.value),
               )
             : cell.value,
           sharedStrings,
@@ -523,6 +557,19 @@ function writeTableIntoRowMap(
   });
 
   const summaryRows = groupSummaryRows(table.summaries);
+  // Body cells of a summarized column, folded once for every summary formula over it.
+  const rangeStatsByColumn = new Map<number, FormulaRangeStats>();
+  const columnRangeStats = (columnIndex: number) => () => {
+    let stats = rangeStatsByColumn.get(columnIndex);
+    if (!stats) {
+      stats = createFormulaRangeStats();
+      for (const row of table.planner.rows) {
+        stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+      }
+      rangeStatsByColumn.set(columnIndex, stats);
+    }
+    return stats;
+  };
   summaryRows.forEach((summaryRow, summaryRowIndex) => {
     const worksheetRowIndex =
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
@@ -545,6 +592,7 @@ function writeTableIntoRowMap(
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
               owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
               formulaContext: {
                 startRow: rowOffset + reportChrome.bodyRowOffset,
                 endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
@@ -601,7 +649,7 @@ function writeTableIntoRowMap(
 
   if (table.excelTable?.totalsRow) {
     const excelTable = table.excelTable;
-    const worksheetRowIndex = rowOffset + 1 + table.planner.rows.length;
+    const worksheetRowIndex = rowOffset + 1 + tableBodyRowCount(table, table.planner.rows.length);
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(
       rowMap,
@@ -624,7 +672,7 @@ function writeTableIntoRowMap(
                 summarizeExcelTotalsRowValues(
                   table.planner.rows.map((row) => {
                     const cell = row.cells.find((candidate) => candidate.columnId === column.id);
-                    return getCellPrimitiveValue(cell?.value ?? null);
+                    return cell?.value ?? null;
                   }),
                   totalsRow.function,
                 ),
@@ -641,7 +689,7 @@ function writeTableIntoRowMap(
                 table.defaults,
                 withTableDefaultSummaryStyle(
                   table.defaults,
-                  typeof column.style === "function" ? undefined : column.style,
+                  excelTotalsRowCellStyle(column, totalsRow),
                 ),
                 value,
               ),
@@ -699,13 +747,17 @@ function mergeWorksheetColumns(
   // Tables stacked on one sheet and pivots below a table share worksheet columns. Excel needs one
   // non-overlapping <col> per column, so the widest definition wins and neither is cut off.
   const widths = new Map<number, number>();
-  for (const column of [...columns, ...(extras?.columns ?? [])]) {
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  const all: WorksheetColumnDefinition[] = [...columns, ...(extras?.columns ?? [])];
+  for (const column of all) {
     widths.set(column.index, Math.max(widths.get(column.index) ?? 0, column.width));
+    hidden.set(column.index, (hidden.get(column.index) ?? true) && column.hidden === true);
   }
 
   return [...widths.entries()]
     .sort(([left], [right]) => left - right)
-    .map(([index, width]) => ({ index, width }));
+    .map(([index, width]) => ({ index, width, hidden: hidden.get(index) }));
 }
 
 function buildWorksheetColumns(
@@ -717,6 +769,7 @@ function buildWorksheetColumns(
       return {
         index: positioned.columnOffset + columnIndex,
         width,
+        hidden: column.hidden,
       };
     }),
   );

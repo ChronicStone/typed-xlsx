@@ -49,7 +49,8 @@ describe("date column width", () => {
   });
 
   it("reads literals, escapes and currency blocks in a format", () => {
-    expect(estimateNumberFormatWidth('yyyy"年"m"月"')).toBe(8);
+    // 年 and 月 are wide characters: two columns each.
+    expect(estimateNumberFormatWidth('yyyy"年"m"月"')).toBe(10);
     expect(estimateNumberFormatWidth("[$-409]dddd, mmmm d")).toBe(23);
     expect(estimateNumberFormatWidth("hh:mm AM/PM")).toBe(8);
     expect(estimateNumberFormatWidth("d\\-mmm")).toBe(6);

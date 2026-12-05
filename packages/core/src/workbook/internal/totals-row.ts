@@ -1,7 +1,12 @@
+import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../../cell-data";
 import { toExcelSerial } from "../../excel-date";
 import type { ExcelTableTotalsRowFunction, PrimitiveCellValue } from "../../schema/builder";
+import { staticColumnNumFmt } from "../../planner/metrics";
+import type { CellStyle } from "../../styles/types";
 
 export type ExcelTotalsRowStats = {
+  /** A formula cell had no known value or an error: the totals value is left to Excel. */
+  unknown?: true;
   nonEmptyCount: number;
   numericCount: number;
   sum: number;
@@ -25,6 +30,21 @@ export function createExcelTotalsRowStats(
     : { ...stats, functionName };
 }
 
+/** Steps a body cell. A formula cell counts by its stored value; without one, the total is unknown. */
+export function stepExcelTotalsRowCell(stats: ExcelTotalsRowStats, cell: CellData) {
+  if (isFormulaCell(cell)) {
+    if (cell.error || cell.value === undefined || cell.value === null) {
+      stats.unknown = true;
+      return;
+    }
+    // A formula is never empty to SUBTOTAL(103, …), even when it shows "".
+    if (cell.value === "") stats.nonEmptyCount += 1;
+    else stepExcelTotalsRowStats(stats, cell.value);
+    return;
+  }
+  stepExcelTotalsRowStats(stats, getCellPrimitiveValue(cell));
+}
+
 export function stepExcelTotalsRowStats(stats: ExcelTotalsRowStats, value: PrimitiveCellValue) {
   if (value !== null && value !== undefined && value !== "") {
     stats.nonEmptyCount += 1;
@@ -43,15 +63,16 @@ export function stepExcelTotalsRowStats(stats: ExcelTotalsRowStats, value: Primi
 }
 
 export function summarizeExcelTotalsRowValues(
-  values: PrimitiveCellValue[],
+  cells: CellData[],
   functionName: ExcelTableTotalsRowFunction,
 ): PrimitiveCellValue {
   const stats = createExcelTotalsRowStats(functionName);
-  values.forEach((value) => stepExcelTotalsRowStats(stats, value));
+  cells.forEach((cell) => stepExcelTotalsRowCell(stats, cell));
   return finalizeExcelTotalsRowStats(stats);
 }
 
 export function finalizeExcelTotalsRowStats(stats: ExcelTotalsRowStats): PrimitiveCellValue {
+  if (stats.unknown) return undefined;
   switch (stats.functionName) {
     case "count":
       return stats.nonEmptyCount;
@@ -86,4 +107,27 @@ function toNumericCellValue(value: PrimitiveCellValue) {
   }
 
   return undefined;
+}
+
+/**
+ * The style of a column's totals cell: the column's static style, with the column's number format
+ * (`format` or `style.numFmt`) for a total in the column's unit. A count is a number of cells, so
+ * it gets no number format.
+ */
+export function excelTotalsRowCellStyle(
+  column: { format?: unknown; style?: unknown },
+  totalsRow: { function: ExcelTableTotalsRowFunction } | { label: unknown } | undefined,
+): CellStyle | undefined {
+  const style =
+    typeof column.style === "object" && column.style !== null
+      ? (column.style as CellStyle)
+      : undefined;
+  if (!totalsRow || !("function" in totalsRow)) return style;
+  if (totalsRow.function === "count" || totalsRow.function === "countNums") {
+    if (style?.numFmt === undefined) return style;
+    const { numFmt: _numFmt, ...rest } = style;
+    return rest;
+  }
+  const numFmt = staticColumnNumFmt(column);
+  return typeof numFmt === "string" ? { ...style, numFmt } : style;
 }

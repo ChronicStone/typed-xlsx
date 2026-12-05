@@ -21,6 +21,16 @@ import {
   FEATURE_PROPERTY_BAG_PATH,
   FEATURE_PROPERTY_BAG_RELATIONSHIP_TYPE,
 } from "./feature-property-bag";
+import {
+  APP_PROPERTIES_CONTENT_TYPE,
+  APP_PROPERTIES_PATH,
+  APP_PROPERTIES_RELATIONSHIP,
+  CORE_PROPERTIES_CONTENT_TYPE,
+  CORE_PROPERTIES_PATH,
+  CORE_PROPERTIES_RELATIONSHIP,
+  serializeDocumentProperties,
+  type DocumentPropertyParts,
+} from "./doc-props";
 
 export interface WorkbookPackagePartSource {
   path: string;
@@ -37,6 +47,7 @@ export function writeContentTypesXml(
   chartCount = 0,
   pivotCount = 0,
   commentCount = 0,
+  documentProperties: DocumentPropertyParts = {},
 ) {
   const uniqueMediaTypes = [...new Set(mediaTypes)];
   const overrides = [
@@ -105,6 +116,22 @@ export function writeContentTypesXml(
         ContentType: COMMENTS_CONTENT_TYPE,
       }),
     ),
+    ...(documentProperties.core
+      ? [
+          xmlSelfClosing("Override", {
+            PartName: `/${CORE_PROPERTIES_PATH}`,
+            ContentType: CORE_PROPERTIES_CONTENT_TYPE,
+          }),
+        ]
+      : []),
+    ...(documentProperties.app
+      ? [
+          xmlSelfClosing("Override", {
+            PartName: `/${APP_PROPERTIES_PATH}`,
+            ContentType: APP_PROPERTIES_CONTENT_TYPE,
+          }),
+        ]
+      : []),
   ];
 
   return xmlDocument(
@@ -135,17 +162,37 @@ export function writeContentTypesXml(
   );
 }
 
-export function writeRootRelationshipsXml() {
+export function writeRootRelationshipsXml(documentProperties: DocumentPropertyParts = {}) {
   return xmlDocument(
     "Relationships",
     {
       xmlns: "http://schemas.openxmlformats.org/package/2006/relationships",
     },
-    xmlSelfClosing("Relationship", {
-      Id: "rId1",
-      Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
-      Target: "xl/workbook.xml",
-    }),
+    [
+      xmlSelfClosing("Relationship", {
+        Id: "rId1",
+        Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+        Target: "xl/workbook.xml",
+      }),
+      ...(documentProperties.core
+        ? [
+            xmlSelfClosing("Relationship", {
+              Id: "rId2",
+              Type: CORE_PROPERTIES_RELATIONSHIP,
+              Target: CORE_PROPERTIES_PATH,
+            }),
+          ]
+        : []),
+      ...(documentProperties.app
+        ? [
+            xmlSelfClosing("Relationship", {
+              Id: "rId3",
+              Type: APP_PROPERTIES_RELATIONSHIP,
+              Target: APP_PROPERTIES_PATH,
+            }),
+          ]
+        : []),
+    ],
   );
 }
 
@@ -245,6 +292,15 @@ export function writeMinimalStylesXml() {
 
 type XlsxPackageOptions = Parameters<typeof createXlsxZip>[1];
 
+function documentPropertyEntries(
+  parts: DocumentPropertyParts | undefined,
+): Array<[string, string]> {
+  return [
+    ...(parts?.core ? [[CORE_PROPERTIES_PATH, parts.core] as [string, string]] : []),
+    ...(parts?.app ? [[APP_PROPERTIES_PATH, parts.app] as [string, string]] : []),
+  ];
+}
+
 function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
   const xml = serializeBufferedWorkbookPlan(plan);
   // Counted from the parts: the workbook can add a hidden lookup sheet after the planned ones.
@@ -273,6 +329,7 @@ function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
     hasFeaturePropertyBag,
     mediaTypes: xml.binaryParts.flatMap((part) => (part.mediaType ? [part.mediaType] : [])),
     binaryParts: xml.binaryParts,
+    documentProperties: serializeDocumentProperties(plan.properties),
   };
 
   return { parts: xml.parts, options };
@@ -307,6 +364,7 @@ function createXlsxZip(
     commentCount?: number;
     hasFeaturePropertyBag?: boolean;
     mediaTypes?: ImageMediaType[];
+    documentProperties?: DocumentPropertyParts;
     binaryParts?: WorkbookBinaryPart[];
   },
 ) {
@@ -329,10 +387,14 @@ function createXlsxZip(
         options.chartCount ?? 0,
         options.pivotCount ?? 0,
         options.commentCount ?? 0,
+        options.documentProperties,
       ),
     ),
   );
-  zip.add("_rels/.rels", encoder.encode(writeRootRelationshipsXml()));
+  zip.add("_rels/.rels", encoder.encode(writeRootRelationshipsXml(options.documentProperties)));
+  for (const [path, xml] of documentPropertyEntries(options.documentProperties)) {
+    zip.add(path, encoder.encode(xml));
+  }
   zip.add(
     "xl/_rels/workbook.xml.rels",
     encoder.encode(
@@ -370,6 +432,7 @@ export async function writeXlsxPackageToSink(
     commentCount?: number;
     hasFeaturePropertyBag?: boolean;
     mediaTypes?: ImageMediaType[];
+    documentProperties?: DocumentPropertyParts;
   },
   sink: ZipChunkSink,
 ) {
@@ -390,9 +453,13 @@ export async function writeXlsxPackageToSink(
       options.chartCount ?? 0,
       options.pivotCount ?? 0,
       options.commentCount ?? 0,
+      options.documentProperties,
     ),
   );
-  await zip.add("_rels/.rels", writeRootRelationshipsXml());
+  await zip.add("_rels/.rels", writeRootRelationshipsXml(options.documentProperties));
+  for (const [path, xml] of documentPropertyEntries(options.documentProperties)) {
+    await zip.add(path, xml);
+  }
   await zip.add(
     "xl/_rels/workbook.xml.rels",
     writeWorkbookRelationshipsXml(

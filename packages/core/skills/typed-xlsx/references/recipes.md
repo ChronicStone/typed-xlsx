@@ -356,7 +356,7 @@ export async function exportContracts(options: {
   context: Context;
   path: string;
 }) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const workbook = createWorkbookStream({ strings: "inline" });
   const sheetName = options.context.t("contracts.sheetName");
   const openPart = (part: number) =>
     workbook
@@ -389,4 +389,4 @@ export async function exportContracts(options: {
 }
 ```
 
-An export with no rows still gets a sheet with headers, so the file never opens empty.
+An export with no rows still gets a sheet with headers, so the file never opens empty. An excel-table with no rows keeps one blank body row, which Excel requires.

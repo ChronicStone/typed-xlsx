@@ -12,8 +12,10 @@ export {
   type WorkbookReportRenderOptions,
   type WorkbookTableOptions,
   type WorkbookStream,
+  type WorkbookStreamAsyncDisposable,
   type WorkbookStreamStringMode,
   type WorkbookTextOverflow,
+  type WorkbookFormulaValues,
   type WorkbookStreamMemoryProfile,
   type WorkbookStreamOptions,
   type WorkbookStreamSheetOptions,
@@ -25,6 +27,9 @@ export {
   type WorkbookTableStream,
   type WorkbookSheetStream,
 } from "./api";
+export type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+export type { TimeZone } from "./time-zone";
+export type { WorkbookProperties } from "./ooxml/doc-props";
 export type {
   ChartAreaOptions,
   ChartAxes,
@@ -87,6 +92,7 @@ export type {
   SpreadsheetThemeSlotName,
   SpreadsheetThemeTokens,
   HyperlinkInput,
+  HyperlinkMode,
   ResolvedSparklineDefinition,
   SparklineAxisBound,
   SparklineAxisType,

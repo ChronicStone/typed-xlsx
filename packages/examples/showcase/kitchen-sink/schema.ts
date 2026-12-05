@@ -409,6 +409,7 @@ export const summaryRowsSchema = createExcelSchema<SummaryRow>()
     minWidth: 12,
     style: currencyStyle,
     headerStyle,
+    dataBar: {},
     summary: (summary) => [summary.formula("sum"), summary.formula("average")],
   })
   .column("cost", {
@@ -429,6 +430,7 @@ export const summaryRowsSchema = createExcelSchema<SummaryRow>()
     width: 12,
     style: percentStyle,
     headerStyle,
+    colorScale: { colors: "red-yellow-green" },
     summary: (summary) => [summary.formula("average"), summary.formula("max")],
   })
   .column("healthScore", {
@@ -474,6 +476,7 @@ export const dynamicColumnsSchema = createExcelSchema<TerritoryRow, { regions: s
         header: region,
         accessor: (row) => row.revenueByRegion[region] ?? 0,
         style: currencyStyle,
+        colorScale: { colors: "white-green" },
         totalsRow: { function: "sum" },
       });
     }

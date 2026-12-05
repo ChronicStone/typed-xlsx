@@ -1,7 +1,13 @@
 import { crc32 as zlibCrc32, inflateRawSync } from "node:zlib";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { crc32, ZipBuilder, ZipStreamWriter } from "../src/archive/zip";
+import {
+  crc32,
+  updateCrc32,
+  updateCrc32Portable,
+  ZipBuilder,
+  ZipStreamWriter,
+} from "../src/archive/zip";
 
 const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
@@ -103,6 +109,24 @@ describe("crc32", () => {
       random[index] = (index * 2654435761) >>> 24;
     }
     expect(crc32(random)).toBe(zlibCrc32(random));
+  });
+
+  it("gives the same checksum natively and in plain JavaScript, in one piece or in chunks", () => {
+    const bytes = new Uint8Array(100_003);
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = (index * 2654435761) >>> 24;
+    }
+    const expected = zlibCrc32(bytes);
+    expect(updateCrc32Portable(0, new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
+    expect(updateCrc32Portable(0, new Uint8Array())).toBe(0);
+    for (const update of [updateCrc32, updateCrc32Portable]) {
+      expect(update(0, bytes)).toBe(expected);
+      let checksum = 0;
+      for (let start = 0; start < bytes.length; start += 4_096) {
+        checksum = update(checksum, bytes.subarray(start, start + 4_096));
+      }
+      expect(checksum).toBe(expected);
+    }
   });
 });
 
@@ -235,5 +259,15 @@ describe("ZipBuilder", () => {
 
     expect(entry!.method).toBe(METHOD_STORED);
     expect(Buffer.from(unzipSync(bytes)["a.xml"]!).toString()).toBe(xml);
+  });
+});
+
+describe("ZipBuilder limits", () => {
+  it("names the part-count limit when a workbook has 65,535 parts", () => {
+    const zip = new ZipBuilder();
+    for (let index = 0; index < 0xffff; index += 1) zip.add(`p${index}.xml`, new Uint8Array(1));
+    expect(() => zip.build()).toThrow(
+      /65,535 parts, more than the 65,534 createWorkbook\(\) can write\. Use createWorkbookStream\(\)/,
+    );
   });
 });

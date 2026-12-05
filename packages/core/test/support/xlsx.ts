@@ -54,3 +54,10 @@ export function readWorkbookEntry(entries: Map<string, string>, entry: string) {
   }
   return value;
 }
+
+/** Reads a workbook's `toReadableStream()` to the end. */
+export async function readStream(stream: ReadableStream<Uint8Array>) {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) chunks.push(chunk);
+  return new Uint8Array(Buffer.concat(chunks));
+}

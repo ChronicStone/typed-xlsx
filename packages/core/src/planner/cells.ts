@@ -1,5 +1,5 @@
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, getCellPrimitiveValue, type CellData, type FormulaError } from "../cell-data";
 import {
   createFormulaFunctionsContext,
   createFormulaRefs,
@@ -46,6 +46,9 @@ export function createReferenceRowsByColumnId(
   );
 }
 
+/** Reads as unknown to the evaluator: a formula cell with no stored value. */
+const NOT_PLANNED = formulaCell("");
+
 export function createFormulaEvaluationContext<T extends object>(params: {
   columns: ResolvedColumn<T>[];
   valuesByColumnId: Map<string, CellData[]>;
@@ -55,7 +58,8 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   const getColumnValue = (columnId: string): CellData => {
     const values = params.valuesByColumnId.get(columnId);
     if (!values) {
-      return undefined;
+      // A column to the right of the formula is planned later: its value is not known yet.
+      return NOT_PLANNED;
     }
 
     const index = params.seriesModeByColumnId.get(columnId) === "expanded" ? params.subRowIndex : 0;
@@ -65,7 +69,7 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   return {
     getColumnValue,
     getColumnSeries(columnId) {
-      return params.valuesByColumnId.get(columnId) ?? [];
+      return params.valuesByColumnId.get(columnId) ?? [NOT_PLANNED];
     },
     getScopeValues(scopeId) {
       return resolveFormulaScopeColumns(params.columns, scopeId).map((column) =>
@@ -284,7 +288,7 @@ export function resolveFormulaCell<T extends object>(params: {
   ctx?: SchemaContext;
   referenceRowsByColumnId?: Map<string, number>;
   rowSeriesBoundsByColumnId?: Map<string, { startRow: number; endRow: number }>;
-  value?: PrimitiveCellValue;
+  value?: PrimitiveCellValue | FormulaError;
 }) {
   if (!params.column.formula) {
     return undefined;

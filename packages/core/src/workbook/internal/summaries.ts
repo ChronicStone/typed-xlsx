@@ -1,4 +1,6 @@
+import { toWallClockValue } from "../../time-zone";
 import { formulaCell, type FormulaCell } from "../../cell-data";
+import { evaluateSummaryFormulaExpr, type FormulaRangeStats } from "../../formula/evaluate";
 import { createSummaryBindings } from "../../planner/rows";
 import { finalizeSummaryRuntime } from "../../summary/runtime";
 import type { ResolvedColumn, SummaryBinding } from "../../planner/rows";
@@ -25,6 +27,7 @@ import {
   type FormulaValue,
 } from "../../formula/expr";
 import { normalizeSummaryConditionalStyle } from "../../summary/runtime";
+import { SUMMARY_CURRENT_CELL } from "./sheet-geometry";
 
 export function resolveSummaryStyle<T extends object>(
   definition: SummaryDefinition<T>,
@@ -105,7 +108,7 @@ export function buildPlannedSummaries<T extends object>(
     return {
       columnId: binding.columnId,
       summaryIndex: binding.summaryIndex,
-      value,
+      value: toWallClockValue(value, column?.wallClock),
       style: resolveSummaryStyle(binding.definition, value, column),
       conditionalFormatting: buildSummaryConditionalFormatting(
         binding.definition,
@@ -145,6 +148,11 @@ export function resolveSummaryValue<T>(params: {
   formulaContext?: SummaryFormulaContext;
   /** Names the summary in errors. */
   owner?: { columnId: string; summaryIndex: number };
+  /**
+   * The summarized column's body cells, folded. When set, a formula over the column stores the
+   * value it computes (`formulaValues: "all"`).
+   */
+  rangeStats?: () => FormulaRangeStats;
 }): SummaryResolvedValue {
   if (!params.definition.formula || !params.formulaContext) {
     return params.value;
@@ -154,6 +162,7 @@ export function resolveSummaryValue<T>(params: {
     params.definition.formula.resolve,
     params.formulaContext,
     params.owner,
+    params.rangeStats,
   );
 }
 
@@ -161,6 +170,7 @@ function createSummaryFormulaCell(
   resolve: SummaryFormulaResolver,
   context: SummaryFormulaContext,
   owner?: { columnId: string; summaryIndex: number },
+  rangeStats?: () => FormulaRangeStats,
 ): FormulaCell {
   const resolved = resolve({
     column: {
@@ -267,7 +277,12 @@ function createSummaryFormulaCell(
     );
   }
 
-  return formulaCell(text);
+  // Row-aware formulas (column.rows()) and tables with no data rows store no value.
+  const value =
+    rangeStats && formula.kind !== "summary-row-aggregate" && context.endRow >= context.startRow
+      ? evaluateSummaryFormulaExpr(formula, rangeStats())
+      : undefined;
+  return formulaCell(text, value);
 }
 
 /** Excel rejects a function call with more arguments than this. */
@@ -517,7 +532,7 @@ function serializeSummaryConditionalExpr(expr: FormulaExpr<string, never>): stri
       throw new Error(`Unknown summary conditional reference '${expr.columnId}'.`);
     }
 
-    return "A1";
+    return SUMMARY_CURRENT_CELL;
   }
 
   if (expr.kind === "series" || expr.kind === "collection-aggregate") {

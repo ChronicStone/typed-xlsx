@@ -1,8 +1,10 @@
+import { toWallClockValue, type WallClock } from "../time-zone";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import type {
   ColumnDefinition,
   DynamicDefinition,
   GroupDefinition,
+  HyperlinkMode,
   PrimitiveCellValue,
   ResolvedExcelTableTotalsRowDefinition,
   SchemaContext,
@@ -27,7 +29,7 @@ import {
 } from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
   imageHeightToPoints,
@@ -69,6 +71,7 @@ export interface PlannedHyperlink {
   target: string;
   tooltip?: string;
   style?: CellStyle;
+  as?: HyperlinkMode;
 }
 
 export interface PlannedImage extends ResolvedImageValue {}
@@ -86,6 +89,8 @@ export interface ResolvedColumn<T extends object> extends Omit<
   summary?: SummaryDefinition<T, any>[];
   totalsRow?: ResolvedExcelTableTotalsRowDefinition;
   validation?: ResolvedValidationRule<string, string>;
+  /** Set when the column's Date values are written in a zone other than UTC. */
+  wallClock?: WallClock;
 }
 
 export interface PlannedCell<T extends object> {
@@ -135,6 +140,8 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   textOverflow?: TextOverflowPolicy;
   /** Extra auto width, by column id, that cell padding takes. */
   paddingWidths?: Map<string, number>;
+  /** Formula cells store their computed value. Default: Excel tables only. */
+  storeFormulaValues?: boolean;
 }
 
 interface SummaryBinding<T extends object> {
@@ -158,8 +165,17 @@ function defaultColumnHeader(id: string) {
   );
 }
 
-function toCellDataValues(value: unknown): CellData[] {
-  return Array.isArray(value) ? (value as CellData[]) : [value as CellData];
+function toCellDataValues(value: unknown, wallClock: WallClock | undefined): CellData[] {
+  const values = Array.isArray(value) ? (value as unknown[]) : [value];
+  if (!wallClock && !values.some((item) => typeof item === "bigint")) return values as CellData[];
+  // A bigint is written as the number or text it becomes, so it is padded, measured and stored
+  // (inline or shared string) as that. Dates shift once, where they become cells: widths, pivots,
+  // charts, totals and stored formula values read these.
+  return values.map((item) =>
+    typeof item === "bigint"
+      ? bigintCellValue(item)
+      : toWallClockValue(item as CellData, wallClock),
+  );
 }
 
 function invokeRowStyle<T extends object>(params: {
@@ -409,7 +425,31 @@ export function resolveColumnCellValues<T extends object>(params: {
     return [null];
   }
 
-  return toCellDataValues(params.transformed);
+  const values = toCellDataValues(params.transformed, params.column.wallClock);
+  if (params.column.dataBar || params.column.colorScale) {
+    for (const value of values) assertNumericVisualValue(params.column, value);
+  }
+  return values;
+}
+
+/**
+ * `dataBar` and `colorScale` shade a cell by its number. The types reject other values from an
+ * accessor or formula; a `transform` is checked here, as its cells are planned.
+ */
+function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
+  if (value === null || value === undefined || typeof value === "number") return;
+  const option = column.dataBar ? "dataBar" : "colorScale";
+  const kind =
+    typeof value === "string"
+      ? `the text ${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}…` : value)}`
+      : value instanceof Date
+        ? "a date"
+        : typeof value === "boolean"
+          ? "a boolean"
+          : "a value that is not a number";
+  throw new Error(
+    `Column '${column.id}' has a ${option}, which needs numbers, and got ${kind}. Return a number or null from the accessor or transform, or remove the ${option}.`,
+  );
 }
 
 function isColumnNode<T extends object>(
@@ -462,6 +502,7 @@ export function resolveColumns<T extends object>(
     groupPath: Array<{ id: string; headerLabel: string }>,
     dynamicPath: string[],
     ancestorIncluded: boolean,
+    ancestorHidden = false,
   ) {
     for (const node of nodes) {
       if (exclude?.has(node.id)) {
@@ -497,6 +538,7 @@ export function resolveColumns<T extends object>(
           scopeIds: [...groupPath.map((group) => group.id), ...dynamicPath],
           ...(totalsRow ? { totalsRow } : {}),
           ...(validation ? { validation: resolveValidationRule(validation, textContext) } : {}),
+          ...(ancestorHidden ? { hidden: true } : {}),
         } as ResolvedColumn<T>);
         continue;
       }
@@ -515,6 +557,7 @@ export function resolveColumns<T extends object>(
           ],
           dynamicPath,
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden || node.hidden === true,
         );
         continue;
       }
@@ -530,6 +573,7 @@ export function resolveColumns<T extends object>(
           groupPath,
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden,
         );
       }
     }
@@ -593,6 +637,7 @@ export function planRows<T extends object>(
     context?: SchemaContext;
     textOverflow?: TextOverflowPolicy;
     paddingWidths?: Map<string, number>;
+    storeFormulaValues?: boolean;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
@@ -605,6 +650,9 @@ export function planRows<T extends object>(
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
   const paddingWidths = isResolvedColumnsInput(schema) ? schema.paddingWidths : undefined;
+  const storeFormulaValues =
+    (isResolvedColumnsInput(schema) ? schema.storeFormulaValues : undefined) ??
+    schema.kind === "excel-table";
   const stats = createPlannerStats(columns, paddingWidths);
   const plannedRows: PlannedPhysicalRow<T>[] = [];
   const merges: PlannedMergeRange[] = [];
@@ -626,10 +674,10 @@ export function planRows<T extends object>(
     return singleRowFormulaByColumnId.get(column.id);
   };
   let allSingleRow: boolean | undefined;
-  // Excel table formulas store a computed value, measured like any value once it is known, as the
-  // streaming builder does. Report formulas store none and keep the width of their header.
+  // A stored formula value is measured like any value once it is known, as the streaming builder
+  // does. Formulas that store none keep the width of their header.
   const measureFormulaValues = (column: ResolvedColumn<T>, values: CellData[]) => {
-    if (schema.kind !== "excel-table") return;
+    if (!storeFormulaValues) return;
     const paddingWidth = paddingWidths?.get(column.id) ?? 0;
     const measuredWidth = Math.max(
       ...values.map((value) =>
@@ -729,13 +777,13 @@ export function planRows<T extends object>(
     });
 
     const rowStartIndex = physicalRowIndex;
-    // Records that fill one row use compiled formulas. The series maps then only serve Excel table
-    // formulas, whose cached value is evaluated from the row's values.
-    // ...and formulas that did not compile, which are serialized row by row.
+    // Records that fill one row use compiled formulas. The series maps then only serve stored
+    // formula values, evaluated from the row's values, and formulas that did not compile, which
+    // are serialized row by row.
     const singleRow = rowHeight === 1;
     const tracksSeries =
       !singleRow ||
-      schema.kind === "excel-table" ||
+      storeFormulaValues ||
       !(allSingleRow ??= columns.every(
         (column) => !column.formula || getSingleRowFormula(column) !== undefined,
       ));
@@ -768,7 +816,7 @@ export function planRows<T extends object>(
           [
             formulaCell(
               singleRowFormula(rowStartIndex),
-              schema.kind === "excel-table"
+              storeFormulaValues
                 ? evaluateFormulaExpr(
                     expr,
                     createFormulaEvaluationContext({
@@ -833,18 +881,17 @@ export function planRows<T extends object>(
                   subRowIndex,
                 ),
                 rowSeriesBoundsByColumnId,
-                value:
-                  schema.kind === "excel-table"
-                    ? evaluateFormulaExpr(
-                        expr,
-                        createFormulaEvaluationContext({
-                          columns,
-                          valuesByColumnId,
-                          seriesModeByColumnId,
-                          subRowIndex,
-                        }),
-                      )
-                    : undefined,
+                value: storeFormulaValues
+                  ? evaluateFormulaExpr(
+                      expr,
+                      createFormulaEvaluationContext({
+                        columns,
+                        valuesByColumnId,
+                        seriesModeByColumnId,
+                        subRowIndex,
+                      }),
+                    )
+                  : undefined,
               }),
             )
           : [
@@ -862,18 +909,17 @@ export function planRows<T extends object>(
                   0,
                 ),
                 rowSeriesBoundsByColumnId,
-                value:
-                  schema.kind === "excel-table"
-                    ? evaluateFormulaExpr(
-                        expr,
-                        createFormulaEvaluationContext({
-                          columns,
-                          valuesByColumnId,
-                          seriesModeByColumnId,
-                          subRowIndex: 0,
-                        }),
-                      )
-                    : undefined,
+                value: storeFormulaValues
+                  ? evaluateFormulaExpr(
+                      expr,
+                      createFormulaEvaluationContext({
+                        columns,
+                        valuesByColumnId,
+                        seriesModeByColumnId,
+                        subRowIndex: 0,
+                      }),
+                    )
+                  : undefined,
               }),
             ],
         textOverflow,

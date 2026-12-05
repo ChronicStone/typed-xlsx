@@ -3,6 +3,7 @@ import type { SchemaColumnId, SchemaColumnValues, SchemaDynamicId } from "../sch
 import type {
   PivotAggregate,
   PivotChartSource,
+  PivotDateField,
   PivotDateLevels,
   PivotDateUnit,
   PivotOptions,
@@ -383,7 +384,11 @@ type CheckPivotField<TValue, TColumns, TBy> = TValue extends { field: unknown }
             : TBy
           : ErrorMessage<`'${K & string}' is not an option of a date field. Options: field, by`>;
     } & ("by" extends keyof TValue ? unknown : { by: TBy })
-  : CheckCategoryColumn<TValue, TColumns>;
+  : TValue extends string
+    ? CheckCategoryColumn<TValue, TColumns>
+    : // TypeScript before 6 infers a `{ field, by }` element as something other than an object
+      // here, so the shape is also accepted and checked as a plain `PivotDateField`.
+      CheckCategoryColumn<TValue, TColumns> | PivotDateField<TColumns, TBy>;
 
 type CheckPivotFields<TValue, TColumns, TBy> = TValue extends readonly unknown[]
   ? { [I in keyof TValue]: CheckPivotField<TValue[I], TColumns, TBy> }

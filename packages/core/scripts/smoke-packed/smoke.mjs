@@ -46,3 +46,18 @@ for (const chunk of chunks) {
   offset += chunk.length;
 }
 assertZip("createWorkbookStream().toReadableStream()", collected);
+
+const core = await import("typed-xlsx/core");
+const coreWorkbook = core.createWorkbook();
+coreWorkbook.sheet("S").table("orders", { rows, schema });
+assertZip('createWorkbook() from "typed-xlsx/core"', coreWorkbook.toUint8Array());
+let chartError = "";
+try {
+  coreWorkbook.sheet("T").chart("c", () => ({ marks: [] }));
+} catch (error) {
+  chartError = error.message;
+}
+if (!chartError.includes('Import createWorkbook from "typed-xlsx"')) {
+  throw new Error(`typed-xlsx/core: chart() did not explain the full import (${chartError})`);
+}
+console.log("ok  typed-xlsx/core: chart() explains the full import");

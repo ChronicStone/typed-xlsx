@@ -64,6 +64,7 @@ export type {
   ColumnDefinition,
   ExcelTableSchemaDefinition,
   HyperlinkInput,
+  HyperlinkMode,
   ImageAltInput,
   ImageColumnDefinition,
   ImageMediaTypeInput,
@@ -136,7 +137,7 @@ export type {
   TableStylePreset,
   TableSelection,
 } from "./workbook/types";
-export { BufferedWorkbookBuilder } from "./workbook/buffered";
+export { BufferedWorkbookBuilderWithAllFeatures as BufferedWorkbookBuilder } from "./workbook/internal/all-features-builder";
 export { StreamWorkbookBuilder } from "./workbook/stream";
 export { FileWorkbookSink } from "./workbook/internal/file-sink";
 export {

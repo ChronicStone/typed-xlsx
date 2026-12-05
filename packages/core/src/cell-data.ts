@@ -5,10 +5,20 @@ import { isRichText, type RichText } from "./rich-text";
 // looks like `{ kind: "formula", formula: "..." }` must never become a live formula.
 const FORMULA_CELL = Symbol("typed-xlsx.formula-cell");
 
+/** Error results a formula's stored value can hold. Only errors the evaluator is certain of. */
+export type FormulaErrorCode = "#DIV/0!";
+
+/** An Excel error value computed at export time, stored as `<c t="e">`. */
+export class FormulaError {
+  constructor(readonly code: FormulaErrorCode) {}
+}
+
 export interface FormulaCell {
   kind: "formula";
   formula: string;
   value?: PrimitiveCellValue;
+  /** Set instead of `value` when the formula's result is an Excel error. */
+  error?: FormulaErrorCode;
   readonly [FORMULA_CELL]: true;
 }
 
@@ -19,19 +29,33 @@ class BrandedFormulaCell implements FormulaCell {
   readonly kind = "formula";
   readonly formula: string;
   readonly value?: PrimitiveCellValue;
+  readonly error?: FormulaErrorCode;
 
   get [FORMULA_CELL](): true {
     return true;
   }
 
-  constructor(formula: string, value?: PrimitiveCellValue) {
+  constructor(formula: string, result?: PrimitiveCellValue | FormulaError) {
     this.formula = formula;
-    if (value !== undefined) this.value = value;
+    if (result instanceof FormulaError) this.error = result.code;
+    else if (result !== undefined) this.value = result;
   }
 }
 
-export function formulaCell(formula: string, value?: PrimitiveCellValue): FormulaCell {
-  return new BrandedFormulaCell(formula, value);
+/**
+ * A formula cell, with the result Excel would compute when it is known: a value, an error, or
+ * `undefined` to store none (Excel computes it on open).
+ */
+export function formulaCell(
+  formula: string,
+  result?: PrimitiveCellValue | FormulaError,
+): FormulaCell {
+  return new BrandedFormulaCell(formula, result);
+}
+
+/** The stored result of a formula cell, as `formulaCell` takes it. */
+export function formulaCellResult(cell: FormulaCell): PrimitiveCellValue | FormulaError {
+  return cell.error ? new FormulaError(cell.error) : cell.value;
 }
 
 export function isFormulaCell(value: unknown): value is FormulaCell {
@@ -42,4 +66,13 @@ export function isFormulaCell(value: unknown): value is FormulaCell {
 export function getCellPrimitiveValue(value: CellData): PrimitiveCellValue {
   if (isFormulaCell(value)) return value.value ?? null;
   return isRichText(value) ? value.text : value;
+}
+
+/**
+ * A bigint Excel can hold exactly is written as a number. A larger one would lose digits as a
+ * number (Excel keeps 15 significant digits), so it is written as text.
+ */
+export function bigintCellValue(value: bigint): number | string {
+  const asNumber = Number(value);
+  return Number.isSafeInteger(asNumber) ? asNumber : value.toString();
 }

@@ -57,6 +57,7 @@ export type PathsWithValue<T, TValue> = {
 
 type AccessorFn<T extends object, TContext, TValue> = (
   context: T & AccessorContext<T, TContext>,
+  ctx: TContext,
 ) => TValue;
 
 /**
@@ -113,8 +114,10 @@ export type ValidateAccessor<
         : // Inline rather than `FittingPaths<…>`: editors would print that name, not the fields.
           ([PathsWithValue<T, TValue>] extends [never] ? Path<T> : PathsWithValue<T, TValue>) &
             string
-      : TAccessor extends (context: any) => infer TReturn
-        ? [TAccessor] extends [(context: T & AccessorContext<T, TContext>) => unknown]
+      : TAccessor extends (context: any, ctx: any) => infer TReturn
+        ? [TAccessor] extends [
+            (context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown,
+          ]
           ? [TReturn] extends [TValue]
             ? TAccessor
             : ErrorMessage<`The accessor function must return ${TValueLabel}`>

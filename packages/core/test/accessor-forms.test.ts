@@ -250,3 +250,133 @@ describe("dot-path and destructured accessors in one schema", () => {
     expect(readSecondRow(sink.toUint8Array())).toEqual(expected);
   });
 });
+
+describe("accessors that read `.row` or `.ctx` without destructuring", () => {
+  type Line = { price: number; qty: number };
+  const ctx = { rate: 1.5 };
+  const line: Line = { price: 10, qty: 2 };
+  const resolve = (row: object, accessor: unknown) =>
+    Internal.resolveAccessor(row, accessor as never, ctx);
+
+  it.each([
+    ["c.ctx", (c: any) => c.price * c.ctx.rate, 15],
+    ["c.row", (c: any) => c.row.qty, 2],
+    ["c?.ctx", (c: any) => c?.ctx?.rate, 1.5],
+    ['c["ctx"]', (c: any) => c["ctx"].rate, 1.5],
+    ["c['row']", (c: any) => c["row"].price, 10],
+    [
+      "const { ctx } = c in the body",
+      (c: any) => {
+        const { ctx: options } = c;
+        return c.price * options.rate;
+      },
+      15,
+    ],
+    [
+      "function (c) { … }",
+      function (c: any) {
+        return c.ctx.rate;
+      },
+      1.5,
+    ],
+    ["one-letter parameter", (x: any) => x.row.price + x.ctx.rate, 11.5],
+    ["$ parameter", ($: any) => $.ctx.rate, 1.5],
+    ["$-suffixed parameter", (row$: any) => row$.ctx.rate, 1.5],
+    ["transpiled destructuring", (_ref: any) => _ref.row.price * _ref.ctx.rate, 15],
+  ] as const)("passes the view to %s", (_name, accessor, expected) => {
+    expect(resolve(line, accessor)).toBe(expected);
+  });
+
+  it("passes the view to an async accessor", async () => {
+    await expect(resolve(line, async (c: any) => c.ctx.rate)).resolves.toBe(1.5);
+  });
+
+  it("passes the view to a typed helper used as the accessor", () => {
+    const helper = (input: { row: Line; ctx: typeof ctx }) => input.row.price * input.ctx.rate;
+    expect(resolve(line, helper)).toBe(15);
+  });
+
+  it("passes the row itself to a bound one-parameter function, as 5.3.0 did", () => {
+    // Its source cannot be read; 5.3.0 gave a single-parameter accessor the row.
+    const order = new Order(10, 1);
+    const bound = function (this: { k: number }, o: Order) {
+      return this.k === 2 ? o : undefined;
+    }.bind({ k: 2 });
+    expect(resolve(order, bound)).toBe(order);
+  });
+
+  it("passes the view and the context to a bound function of other arity, as 5.3.0 did", () => {
+    const bound = function (this: { k: number }, c: any, context: any) {
+      return c.ctx.rate * this.k + context.rate;
+    }.bind({ k: 2 });
+    expect(resolve(line, bound)).toBe(4.5);
+  });
+
+  it("passes no second argument to a one-parameter accessor with a default", () => {
+    expect(resolve(line, (r: any, sep = "-") => `${r.price}${sep}`)).toBe("10-");
+  });
+
+  it("ignores `.ctx` and `.row` inside strings and comments", () => {
+    const order = new Order(10, 1);
+    expect(resolve(order, (r: any) => [r, "r.ctx"][0])).toBe(order);
+    expect(resolve(order, (r: any) => [r, 'r["row"]'][0])).toBe(order);
+    expect(resolve(order, (r: any) => [r, `r.row ${r.net}`][0])).toBe(order);
+    // A read inside a template string's expression is still seen.
+    expect(resolve(line, (c: any) => `${c.ctx.rate}`)).toBe("1.5");
+  });
+
+  it("passes the row itself and the context to (row, ctx) =>", () => {
+    let received: unknown;
+    const value = resolve(line, (row: any, context: any) => {
+      received = row;
+      return row.price * context.rate;
+    });
+    expect(value).toBe(15);
+    expect(received).toBe(line);
+  });
+
+  it("passes the context as the second argument to accessors that declare one", () => {
+    expect(resolve(line, (_row: any, context: any) => context)).toBe(ctx);
+    expect(resolve(line, ({ price }: any, context: any) => price * context.rate)).toBe(15);
+  });
+
+  it("lets a row's own `ctx` or `row` field win when the accessor does not destructure", () => {
+    const row = { ctx: { id: "own" }, row: "own row" };
+    expect(resolve(row, (o: any) => o.ctx.id)).toBe("own");
+    expect(resolve(row, (o: any) => o.row)).toBe("own row");
+  });
+
+  it("keeps the row itself for accessors that do not read `.row` or `.ctx`", () => {
+    const order = new Order(10, 1);
+    expect(resolve(order, (o: any) => o)).toBe(order);
+    expect(resolve(order, (o: any) => o.net)).toBe(9);
+    expect(resolve(order, (o: any) => o.rowCount ?? o.ctxt ?? "none")).toBe("none");
+  });
+
+  it("writes c.ctx and (row, ctx) values in both writers", async () => {
+    const lines = createExcelSchema<Line, typeof ctx>()
+      .column("dot", { accessor: (c) => c.price * c.ctx.rate })
+      .column("pair", { accessor: (row, context) => row.qty * context.rate })
+      .column("rowRead", { accessor: (c) => c.row.qty })
+      .build();
+    const buffered = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: lines, rows: [line], context: ctx })
+      .toUint8Array();
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { schema: lines, context: ctx });
+    await table.commit({ rows: [line] });
+    const sink = new MemoryWorkbookSink();
+    await workbook.pipeTo(
+      new WritableStream({ write: (chunk) => sink.write(chunk), close: () => sink.close() }),
+    );
+    for (const bytes of [buffered, sink.toUint8Array()]) {
+      const xml = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
+      expect([...xml.matchAll(/<c r="[A-C]2"[^>]*><v>([^<]*)<\/v>/g)].map((m) => m[1])).toEqual([
+        "15",
+        "3",
+        "2",
+      ]);
+    }
+  });
+});

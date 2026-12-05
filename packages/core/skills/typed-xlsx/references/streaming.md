@@ -34,17 +34,13 @@ const orders = createExcelSchema<Order>()
   .build();
 
 export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
-  try {
-    const table = await workbook
-      .sheet("Orders", { freezePane: { rows: 1 } })
-      .table("orders", { schema: orders });
-    await table.commitPages(pages);
-    await workbook.writeToFile(path);
-  } catch (error) {
-    await workbook.dispose();
-    throw error;
-  }
+  // Leaving the scope before an output method starts (a commit threw) removes the temp spool.
+  await using workbook = createWorkbookStream({ strings: "inline" });
+  const table = await workbook
+    .sheet("Orders", { freezePane: { rows: 1 } })
+    .table("orders", { schema: orders });
+  await table.commitPages(pages);
+  await workbook.writeToFile(path);
 }
 ```
 
@@ -54,17 +50,17 @@ export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) 
 - Await each `commit()` before the next on the same table. Tables on different sheets can be filled concurrently.
 - Commit the pages your source returns; 1,000 to 10,000 rows each is a good range.
 - Summary rows, totals rows, charts and pivots are written at the end. `summary.cell()` reducers run across all commits.
-- Call exactly one output method. `dispose()` cleans the temporary spool when you abandon a workbook.
+- Call exactly one output method. Declare the workbook with `await using` (TypeScript 5.2+ compiled to a `target` below `esnext`, `Symbol.asyncDispose` in `lib`; as plain JavaScript only Node 24+, Bun and Deno parse it): leaving the scope before an output starts removes the temporary spool; once an output has started, it cleans up itself, so `return new Response(workbook.toReadableStream())` inside the scope is safe. Without `await using`, call `await workbook.dispose()` in a `catch` (never in a `finally` around a returned stream).
 
 ## Outputs: file, HTTP, S3
 
-| Method                    | Use                                                                      |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `await writeToFile(path)` | a file (parent directory must exist)                                     |
-| `await pipeToNode(res)`   | Node writable: Express or Node `http` responses                          |
-| `toNodeReadable()`        | Node readable: Fastify `reply.send`, AWS SDK `Upload` body               |
-| `await pipeTo(writable)`  | Web `WritableStream`                                                     |
-| `toReadableStream()`      | Web `ReadableStream`: `new Response(stream)` in Hono, workers, Bun, Deno |
+| Method                    | Use                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `await writeToFile(path)` | a file; missing parent folders are created, written atomically                                   |
+| `await pipeToNode(res)`   | Node writable: Express, NestJS `@Res()` or Node `http` responses                                 |
+| `toNodeReadable()`        | Node readable: Fastify `reply.send`, AWS SDK `Upload` body                                       |
+| `await pipeTo(writable)`  | Web `WritableStream`                                                                             |
+| `toReadableStream()`      | Web `ReadableStream`: `new Response(stream)` in Next.js route handlers, Hono, workers, Bun, Deno |
 
 ```ts
 import { createExcelSchema, createWorkbookStream } from "typed-xlsx";
@@ -91,18 +87,18 @@ Set response headers before streaming. If the export can fail midway, write to a
 
 ## Memory options
 
-| Option          | Values                                                   | Effect                                                                        |
-| --------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `tempStorage`   | `"file"` (default), `"memory"`                           | where serialized rows wait; use `"memory"` only without a writable filesystem |
-| `tempDirectory` | path                                                     | where the spool goes with `"file"`                                            |
-| `memoryProfile` | `"balanced"` (default), `"low-memory"`, `"compact-file"` | `"low-memory"` writes strings inline: less memory, larger file                |
-| `strings`       | `"shared"`, `"inline"`, `"auto"`                         | overrides `memoryProfile`                                                     |
+| Option          | Values                                     | Effect                                                                                                                                                                                   |
+| --------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tempStorage`   | `"file"` (default), `"memory"`             | where serialized rows wait; use `"memory"` only without a writable filesystem                                                                                                            |
+| `tempDirectory` | path                                       | where the spool goes with `"file"`                                                                                                                                                       |
+| `strings`       | `"auto"` (default), `"inline"`, `"shared"` | `"auto"` shares up to 65,536 distinct strings or 4M characters, then writes new text inline; `"inline"` keeps no table; `"shared"` shares everything, memory grows with distinct strings |
+| `memoryProfile` | deprecated                                 | use `strings`: `"balanced"` = `"auto"`, `"low-memory"` = `"inline"`, `"compact-file"` = `"shared"`                                                                                       |
 
-Measured: 200k rows × 11 columns peak at 274 MiB with inline strings, 415 MiB with shared strings. Sub-row merges, hyperlinks, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. Cell notes don't: they go to their own spool. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
+Measured: 1M rows × 6 columns with four unique strings per row peak at 260 MiB with the default `"auto"`, 211 MiB with `"inline"`, 821 MiB with `"shared"`. Sub-row merges, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. Hyperlinks are capped: a sheet keeps at most 65,530; later ones become `HYPERLINK()` formulas that keep nothing (see [columns](columns.md#hyperlinks)). Cell notes don't: they go to their own spool. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
 
 ## Splitting across sheets
 
-Excel stops at 1,048,576 rows per sheet, and readers struggle long before. Cap rows per sheet and open a new sheet and table when the cap is reached:
+Excel stops at 1,048,576 rows per sheet, and readers struggle long before. One sheet's XML must also stay under 4 GiB uncompressed (the workbook itself may be larger: it is written as ZIP64). Cap rows per sheet and open a new sheet and table when the cap is reached:
 
 ```ts
 import { createExcelSchema, createWorkbookStream } from "typed-xlsx";
@@ -116,7 +112,7 @@ const events = createExcelSchema<Event>()
   .build();
 
 export async function exportEvents(pages: AsyncIterable<Event[]>, maxRowsPerSheet = 500_000) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const workbook = createWorkbookStream({ strings: "inline" });
   // A function that opens a part gives the handle its exact type.
   const openPart = (part: number) =>
     workbook

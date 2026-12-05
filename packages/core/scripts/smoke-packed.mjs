@@ -5,7 +5,7 @@
 // Usage: node scripts/smoke-packed.mjs [typescript-version] [--runtime=node|bun|deno]
 // Run `bun run build` first.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,13 +47,18 @@ try {
   copyFileSync(join(fixtureDir, "smoke.ts"), join(workdir, "smoke.ts"));
   copyFileSync(join(fixtureDir, "smoke.mjs"), join(workdir, "smoke.mjs"));
   copyFileSync(join(fixtureDir, "smoke-browser.ts"), join(workdir, "smoke-browser.ts"));
+  copyFileSync(join(fixtureDir, "smoke-cjs.cts"), join(workdir, "smoke-cjs.cts"));
+  copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
+  copyFileSync(join(fixtureDir, "smoke-node10.ts"), join(workdir, "smoke-node10.ts"));
+  copyFileSync(join(fixtureDir, "smoke-pivot-dates.ts"), join(workdir, "smoke-pivot-dates.ts"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
       compilerOptions: {
         noEmit: true,
         strict: true,
-        skipLibCheck: true,
+        // Checks build/index.d.ts itself: it must not need @types/node.
+        skipLibCheck: false,
         module: "esnext",
         moduleResolution: "bundler",
         target: "es2022",
@@ -73,7 +78,7 @@ try {
       "--no-fund",
       tarball,
       `typescript@${typescript}`,
-      // build/index.d.ts mentions Buffer and NodeJS types, so consumers need @types/node.
+      // For smoke.ts, which checks that Node values fit the Node-facing signatures.
       "@types/node@20",
     ],
     workdir,
@@ -108,6 +113,89 @@ try {
     workdir,
   );
 
+  run(
+    `tsc on smoke-cjs.cts with module node16 (typescript@${typescript})`,
+    npx,
+    [
+      "tsc",
+      "--noEmit",
+      "--strict",
+      "--module",
+      "node16",
+      "--moduleResolution",
+      "node16",
+      "--target",
+      "es2022",
+      "--types",
+      "node",
+      "smoke-cjs.cts",
+    ],
+    workdir,
+  );
+
+  // Older TypeScript versions, each installed in its own folder: `npx -p typescript@x tsc` would
+  // run the workdir's own TypeScript instead.
+  const oldTypescripts = ["5.7.3", "5.9.3"];
+  const tscOf = (version) => {
+    const dir = join(workdir, `typescript-${version}`);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true }));
+    run(
+      `install typescript@${version}`,
+      npm,
+      ["install", "--no-audit", "--no-fund", `typescript@${version}`],
+      dir,
+    );
+    return join(dir, "node_modules", "typescript", "bin", "tsc");
+  };
+  const tscByVersion = Object.fromEntries(
+    oldTypescripts.map((version) => [version, tscOf(version)]),
+  );
+  const strictCheck = [
+    "--noEmit",
+    "--strict",
+    "--module",
+    "nodenext",
+    "--moduleResolution",
+    "nodenext",
+    "--target",
+    "es2022",
+    "--types",
+    "node",
+  ];
+
+  for (const version of [...oldTypescripts, typescript]) {
+    const tsc = tscByVersion[version];
+    run(
+      `tsc on smoke-pivot-dates.ts (typescript@${version})`,
+      tsc ? "node" : npx,
+      [...(tsc ? [tsc] : ["tsc"]), ...strictCheck, "smoke-pivot-dates.ts"],
+      workdir,
+    );
+  }
+
+  // TypeScript 6 deprecates node10 resolution, so it is checked with the last 5.x, which still
+  // resolves it like many older projects do.
+  run(
+    "tsc on smoke-node10.ts with moduleResolution node10 (typescript@5.9.3)",
+    "node",
+    [
+      tscByVersion["5.9.3"],
+      "--noEmit",
+      "--strict",
+      "--module",
+      "commonjs",
+      "--moduleResolution",
+      "node10",
+      "--target",
+      "es2022",
+      "--types",
+      "node",
+      "smoke-node10.ts",
+    ],
+    workdir,
+  );
+
   const runner = {
     node: ["node", ["smoke.mjs"]],
     bun: ["bun", ["smoke.mjs"]],
@@ -115,6 +203,9 @@ try {
   }[runtime];
   if (!runner) throw new Error(`Unknown runtime "${runtime}". Use node, bun or deno.`);
   run(`run smoke.mjs with ${runtime}`, runner[0], runner[1], workdir);
+  if (runtime === "node") {
+    run("require() the package from CommonJS", "node", ["smoke-require.cjs"], workdir);
+  }
 
   console.log("smoke:packed passed");
 } finally {

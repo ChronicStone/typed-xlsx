@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createExcelSchema, createWorkbook, createWorkbookStream } from "../src";
+import { libreOfficeCsvRows, libreOfficeRoundTripParts, SOFFICE } from "./support/libreoffice";
 
 type Row = { amount: number };
 
@@ -217,4 +218,62 @@ describe("pivots over a table with no rows", () => {
 
     await expect(streamBytes(workbook)).rejects.toThrow(message);
   });
+});
+
+describe("excel table with no rows", () => {
+  const tableSchema = createExcelSchema<{ name: string; amount: number }>({ mode: "excel-table" })
+    .column("name", { header: "Name", accessor: "name", totalsRow: { label: "Total" } })
+    .column("amount", { header: "Amount", accessor: "amount", totalsRow: { function: "sum" } })
+    .build();
+
+  function buffered(totalsRow: boolean) {
+    return createWorkbook()
+      .sheet("S")
+      .table("empty", { schema: tableSchema, rows: [], totalsRow })
+      .table("next", { schema: tableSchema, rows: [{ name: "a", amount: 1 }] })
+      .toUint8Array();
+  }
+
+  async function streamed(totalsRow: boolean) {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const empty = await sheet.table("empty", { schema: tableSchema, totalsRow });
+    const next = await sheet.table("next", { schema: tableSchema });
+    await empty.commit({ rows: [] });
+    await next.commit({ rows: [{ name: "a", amount: 1 }] });
+    return streamBytes(workbook);
+  }
+
+  for (const totalsRow of [false, true]) {
+    const label = totalsRow ? "with a totals row" : "without a totals row";
+    // Header, one blank body row, then the totals row; one gap row before the next table.
+    const expected = totalsRow
+      ? { ref: "A1:B3", totals: "B3", next: "A5:B6" }
+      : { ref: "A1:B2", totals: undefined, next: "A4:B5" };
+
+    it(`keeps one blank body row ${label} in both builders`, async () => {
+      for (const bytes of [buffered(totalsRow), await streamed(totalsRow)]) {
+        expect(readPart(bytes, "xl/tables/table1.xml")).toContain(`ref="${expected.ref}"`);
+        expect(readPart(bytes, "xl/tables/table2.xml")).toContain(`ref="${expected.next}"`);
+        const sheet = readPart(bytes, "xl/worksheets/sheet1.xml");
+        if (expected.totals) {
+          expect(sheet).toContain(`<c r="${expected.totals}" `);
+          expect(sheet).toContain("<f>SUBTOTAL(109,empty[Amount])</f>");
+        }
+      }
+    });
+
+    it.skipIf(!SOFFICE)(
+      `survives a LibreOffice round trip ${label}`,
+      { timeout: 180_000 },
+      async () => {
+        for (const bytes of [buffered(totalsRow), await streamed(totalsRow)]) {
+          expect(libreOfficeRoundTripParts(bytes)).toContain("xl/tables/table1.xml");
+          const rows = libreOfficeCsvRows(bytes);
+          expect(rows[0]).toEqual(["Name", "Amount"]);
+          if (totalsRow) expect(rows[2]).toEqual(["Total", "0"]);
+        }
+      },
+    );
+  }
 });
