@@ -2,8 +2,8 @@
 // or refuses a file that contains them, so they are dropped from every text node and attribute.
 const INVALID_XML_CHAR_SOURCE =
   "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]";
-const NEEDS_ESCAPE_OR_STRIP = new RegExp(`[&<>"']|${INVALID_XML_CHAR_SOURCE}`);
-const INVALID_XML_CHARS = new RegExp(INVALID_XML_CHAR_SOURCE, "g");
+const NEEDS_ESCAPE_OR_STRIP = /* @__PURE__ */ new RegExp(`[&<>"']|${INVALID_XML_CHAR_SOURCE}`);
+const INVALID_XML_CHARS = /* @__PURE__ */ new RegExp(INVALID_XML_CHAR_SOURCE, "g");
 
 function escapeText(value: string) {
   if (!NEEDS_ESCAPE_OR_STRIP.test(value)) return value;

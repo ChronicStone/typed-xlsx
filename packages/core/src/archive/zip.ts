@@ -8,7 +8,7 @@ const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
 const ZIP_VERSION = 20;
 
-const CRC_TABLE = createCrcTable();
+const CRC_TABLE = /* @__PURE__ */ createCrcTable();
 
 function createCrcTable() {
   const table = new Uint32Array(256);

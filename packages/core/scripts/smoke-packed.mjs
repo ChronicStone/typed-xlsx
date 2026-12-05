@@ -47,6 +47,8 @@ try {
   copyFileSync(join(fixtureDir, "smoke.ts"), join(workdir, "smoke.ts"));
   copyFileSync(join(fixtureDir, "smoke.mjs"), join(workdir, "smoke.mjs"));
   copyFileSync(join(fixtureDir, "smoke-browser.ts"), join(workdir, "smoke-browser.ts"));
+  copyFileSync(join(fixtureDir, "smoke-cjs.cts"), join(workdir, "smoke-cjs.cts"));
+  copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
@@ -109,6 +111,26 @@ try {
     workdir,
   );
 
+  run(
+    `tsc on smoke-cjs.cts with module node16 (typescript@${typescript})`,
+    npx,
+    [
+      "tsc",
+      "--noEmit",
+      "--strict",
+      "--module",
+      "node16",
+      "--moduleResolution",
+      "node16",
+      "--target",
+      "es2022",
+      "--types",
+      "node",
+      "smoke-cjs.cts",
+    ],
+    workdir,
+  );
+
   const runner = {
     node: ["node", ["smoke.mjs"]],
     bun: ["bun", ["smoke.mjs"]],
@@ -116,6 +138,9 @@ try {
   }[runtime];
   if (!runner) throw new Error(`Unknown runtime "${runtime}". Use node, bun or deno.`);
   run(`run smoke.mjs with ${runtime}`, runner[0], runner[1], workdir);
+  if (runtime === "node") {
+    run("require() the package from CommonJS", "node", ["smoke-require.cjs"], workdir);
+  }
 
   console.log("smoke:packed passed");
 } finally {

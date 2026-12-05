@@ -34,8 +34,14 @@ import type { CellStyle } from "../../styles/types";
 import type { SpreadsheetTheme } from "../../styles/theme";
 import { pivotStyleElements, pivotThemeSlots, themedPivotCellStyles } from "./pivot-theme";
 
-const AGGREGATES = new Set<PivotAggregate>(["sum", "count", "average", "min", "max"]);
-const SORTS = new Set<PivotSort>(["ascending", "descending", "source"]);
+const AGGREGATES = /* @__PURE__ */ new Set<PivotAggregate>([
+  "sum",
+  "count",
+  "average",
+  "min",
+  "max",
+]);
+const SORTS = /* @__PURE__ */ new Set<PivotSort>(["ascending", "descending", "source"]);
 const SHOW_SUFFIX: Record<PivotShowAs, string> = {
   percentOfTotal: "% of total",
   percentOfRow: "% of row",

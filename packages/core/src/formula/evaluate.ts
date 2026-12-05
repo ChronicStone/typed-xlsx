@@ -147,7 +147,14 @@ function evaluateFunction(
   return scalar.run(args as PrimitiveCellValue[], expr.args);
 }
 
-const AGGREGATE_NAMES = new Set<string>(["AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "SUM"]);
+const AGGREGATE_NAMES = /* @__PURE__ */ new Set<string>([
+  "AVERAGE",
+  "COUNT",
+  "COUNTA",
+  "MAX",
+  "MIN",
+  "SUM",
+]);
 
 function isAggregateName(name: string): name is AggregateName {
   return AGGREGATE_NAMES.has(name);
