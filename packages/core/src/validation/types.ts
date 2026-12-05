@@ -35,7 +35,7 @@ export interface ValidationRule<
   operator?: ValidationOperator;
   formula1?: string | number | Date | FormulaExpr<TColumnId, TGroupId>;
   formula2?: string | number | Date | FormulaExpr<TColumnId, TGroupId>;
-  source?: Array<string | number>;
+  source?: ReadonlyArray<string | number>;
   allowBlank?: boolean;
   showDropDown?: boolean;
   prompt?: ValidationMessage<TTextContext> | string;
@@ -50,46 +50,74 @@ export interface ResolvedValidationRule<
   error?: ResolvedValidationMessage;
 }
 
+/** Options every complete rule takes, whatever its kind. */
+export interface ValidationRuleBuilder<
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> {
+  /** Accept empty cells. */
+  allowBlank(value?: boolean): this;
+  /** The input message Excel shows when the cell is selected. */
+  prompt(message: string | ValidationMessage<TTextContext>): this;
+  /** The message Excel shows when a value is rejected. */
+  error(message: string | ValidationMessage<TTextContext>): this;
+  done(): ValidationRule<TColumnId, TGroupId, TTextContext>;
+}
+
+/** A list rule: `validation.list([...])`. */
+export interface ValidationListBuilder<
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> extends ValidationRuleBuilder<TColumnId, TGroupId, TTextContext> {
+  /** Show the in-cell dropdown arrow (the default). `false` hides it but still checks values. */
+  showDropDown(value?: boolean): this;
+}
+
+/**
+ * A number, date or text-length rule waiting for its comparison:
+ * `validation.integer().between(1, 10)`. The comparison completes the rule.
+ */
+export interface ValidationComparisonBuilder<
+  TValue,
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> {
+  between(min: TValue, max: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  notBetween(min: TValue, max: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  eq(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  neq(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  gt(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  gte(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  lt(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  lte(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+}
+
+/** The value a date rule compares with: a `Date`, an Excel serial number, or a date text. */
+export type ValidationDateValue = Date | number | string;
+
+/** The start of a validation rule: pick its kind. Each kind returns a builder with only its own methods. */
 export interface ValidationBuilder<
   TColumnId extends string = string,
   TGroupId extends string = string,
   TTextContext = void,
 > {
-  list(values: Array<string | number>): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  integer(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  decimal(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  date(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  textLength(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
+  list(
+    values: ReadonlyArray<string | number>,
+  ): ValidationListBuilder<TColumnId, TGroupId, TTextContext>;
+  integer(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
+  decimal(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
+  date(): ValidationComparisonBuilder<ValidationDateValue, TColumnId, TGroupId, TTextContext>;
+  textLength(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
   custom(
     condition: (context: {
       row: FormulaScalarRowContext<TColumnId, TGroupId>;
       refs: FormulaRefs<TColumnId, TGroupId, never>;
       fx: FormulaFunctions<TColumnId, TGroupId>;
     }) => FormulaConditionValue<TColumnId, TGroupId>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  between(
-    min: string | number | Date,
-    max: string | number | Date,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  notBetween(
-    min: string | number | Date,
-    max: string | number | Date,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  eq(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  neq(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  gt(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  gte(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  lt(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  lte(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  allowBlank(value?: boolean): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  showDropDown(value?: boolean): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  prompt(
-    message: string | ValidationMessage<TTextContext>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  error(
-    message: string | ValidationMessage<TTextContext>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  done(): ValidationRule<TColumnId, TGroupId, TTextContext>;
+  ): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
 }
 
 export type ValidationInput<
@@ -100,18 +128,21 @@ export type ValidationInput<
   | ValidationRule<TColumnId, TGroupId, TTextContext>
   | ((
       builder: ValidationBuilder<TColumnId, TGroupId, TTextContext>,
-    ) => ValidationBuilder<TColumnId, TGroupId, TTextContext>);
+    ) => ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>);
 
+type AnyValue = string | number | Date;
+
+/** One object behind every stage; the stage interfaces decide which methods TypeScript offers. */
 class ValidationBuilderImpl<
   TColumnId extends string = string,
   TGroupId extends string = string,
   TTextContext = void,
-> implements ValidationBuilder<TColumnId, TGroupId, TTextContext> {
+> {
   private rule: ValidationRule<TColumnId, TGroupId, TTextContext> = { type: "custom" };
 
-  list(values: Array<string | number>) {
+  list(values: ReadonlyArray<string | number>) {
     this.rule.type = "list";
-    this.rule.source = values;
+    this.rule.source = [...values];
     return this;
   }
 
@@ -155,54 +186,43 @@ class ValidationBuilderImpl<
     return this;
   }
 
-  between(min: string | number | Date, max: string | number | Date) {
-    this.rule.operator = "between";
-    this.rule.formula1 = min;
-    this.rule.formula2 = max;
+  private compare(operator: ValidationOperator, first: AnyValue, second?: AnyValue) {
+    this.rule.operator = operator;
+    this.rule.formula1 = first;
+    if (second !== undefined) this.rule.formula2 = second;
     return this;
   }
 
-  notBetween(min: string | number | Date, max: string | number | Date) {
-    this.rule.operator = "notBetween";
-    this.rule.formula1 = min;
-    this.rule.formula2 = max;
-    return this;
+  between(min: AnyValue, max: AnyValue) {
+    return this.compare("between", min, max);
   }
 
-  eq(value: string | number | Date) {
-    this.rule.operator = "equal";
-    this.rule.formula1 = value;
-    return this;
+  notBetween(min: AnyValue, max: AnyValue) {
+    return this.compare("notBetween", min, max);
   }
 
-  neq(value: string | number | Date) {
-    this.rule.operator = "notEqual";
-    this.rule.formula1 = value;
-    return this;
+  eq(value: AnyValue) {
+    return this.compare("equal", value);
   }
 
-  gt(value: string | number | Date) {
-    this.rule.operator = "greaterThan";
-    this.rule.formula1 = value;
-    return this;
+  neq(value: AnyValue) {
+    return this.compare("notEqual", value);
   }
 
-  gte(value: string | number | Date) {
-    this.rule.operator = "greaterThanOrEqual";
-    this.rule.formula1 = value;
-    return this;
+  gt(value: AnyValue) {
+    return this.compare("greaterThan", value);
   }
 
-  lt(value: string | number | Date) {
-    this.rule.operator = "lessThan";
-    this.rule.formula1 = value;
-    return this;
+  gte(value: AnyValue) {
+    return this.compare("greaterThanOrEqual", value);
   }
 
-  lte(value: string | number | Date) {
-    this.rule.operator = "lessThanOrEqual";
-    this.rule.formula1 = value;
-    return this;
+  lt(value: AnyValue) {
+    return this.compare("lessThan", value);
+  }
+
+  lte(value: AnyValue) {
+    return this.compare("lessThanOrEqual", value);
   }
 
   allowBlank(value = true) {
@@ -235,7 +255,11 @@ export function validation<
   TGroupId extends string = string,
   TTextContext = void,
 >() {
-  return new ValidationBuilderImpl<TColumnId, TGroupId, TTextContext>();
+  return new ValidationBuilderImpl<TColumnId, TGroupId, TTextContext>() as ValidationBuilder<
+    TColumnId,
+    TGroupId,
+    TTextContext
+  >;
 }
 
 export function normalizeValidationInput<

@@ -84,8 +84,19 @@ export function buildWorksheetDataValidations<T extends object>(params: {
   });
 }
 
+// `Array.isArray` does not narrow a `ReadonlyArray` out of a union.
+function isList(value: unknown): value is ReadonlyArray<string | number> {
+  return Array.isArray(value);
+}
+
 function serializeValidationFormula<T extends object>(
-  value: string | number | Date | Array<string | number> | FormulaExpr<string, string> | undefined,
+  value:
+    | string
+    | number
+    | Date
+    | ReadonlyArray<string | number>
+    | FormulaExpr<string, string>
+    | undefined,
   columns: ResolvedColumn<T>[],
   targetColumnIndex: number,
   mode: "report" | "excel-table",
@@ -96,7 +107,7 @@ function serializeValidationFormula<T extends object>(
     return undefined;
   }
 
-  if (Array.isArray(value)) {
+  if (isList(value)) {
     if (validationType !== "list") {
       return undefined;
     }

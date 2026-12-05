@@ -840,10 +840,13 @@ const contextTextSchema = createExcelSchema<FlatRow, TextContext>({ mode: "excel
     header: ({ ctx }) => ctx.t("columns.name"),
     totalsRow: { label: ({ ctx }) => ctx.t("totals.label") },
     validation: (v) =>
-      v.textLength().error({
-        title: ({ ctx }) => ctx.t("validation.title"),
-        message: ({ ctx }) => ctx.t("validation.message"),
-      }),
+      v
+        .textLength()
+        .lte(100)
+        .error({
+          title: ({ ctx }) => ctx.t("validation.title"),
+          message: ({ ctx }) => ctx.t("validation.message"),
+        }),
     hyperlink: ({ row }) => ({
       target: `https://example.com/${row.name}`,
       tooltip: ({ ctx }) => ctx.t("links.open"),
