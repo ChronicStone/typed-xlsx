@@ -71,7 +71,7 @@ Dates are written as real Excel dates with the format you give, and column width
 
 ## Formulas, totals and styles
 
-Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in JS and writes the value. Formula cells are stored without a computed value: Excel, LibreOffice, Numbers and Google Sheets calculate them when the file opens, but file previews and libraries that read stored values (pandas, openpyxl) show them empty.
+Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in JS and writes the value. Each formula cell also stores the value computed at export, so file previews and libraries that read stored values (pandas, openpyxl with `data_only=True`) show the result; Excel recalculates on open either way. Formulas whose result can't be computed safely (`fx.call`, `TODAY`, `TEXT`, and a few others) are stored without a value. `createWorkbook({ formulaValues: "excel-table" })` limits stored values to Excel table formula columns and totals rows, as before 5.4.
 
 ```ts
 import { createExcelSchema, createWorkbook } from "typed-xlsx";
