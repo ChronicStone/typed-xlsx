@@ -258,6 +258,10 @@ export interface Workbook {
    * const url = URL.createObjectURL(await workbook.toBlob());
    */
   toBlob(): Promise<Blob>;
+  /**
+   * Writes the file at `filePath`, creating missing parent folders. Writes to a temporary file next
+   * to it and renames it when complete, so a failure leaves the previous file untouched.
+   */
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -345,6 +349,10 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
    * const url = URL.createObjectURL(await workbook.toBlob());
    */
   toBlob(): Promise<Blob>;
+  /**
+   * Writes the file at `filePath`, creating missing parent folders. Writes to a temporary file next
+   * to it and renames it when complete, so a failure leaves the previous file untouched.
+   */
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -827,13 +835,18 @@ class PublicWorkbook implements Workbook {
   }
 
   async writeToFile(filePath: string) {
-    const { writeFile } = await importNodeFsPromises().catch((cause) => {
-      throw new Error(
-        "writeToFile() needs a filesystem (node:fs). In browsers and Workers use await toBlob() or toReadableStream().",
-        { cause },
-      );
-    });
-    await writeFile(filePath, this.toBuffer());
+    // Built first: a workbook that fails to build never touches the target.
+    const bytes = this.toUint8Array();
+    // Same path as the stream builder: parent folders created, written to a temp file next to the
+    // target and renamed on success, the temp file removed on failure.
+    const sink = new LazyFileWorkbookSink(filePath);
+    try {
+      await sink.write(bytes);
+      await sink.close();
+    } catch (error) {
+      await sink.abort(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
   }
 }
 
