@@ -1,4 +1,4 @@
-// require() of the package from CommonJS (loads the ESM build; Node 20.19+ and 22.12+).
+// require() of the package from CommonJS (loads the ESM build; Node 22.12+).
 const { createExcelSchema, createWorkbook } = require("typed-xlsx");
 
 const schema = createExcelSchema().column("id", { accessor: "id" }).build();
