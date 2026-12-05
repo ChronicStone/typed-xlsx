@@ -46,17 +46,15 @@ import { writeWorksheetDrawing } from "./drawing";
 import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
 import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
-import {
-  buildWorksheetSparklineGroups,
-  worksheetSparklineNamespaceAttributes,
-  writeWorksheetSparklines,
-} from "../sparkline/runtime";
+import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
+import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
   tableBodyRowCount,
   type PositionedMergeRange,
   type PositionedTable,
@@ -87,6 +85,7 @@ export function serializeWorksheet(
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
+  sparklines?: BufferedFeatures["sparklines"],
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
@@ -154,20 +153,30 @@ export function serializeWorksheet(
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
     ),
   );
-  const sparklineGroups = positionedTables.flatMap((positioned) =>
-    buildWorksheetSparklineGroups({
-      columns: positioned.table.planner.columns,
-      rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
-      rowEnd:
-        positioned.rowOffset +
-        getReportChrome(positioned.table).bodyRowOffset +
-        positioned.table.planner.rows.length -
-        1,
-      columnOffset: positioned.columnOffset,
-      sheetName: worksheetName,
-      defaults: positioned.table.defaults?.sparkline,
-    }),
-  );
+  if (
+    !sparklines &&
+    positionedTables.some((positioned) =>
+      positioned.table.planner.columns.some((column) => column.sparkline),
+    )
+  ) {
+    missingCoreFeature("Sparkline columns");
+  }
+  const sparklineGroups = !sparklines
+    ? []
+    : positionedTables.flatMap((positioned) =>
+        sparklines.buildGroups({
+          columns: positioned.table.planner.columns,
+          rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+          rowEnd:
+            positioned.rowOffset +
+            getReportChrome(positioned.table).bodyRowOffset +
+            positioned.table.planner.rows.length -
+            1,
+          columnOffset: positioned.columnOffset,
+          sheetName: worksheetName,
+          defaults: positioned.table.defaults?.sparkline,
+        }),
+      );
 
   for (const positioned of positionedTables) {
     const chrome = getReportChrome(positioned.table);
@@ -220,6 +229,11 @@ export function serializeWorksheet(
     return Math.max(max, positioned.columnOffset + positioned.width - 1);
   }, extras?.lastCol ?? 0);
 
+  const dataBarExtension = writeWorksheetConditionalFormattingExtension(
+    conditionalFormatting,
+    worksheetName,
+  );
+
   return {
     xml: xmlDocument(
       "worksheet",
@@ -237,7 +251,7 @@ export function serializeWorksheet(
         xmlSelfClosing("dimension", {
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
-        writeWorksheetViews(sheet.view),
+        writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables)),
         writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
           mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
@@ -255,10 +269,10 @@ export function serializeWorksheet(
         ),
         writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
-        writeWorksheetSparklines(
-          sparklineGroups,
-          writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName),
-        ),
+        // Data bars are part of typed-xlsx/core, so their extension does not need sparklines.
+        sparklines
+          ? sparklines.write(sparklineGroups, dataBarExtension)
+          : dataBarExtension && `<extLst>${dataBarExtension}</extLst>`,
       ],
     ),
     tableParts,
@@ -730,13 +744,17 @@ function mergeWorksheetColumns(
   // Tables stacked on one sheet and pivots below a table share worksheet columns. Excel needs one
   // non-overlapping <col> per column, so the widest definition wins and neither is cut off.
   const widths = new Map<number, number>();
-  for (const column of [...columns, ...(extras?.columns ?? [])]) {
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  const all: WorksheetColumnDefinition[] = [...columns, ...(extras?.columns ?? [])];
+  for (const column of all) {
     widths.set(column.index, Math.max(widths.get(column.index) ?? 0, column.width));
+    hidden.set(column.index, (hidden.get(column.index) ?? true) && column.hidden === true);
   }
 
   return [...widths.entries()]
     .sort(([left], [right]) => left - right)
-    .map(([index, width]) => ({ index, width }));
+    .map(([index, width]) => ({ index, width, hidden: hidden.get(index) }));
 }
 
 function buildWorksheetColumns(
@@ -748,6 +766,7 @@ function buildWorksheetColumns(
       return {
         index: positioned.columnOffset + columnIndex,
         width,
+        hidden: column.hidden,
       };
     }),
   );

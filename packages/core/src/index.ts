@@ -12,6 +12,7 @@ export {
   type WorkbookReportRenderOptions,
   type WorkbookTableOptions,
   type WorkbookStream,
+  type WorkbookStreamAsyncDisposable,
   type WorkbookStreamStringMode,
   type WorkbookTextOverflow,
   type WorkbookFormulaValues,
@@ -26,6 +27,9 @@ export {
   type WorkbookTableStream,
   type WorkbookSheetStream,
 } from "./api";
+export type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+export type { TimeZone } from "./time-zone";
+export type { WorkbookProperties } from "./ooxml/doc-props";
 export type {
   ChartAreaOptions,
   ChartAxes,

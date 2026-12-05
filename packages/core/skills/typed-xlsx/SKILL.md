@@ -113,11 +113,16 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A sparkline source column was excluded by `select`.
 - A sheet would get more than 65,530 hyperlinks with `as: "link"` (the default `"auto"` writes the rest as `HYPERLINK()` formulas), a link has `as: "formula"` and a `tooltip`, or a `HYPERLINK()` formula would pass 8,192 characters.
 
+## Browser bundles
+
+`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 54 KB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
+
 ## Pitfalls
 
 - **Strings that should be numbers.** Database decimals often arrive as strings (`"12.50"`). Convert them in the accessor (`Number(row.amount)`), or sums and charts see text.
 - **Formatting in the accessor.** Returning `"$1,200.00"` or `"2026-01-31"` writes text. Return the number or `Date` and set `format` / `style.numFmt`.
 - **Percentages.** Excel's `0%` format multiplies by 100. Store `0.25` for 25%.
+- **Dates a day early.** Dates are written in UTC by default. A `Date` built in local time (`new Date(2026, 2, 14)`, `pg`/`mysql2` DATE columns) shows the previous day east of UTC: pass `createWorkbook({ timeZone: "local" })` (or an IANA name such as `"Europe/Paris"`; a column's own `timeZone` overrides it).
 - **`condition` vs `select`.** `condition` is decided by context inside the schema (permissions, feature flags). `select` is decided by the caller per table. Both remove the column entirely.
 - **Widths.** Columns size to their longest value as displayed: numbers and dates through their number format, CJK characters at double width. Long text needs `maxWidth` plus `style: { alignment: { wrapText: true } }`.
 - **Dynamic column ids** must be unique and stable; derive them from data keys (`month-${n}`, `total-${currency}`), not labels.
@@ -147,4 +152,4 @@ In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, n
 - [recipes.md](references/recipes.md): complete reports to adapt
 - [errors.md](references/errors.md): reading type errors
 
-Full documentation: https://typed-xlsx.vercel.app/llms-full.txt
+Full documentation: https://typed-xlsx.chronicstone.dev/llms-full.txt

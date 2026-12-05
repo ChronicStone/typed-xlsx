@@ -49,3 +49,35 @@ createWorkbook()
   .sheet("S")
   // @ts-expect-error context is required by this schema
   .table("orders", { rows, schema: orders });
+
+// Node-facing signatures accept and return Node values (@types/node is loaded here).
+import { createWriteStream } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
+import { createWorkbookStream } from "typed-xlsx";
+
+export const nodeBuffer: Buffer = workbook.toBuffer();
+export const base64: string = workbook.toBuffer().toString("base64");
+
+export async function streamToNode(response: ServerResponse, legacy: NodeJS.WritableStream) {
+  const first = createWorkbookStream();
+  await first.pipeToNode(response);
+  await createWorkbookStream().pipeToNode(createWriteStream("/dev/null"));
+  await createWorkbookStream().pipeToNode(legacy);
+  createWorkbookStream().toNodeReadable().pipe(response);
+  createWorkbookStream().toNodeReadable().pipe(process.stdout);
+  // toNodeReadable() is Node's own NodeJS.ReadableStream type.
+  const readable: NodeJS.ReadableStream = createWorkbookStream().toNodeReadable();
+  void readable;
+  await pipeline(createWorkbookStream().toNodeReadable(), response);
+  for await (const chunk of createWorkbookStream().toNodeReadable()) {
+    const piece: string | Uint8Array = chunk;
+    void piece;
+  }
+}
+
+// `await using` type-checks where Symbol.asyncDispose is declared (here by @types/node).
+export async function disposeOnScopeExit() {
+  await using streamed = createWorkbookStream();
+  await streamed.sheet("S").table("orders", { schema: orders, context: { currency: "EUR" } });
+}

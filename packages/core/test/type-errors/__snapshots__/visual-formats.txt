@@ -11,4 +11,4 @@ line 58 at dataBar: {},
 Type '{}' is not assignable to type '"'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or transform​" | (DataBarOptions & "'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or tra...'.
 
 line 65 at dataBar: {},
-Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, maxWidth, mediaType, minWidth, note, padding, size, source, style, width​"'.
+Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, hidden, maxWidth, mediaType, minWidth, note, padding, size, source, style, timeZone, width​"'.

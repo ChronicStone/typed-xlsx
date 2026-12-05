@@ -1,3 +1,4 @@
+import type { TimeZone } from "../time-zone";
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import type { RichText } from "../rich-text";
 import {
@@ -438,6 +439,16 @@ export interface ColumnDefinition<
   note?: NoteInput<T, TContext>;
   /** Note on the column's header cell. */
   headerNote?: HeaderNoteInput;
+  /**
+   * How this column's `Date` values are written, overriding the workbook's `timeZone`: `"utc"`,
+   * `"local"`, or an IANA name such as `"Europe/Paris"`.
+   */
+  timeZone?: TimeZone;
+  /**
+   * Hides the column in Excel. Its cells are still written, so formulas, filters, summaries, charts
+   * and pivots read them, and the reader can unhide it.
+   */
+  hidden?: boolean;
 }
 
 type AccessorColumnInput<
@@ -1270,7 +1281,7 @@ type ExcelTableColumnInputs<
 type AccessorInputOf<T extends object, TAccessor, TContext> = [TAccessor] extends [never]
   ? // Any string rather than every field: the key check validates the field and offers the
     // names, and a union of every field here cost a pass over the row type per column.
-    (string & {}) | ((context: T & AccessorContext<T, TContext>) => unknown)
+    (string & {}) | ((context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown)
   : // Any string too: the key check reports a wrong field, and a literal here would combine with
     // its message into `never`, which collapses the whole definition.
     TAccessor | (string & {});
@@ -1468,6 +1479,7 @@ export interface GroupDefinition<
   id: TId;
   kind: "group";
   children: SchemaNode<T, TContext>[];
+  hidden?: boolean;
 }
 
 export interface DynamicDefinition<
@@ -1554,6 +1566,8 @@ export type SchemaKindOf<TSchema> =
 interface GroupOptions<TContext extends SchemaContext> {
   header?: LazyText<SchemaTextContext<TContext>>;
   condition?: StructureConditionDefinition<TContext>;
+  /** Hides every column of the group in Excel; see the column option `hidden`. */
+  hidden?: boolean;
 }
 
 interface DynamicOptions<TContext extends SchemaContext> {
@@ -1991,6 +2005,7 @@ function normalizeGroupNode<T extends object, TContext extends SchemaContext>(
     kind: "group",
     ...(options?.header ? { header: options.header } : {}),
     ...(options?.condition ? { condition: options.condition } : {}),
+    ...(options?.hidden ? { hidden: true } : {}),
     children: [...childBuilder.build().columns] as SchemaNode<T, TContext>[],
   };
 }
@@ -2331,7 +2346,7 @@ export class SchemaBuilder<
   column<
     const TId extends string,
     const TDef,
-    TAccessor extends Path<T> | (string & {}) | ((context: any) => unknown) = never,
+    TAccessor extends Path<T> | (string & {}) | ((context: any, ctx: any) => unknown) = never,
     TTransformed extends CellValue = never,
     TDefault extends CellValue = never,
     TResult extends FormulaValue<TColumnId, TGroupId | TDynamicId> = never,
@@ -2589,7 +2604,7 @@ export class ExcelTableSchemaBuilder<
   column<
     const TId extends string,
     const TDef,
-    TAccessor extends Path<T> | (string & {}) | ((context: any) => unknown) = never,
+    TAccessor extends Path<T> | (string & {}) | ((context: any, ctx: any) => unknown) = never,
     TTransformed extends PrimitiveCellValue = never,
     TDefault extends PrimitiveCellValue = never,
     TResult extends FormulaValue<TColumnId, TGroupId | TDynamicId> = never,

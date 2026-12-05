@@ -1,3 +1,4 @@
+import { toWallClockValue, type WallClock } from "../time-zone";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import type {
   ColumnDefinition,
@@ -88,6 +89,8 @@ export interface ResolvedColumn<T extends object> extends Omit<
   summary?: SummaryDefinition<T, any>[];
   totalsRow?: ResolvedExcelTableTotalsRowDefinition;
   validation?: ResolvedValidationRule<string, string>;
+  /** Set when the column's Date values are written in a zone other than UTC. */
+  wallClock?: WallClock;
 }
 
 export interface PlannedCell<T extends object> {
@@ -162,15 +165,15 @@ function defaultColumnHeader(id: string) {
   );
 }
 
-function toCellDataValues(value: unknown): CellData[] {
-  if (Array.isArray(value)) {
-    return value.some((item) => typeof item === "bigint")
-      ? value.map((item) => (typeof item === "bigint" ? bigintCellValue(item) : item))
-      : (value as CellData[]);
-  }
+function toCellDataValues(value: unknown, wallClock: WallClock | undefined): CellData[] {
+  const values = Array.isArray(value) ? (value as unknown[]) : [value];
+  if (!wallClock && !values.some((item) => typeof item === "bigint")) return values as CellData[];
   // A bigint is written as the number or text it becomes, so it is padded, measured and stored
-  // (inline or shared string) as that.
-  return [typeof value === "bigint" ? bigintCellValue(value) : (value as CellData)];
+  // (inline or shared string) as that. Dates shift once, where they become cells: widths, pivots,
+  // charts, totals and stored formula values read these.
+  return values.map((item) =>
+    typeof item === "bigint" ? bigintCellValue(item) : toWallClockValue(item as CellData, wallClock),
+  );
 }
 
 function invokeRowStyle<T extends object>(params: {
@@ -420,7 +423,7 @@ export function resolveColumnCellValues<T extends object>(params: {
     return [null];
   }
 
-  return toCellDataValues(params.transformed);
+  return toCellDataValues(params.transformed, params.column.wallClock);
 }
 
 function isColumnNode<T extends object>(
@@ -473,6 +476,7 @@ export function resolveColumns<T extends object>(
     groupPath: Array<{ id: string; headerLabel: string }>,
     dynamicPath: string[],
     ancestorIncluded: boolean,
+    ancestorHidden = false,
   ) {
     for (const node of nodes) {
       if (exclude?.has(node.id)) {
@@ -508,6 +512,7 @@ export function resolveColumns<T extends object>(
           scopeIds: [...groupPath.map((group) => group.id), ...dynamicPath],
           ...(totalsRow ? { totalsRow } : {}),
           ...(validation ? { validation: resolveValidationRule(validation, textContext) } : {}),
+          ...(ancestorHidden ? { hidden: true } : {}),
         } as ResolvedColumn<T>);
         continue;
       }
@@ -526,6 +531,7 @@ export function resolveColumns<T extends object>(
           ],
           dynamicPath,
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden || node.hidden === true,
         );
         continue;
       }
@@ -541,6 +547,7 @@ export function resolveColumns<T extends object>(
           groupPath,
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden,
         );
       }
     }

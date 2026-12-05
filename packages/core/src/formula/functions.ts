@@ -8,7 +8,7 @@
  * `fx.call` adds the prefix for the names below; for a newer function missing from this list, pass
  * the prefixed name yourself (`fx.call("_xlfn.NEWFUNC", ...)`).
  */
-const FUTURE_FUNCTIONS = new Set([
+const FUTURE_FUNCTIONS = /* @__PURE__ */ new Set([
   "ACOT",
   "ACOTH",
   "AGGREGATE",
@@ -184,7 +184,7 @@ export const DYNAMIC_ARRAY_FUNCTIONS = [
 
 export type DynamicArrayFunctionName = (typeof DYNAMIC_ARRAY_FUNCTIONS)[number];
 
-const DYNAMIC_ARRAY_FUNCTION_SET = new Set<string>(DYNAMIC_ARRAY_FUNCTIONS);
+const DYNAMIC_ARRAY_FUNCTION_SET = /* @__PURE__ */ new Set<string>(DYNAMIC_ARRAY_FUNCTIONS);
 
 const FUTURE_PREFIX = "_xlfn.";
 const FUNCTION_NAME = /^[A-Z][A-Z0-9]*(?:\.[A-Z0-9]+)*$/;

@@ -5,6 +5,7 @@
 - [Structure](#structure)
 - [Table options](#table-options)
 - [Sheet options](#sheet-options)
+- [File properties](#file-properties)
 - [Several tables on a sheet](#several-tables-on-a-sheet)
 - [Column selection](#column-selection)
 - [Excel tables](#excel-tables)
@@ -61,15 +62,15 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 
 ## Sheet options
 
-| Option                                          | Purpose                                                                                              |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. Counts worksheet rows: with a `title`, the header is row 2 |
-| `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                             |
-| `rightToLeft`                                   | mirrored sheet for RTL languages                                                                     |
-| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                           |
-| `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                   |
-| `print`                                         | page setup, see below                                                                                |
-| `protection`                                    | `true` or permissions                                                                                |
+| Option                                          | Purpose                                                                                                                                                                |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. `rows: "header"` freezes through the first table's header (title and group headers included); a number counts worksheet rows |
+| `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                                                                                               |
+| `rightToLeft`                                   | mirrored sheet for RTL languages                                                                                                                                       |
+| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                                                                                             |
+| `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                                                                                     |
+| `print`                                         | page setup, see below                                                                                                                                                  |
+| `protection`                                    | `true` or permissions                                                                                                                                                  |
 
 ```ts
 import { createWorkbook, headerFooter } from "typed-xlsx";
@@ -97,6 +98,10 @@ A cell holds at most 32,767 characters. By default longer text (a value, header,
 ## Stored formula values
 
 `formulaValues` on `createWorkbook` and `createWorkbookStream`: `"all"` (default) stores the computed value next to every formula typed-xlsx can compute for certain (report and excel-table formula columns, totals rows, summary formulas over a column), so file previews and pandas/openpyxl show numbers. `"excel-table"` stores values only in excel-table mode, as before 5.4; use it for large formula-heavy exports read only in Excel. Excel recalculates on open either way. Details in [formulas.md](formulas.md#formula-columns).
+
+## File properties
+
+`createWorkbook({ properties: { title, subject, author, keywords, description, category, company, created, modified } })` (also `createWorkbookStream`) writes Excel's File > Info properties. All optional; `keywords` may be an array; `created`/`modified` are written only when passed (`new Date()` for the export time). Nothing is written without `properties`.
 
 ## Several tables on a sheet
 

@@ -253,7 +253,12 @@ export type BufferedTableInput<
   | BufferedExcelTableInput<T, TSelectableId, TSchemaContext>;
 
 export interface FreezePane {
-  rows?: number;
+  /**
+   * Rows kept in view at the top. `"header"` keeps every row down to the header row of the sheet's
+   * first table (its title and group header rows included), so a titled table freezes below its
+   * header rather than below its title.
+   */
+  rows?: number | "header";
   columns?: number;
 }
 
@@ -447,6 +452,9 @@ export interface BufferedWorkbookPlan {
   excelTables: BufferedExcelTablePart[];
   protection?: ResolvedWorkbookProtectionOptions;
   textOverflow?: import("./internal/limits").TextOverflowPolicy;
+  properties?: import("../ooxml/doc-props").WorkbookProperties;
+  /** Optional features the workbook was created with; see `BufferedFeatures`. */
+  features?: import("./internal/features").BufferedFeatures;
 }
 
 export interface StreamWorkbookSink {

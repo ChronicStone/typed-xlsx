@@ -9,7 +9,7 @@ import { toCellRef } from "./cells";
  * raw custom formulas) can never be mistaken for a placeholder.
  */
 const MARK = "\u0000";
-const PLACEHOLDER = new RegExp(`${MARK}(\\$?)(\\d+)${MARK}`, "g");
+const PLACEHOLDER = /* @__PURE__ */ new RegExp(`${MARK}(\\$?)(\\d+)${MARK}`, "g");
 
 /** A same-row reference to `columnIndex`, resolved later against the range's top-left row. */
 export function relativeColumnRef(columnIndex: number, absoluteColumn: boolean) {

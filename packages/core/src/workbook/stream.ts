@@ -1,3 +1,9 @@
+import {
+  assertWorkbookProperties,
+  serializeDocumentProperties,
+  type WorkbookProperties,
+} from "../ooxml/doc-props";
+import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import {
   createFormulaRangeStats,
@@ -144,6 +150,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  resolveSheetViewFreezePane,
   tableBodyRowCount,
   type PositionedTable,
 } from "./internal/layout";
@@ -251,6 +258,7 @@ interface StreamTableFinalization {
     style?: CellStyle;
     totalsStyleIndex?: number;
     width: number;
+    hidden?: boolean;
     summary: ReturnType<typeof normalizeColumnSummary>;
   }>;
   committedLogicalRows: number;
@@ -470,10 +478,15 @@ class StreamTableBuilder<
       /** The table sits on a right-to-left sheet. */
       rightToLeft?: boolean;
       formulaValues?: WorkbookFormulaValues;
+      /** The workbook's zone for Date values. */
+      timeZone?: TimeZone;
     },
   ) {
     this.notes = options?.notes;
-    const selected = applySelection(resolveColumns(schema, context, selection), selection);
+    const selected = applyColumnTimeZones(
+      applySelection(resolveColumns(schema, context, selection), selection),
+      options?.timeZone,
+    );
     assertUniqueColumnIds(tableId, selected);
     const columns =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
@@ -991,6 +1004,7 @@ class StreamTableBuilder<
           ),
         ),
         width: this.state.stats.columnWidths.get(column.id) ?? column.width ?? 8,
+        hidden: column.hidden,
         summary: normalizeColumnSummary(column.summary),
       })),
       committedLogicalRows: this.state.committedLogicalRows,
@@ -1141,6 +1155,7 @@ class StreamSheetBuilder {
     private readonly print?: SheetPrintOptions,
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
     private readonly formulaValues?: WorkbookFormulaValues,
+    private readonly timeZone?: TimeZone,
   ) {}
 
   async table<
@@ -1194,6 +1209,7 @@ class StreamSheetBuilder {
           createSpool: () => this.spoolFactory.create(`${this.name}:${id}:notes`),
         },
         formulaValues: this.formulaValues,
+        timeZone: this.timeZone,
       },
     );
     builder.bindToSheet(this.name, this.hyperlinkBudget);
@@ -1282,6 +1298,8 @@ export class StreamWorkbookBuilder {
   private disposePromise: Promise<void> | undefined;
   private readonly protection: StreamWorkbookProtection | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
+  private readonly timeZone: TimeZone | undefined;
+  private readonly properties: WorkbookProperties | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
@@ -1290,8 +1308,15 @@ export class StreamWorkbookBuilder {
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
     private readonly formulaValues?: WorkbookFormulaValues,
+    timeZone?: TimeZone,
+    properties?: WorkbookProperties,
   ) {
     this.textOverflow = textOverflow;
+    // Validates the zone name now, not when the first table opens.
+    createWallClock(timeZone);
+    this.timeZone = timeZone;
+    assertWorkbookProperties(properties);
+    this.properties = properties;
     this.sharedStrings = createStreamSharedStrings(stringMode);
     this.sink = sink;
     this.protection = protection;
@@ -1304,6 +1329,8 @@ export class StreamWorkbookBuilder {
     stringMode?: StreamStringMode;
     textOverflow?: TextOverflowPolicy;
     formulaValues?: WorkbookFormulaValues;
+    timeZone?: TimeZone;
+    properties?: WorkbookProperties;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
@@ -1312,6 +1339,8 @@ export class StreamWorkbookBuilder {
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
       params.formulaValues,
+      params.timeZone,
+      params.properties,
     );
   }
 
@@ -1335,6 +1364,7 @@ export class StreamWorkbookBuilder {
       setup.print,
       this.noteAuthors,
       this.formulaValues,
+      this.timeZone,
     );
     this.sheets.push(builder);
     return builder;
@@ -1655,6 +1685,7 @@ export class StreamWorkbookBuilder {
         commentCount: noteCount,
         hasFeaturePropertyBag,
         mediaTypes: mediaParts.map((part) => part.mediaType),
+        documentProperties: serializeDocumentProperties(this.properties),
       },
       targetSink,
     );
@@ -1860,7 +1891,7 @@ async function* streamWorksheetXml(
         outline: groupsRows ? { summaryBelow: false } : undefined,
       }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
-      `${writeWorksheetViews(sheet.view)}` +
+      `${writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables))}` +
       writeWorksheetFormatProperties(groupsRows ? 1 : 0) +
       `${writeStreamColumns(positionedTables, extras)}` +
       `<sheetData>`,
@@ -2350,20 +2381,26 @@ function writeStreamColumns(
   extras?: WorksheetExtras,
 ) {
   const columns = new Map<number, number>();
-  for (const column of extras?.columns ?? []) columns.set(column.index, column.width);
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  for (const column of extras?.columns ?? []) {
+    columns.set(column.index, column.width);
+    hidden.set(column.index, false);
+  }
 
   // A pivot below a table shares its columns: the wider one wins, so neither is cut off.
   positionedTables.forEach((positioned) => {
     positioned.table.columns.forEach((column, columnIndex) => {
       const index = positioned.columnOffset + columnIndex;
       columns.set(index, Math.max(columns.get(index) ?? 0, column.width));
+      hidden.set(index, (hidden.get(index) ?? true) && column.hidden === true);
     });
   });
 
   return writeWorksheetColumns(
     [...columns.entries()]
       .sort(([left], [right]) => left - right)
-      .map(([index, width]) => ({ index, width })),
+      .map(([index, width]) => ({ index, width, hidden: hidden.get(index) })),
   );
 }
 

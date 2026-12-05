@@ -1,4 +1,6 @@
 import { storesFormulaValues, type WorkbookFormulaValues } from "./internal/formula-values";
+import { assertWorkbookProperties, type WorkbookProperties } from "../ooxml/doc-props";
+import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { planRows, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
@@ -42,7 +44,7 @@ import type { TableNote } from "./internal/notes";
 import { resolveTableCellPadding, resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
 import { resolveLazyRichText, resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
-import { createChartRefs } from "../chart/refs";
+import { missingCoreFeature, type BufferedFeatures } from "./internal/features";
 import type { ChartPlan, ChartRefs, ChartSpec } from "../chart/types";
 import type { PivotPlan, PivotSpec } from "../pivot/types";
 
@@ -130,7 +132,8 @@ function planTable<
   rightToLeft: boolean | undefined,
   sheetName: string,
   hyperlinkBudget: SheetHyperlinkBudget,
-  formulaValues?: WorkbookFormulaValues,
+  formulaValues: WorkbookFormulaValues | undefined,
+  timeZone: TimeZone | undefined,
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
@@ -139,9 +142,9 @@ function planTable<
     defaults: table.defaults,
     rightToLeft,
   });
-  const selectedColumns = applyColumnSelection(
-    resolveColumns(table.schema, context, table.select),
-    table.select,
+  const selectedColumns = applyColumnTimeZones(
+    applyColumnSelection(resolveColumns(table.schema, context, table.select), table.select),
+    timeZone,
   );
   assertUniqueColumnIds(id, selectedColumns);
   // A native table's headers name its columns, so only a report table's headers are cut.
@@ -282,7 +285,14 @@ class BufferedSheetBuilder {
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
     private readonly formulaValues?: WorkbookFormulaValues,
+    private readonly timeZone?: TimeZone,
+    private readonly features: BufferedFeatures = {},
   ) {}
+
+  private chartRefs() {
+    const charts = this.features.charts ?? missingCoreFeature("Charts and pivot tables");
+    return charts.createRefs(this.name);
+  }
 
   options(options: SheetSetupInput) {
     const setup = resolveSheetSetup(this.name, options);
@@ -303,7 +313,7 @@ class BufferedSheetBuilder {
   }
 
   pivot(id: string, build: (args: { refs: ChartRefs<any, string> }) => PivotSpec) {
-    const spec = build({ refs: createChartRefs(this.name) });
+    const spec = build({ refs: this.chartRefs() });
     if (spec?.kind !== "pivot-spec") {
       throw new Error(`Pivot "${id}": return refs.table(id).pivot({ ... }) from the callback.`);
     }
@@ -312,7 +322,7 @@ class BufferedSheetBuilder {
   }
 
   chart(id: string, build: (args: { refs: ChartRefs<any, string> }) => ChartSpec) {
-    this.charts.push({ id, spec: build({ refs: createChartRefs(this.name) }) });
+    this.charts.push({ id, spec: build({ refs: this.chartRefs() }) });
     return this;
   }
 
@@ -327,6 +337,7 @@ class BufferedSheetBuilder {
         this.name,
         hyperlinkBudget,
         this.formulaValues,
+        this.timeZone,
       ),
     );
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
@@ -350,11 +361,17 @@ export class BufferedWorkbookBuilder {
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly formulaValues: WorkbookFormulaValues | undefined;
+  private readonly timeZone: TimeZone | undefined;
+  private readonly properties: WorkbookProperties | undefined;
+  private readonly features: BufferedFeatures;
 
   static create(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
     formulaValues?: WorkbookFormulaValues;
+    timeZone?: TimeZone;
+    properties?: WorkbookProperties;
+    features?: BufferedFeatures;
   }) {
     return new BufferedWorkbookBuilder(options);
   }
@@ -363,14 +380,29 @@ export class BufferedWorkbookBuilder {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
     formulaValues?: WorkbookFormulaValues;
+    timeZone?: TimeZone;
+    properties?: WorkbookProperties;
+    features?: BufferedFeatures;
   }) {
     this.protection = resolveWorkbookProtection(options?.protection);
     this.textOverflow = options?.textOverflow;
     this.formulaValues = options?.formulaValues;
+    // Validates the zone name now, not when the first table is planned.
+    createWallClock(options?.timeZone);
+    this.timeZone = options?.timeZone;
+    assertWorkbookProperties(options?.properties);
+    this.properties = options?.properties;
+    this.features = options?.features ?? {};
   }
 
   sheet(name: string) {
-    const builder = new BufferedSheetBuilder(name, this.textOverflow, this.formulaValues);
+    const builder = new BufferedSheetBuilder(
+      name,
+      this.textOverflow,
+      this.formulaValues,
+      this.timeZone,
+      this.features,
+    );
     this.sheets.push(builder);
     return builder;
   }
@@ -398,6 +430,8 @@ export class BufferedWorkbookBuilder {
       excelTables,
       protection: this.protection,
       textOverflow: this.textOverflow,
+      ...(this.properties ? { properties: this.properties } : {}),
+      features: this.features,
     };
   }
 

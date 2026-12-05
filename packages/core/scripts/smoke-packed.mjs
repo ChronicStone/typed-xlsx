@@ -47,13 +47,16 @@ try {
   copyFileSync(join(fixtureDir, "smoke.ts"), join(workdir, "smoke.ts"));
   copyFileSync(join(fixtureDir, "smoke.mjs"), join(workdir, "smoke.mjs"));
   copyFileSync(join(fixtureDir, "smoke-browser.ts"), join(workdir, "smoke-browser.ts"));
+  copyFileSync(join(fixtureDir, "smoke-cjs.cts"), join(workdir, "smoke-cjs.cts"));
+  copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
       compilerOptions: {
         noEmit: true,
         strict: true,
-        skipLibCheck: true,
+        // Checks build/index.d.ts itself: it must not need @types/node.
+        skipLibCheck: false,
         module: "esnext",
         moduleResolution: "bundler",
         target: "es2022",
@@ -73,7 +76,7 @@ try {
       "--no-fund",
       tarball,
       `typescript@${typescript}`,
-      // build/index.d.ts mentions Buffer and NodeJS types, so consumers need @types/node.
+      // For smoke.ts, which checks that Node values fit the Node-facing signatures.
       "@types/node@20",
     ],
     workdir,
@@ -108,6 +111,26 @@ try {
     workdir,
   );
 
+  run(
+    `tsc on smoke-cjs.cts with module node16 (typescript@${typescript})`,
+    npx,
+    [
+      "tsc",
+      "--noEmit",
+      "--strict",
+      "--module",
+      "node16",
+      "--moduleResolution",
+      "node16",
+      "--target",
+      "es2022",
+      "--types",
+      "node",
+      "smoke-cjs.cts",
+    ],
+    workdir,
+  );
+
   const runner = {
     node: ["node", ["smoke.mjs"]],
     bun: ["bun", ["smoke.mjs"]],
@@ -115,6 +138,9 @@ try {
   }[runtime];
   if (!runner) throw new Error(`Unknown runtime "${runtime}". Use node, bun or deno.`);
   run(`run smoke.mjs with ${runtime}`, runner[0], runner[1], workdir);
+  if (runtime === "node") {
+    run("require() the package from CommonJS", "node", ["smoke-require.cjs"], workdir);
+  }
 
   console.log("smoke:packed passed");
 } finally {

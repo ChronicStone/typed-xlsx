@@ -330,8 +330,8 @@ export function defineSpreadsheetTheme<TTokens extends object = SpreadsheetTheme
 }
 
 export const spreadsheetThemes = {
-  classic: defineSpreadsheetTheme(),
-  slate: defineSpreadsheetTheme({
+  classic: /* @__PURE__ */ defineSpreadsheetTheme(),
+  slate: /* @__PURE__ */ defineSpreadsheetTheme({
     tokens: {
       colors: {
         titleFill: "020617",
@@ -344,7 +344,7 @@ export const spreadsheetThemes = {
       },
     },
   }),
-  forest: defineSpreadsheetTheme({
+  forest: /* @__PURE__ */ defineSpreadsheetTheme({
     tokens: {
       colors: {
         titleFill: "052E16",
@@ -358,7 +358,7 @@ export const spreadsheetThemes = {
       },
     },
   }),
-  rose: defineSpreadsheetTheme({
+  rose: /* @__PURE__ */ defineSpreadsheetTheme({
     tokens: {
       colors: {
         titleFill: "450A0A",
@@ -372,7 +372,7 @@ export const spreadsheetThemes = {
       },
     },
   }),
-  ocean: defineSpreadsheetTheme({
+  ocean: /* @__PURE__ */ defineSpreadsheetTheme({
     tokens: {
       colors: {
         titleFill: "082F49",

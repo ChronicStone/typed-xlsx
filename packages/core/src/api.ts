@@ -38,6 +38,11 @@ import {
   WebWritableWorkbookSink,
   WorkbookByteStream,
 } from "./workbook/internal/stream-sinks";
+import type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+import type { BufferedFeatures } from "./workbook/internal/features";
+import { fullBufferedFeatures } from "./workbook/internal/full-features";
+import type { TimeZone } from "./time-zone";
+import type { WorkbookProperties } from "./ooxml/doc-props";
 import type { SpreadsheetTheme } from "./styles/theme";
 import type {
   ChartBookAddSheet,
@@ -95,6 +100,28 @@ export interface WorkbookOptions {
    * @defaultValue "all"
    */
   formulaValues?: WorkbookFormulaValues;
+  /**
+   * How `Date` values are written. Excel stores dates without a zone, so a `Date` (an instant) has
+   * to be read in one:
+   *
+   * - `"utc"` (default) writes its UTC date and time. Right for dates built with `Date.UTC()` or
+   *   parsed from `"2026-03-14"`.
+   * - `"local"` writes the runtime's local time. Right for `new Date(2026, 2, 14)` and for database
+   *   drivers that return DATE columns as local midnight, such as `pg` and `mysql2`.
+   * - An IANA name such as `"Europe/Paris"` writes the wall clock in that zone, whatever the
+   *   server's zone.
+   *
+   * A column's own `timeZone` overrides it. `transform`, `style` and `format` callbacks still get the
+   * original `Date`.
+   *
+   * @defaultValue "utc"
+   */
+  timeZone?: TimeZone;
+  /**
+   * File properties shown in Excel's File > Info: title, subject, author, keywords, description,
+   * category, company, created and modified dates. Nothing is written when omitted.
+   */
+  properties?: WorkbookProperties;
 }
 type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
 type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
@@ -244,7 +271,8 @@ export interface Workbook {
    * uncompressed, several times larger. Use {@link toBlob} there.
    */
   toUint8Array(): Uint8Array;
-  toBuffer(): Buffer;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
    * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
@@ -254,6 +282,44 @@ export interface Workbook {
    * @example
    * const url = URL.createObjectURL(await workbook.toBlob());
    */
+  toBlob(): Promise<Blob>;
+  /**
+   * Writes the file at `filePath`, creating missing parent folders. Writes to a temporary file next
+   * to it and renames it when complete, so a failure leaves the previous file untouched.
+   */
+  writeToFile(filePath: string): Promise<void>;
+}
+
+/**
+ * The workbook `createWorkbook()` from `typed-xlsx/core` returns: the same as {@link Workbook}
+ * without charts, pivot tables and sparkline columns, whose code a bundle then leaves out.
+ */
+export interface CoreWorkbook {
+  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  toUint8Array(): Uint8Array;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
+  toBlob(): Promise<Blob>;
+  writeToFile(filePath: string): Promise<void>;
+}
+
+/** A sheet of a {@link CoreWorkbook}: {@link WorkbookSheet} without `chart()` and `pivot()`. */
+export interface CoreWorkbookSheet {
+  table<
+    TSchema extends AnySchemaDefinition,
+    const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
+    const TInput = unknown,
+  >(
+    id: string,
+    input: WorkbookTableOptions<TSchema, TSelection> &
+      TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {
+        schema: TSchema;
+      },
+  ): CoreWorkbookSheet;
+  /** Starts the next sheet of the same workbook. */
+  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  toUint8Array(): Uint8Array;
+  toBuffer(): NodeBufferLike;
   toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
 }
@@ -330,7 +396,8 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
    * uncompressed, several times larger. Use {@link toBlob} there.
    */
   toUint8Array(): Uint8Array;
-  toBuffer(): Buffer;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
    * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
@@ -341,6 +408,10 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
    * const url = URL.createObjectURL(await workbook.toBlob());
    */
   toBlob(): Promise<Blob>;
+  /**
+   * Writes the file at `filePath`, creating missing parent folders. Writes to a temporary file next
+   * to it and renames it when complete, so a failure leaves the previous file untouched.
+   */
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -393,6 +464,28 @@ export interface WorkbookStreamOptions {
    * @defaultValue "all"
    */
   formulaValues?: WorkbookFormulaValues;
+  /**
+   * How `Date` values are written. Excel stores dates without a zone, so a `Date` (an instant) has
+   * to be read in one:
+   *
+   * - `"utc"` (default) writes its UTC date and time. Right for dates built with `Date.UTC()` or
+   *   parsed from `"2026-03-14"`.
+   * - `"local"` writes the runtime's local time. Right for `new Date(2026, 2, 14)` and for database
+   *   drivers that return DATE columns as local midnight, such as `pg` and `mysql2`.
+   * - An IANA name such as `"Europe/Paris"` writes the wall clock in that zone, whatever the
+   *   server's zone.
+   *
+   * A column's own `timeZone` overrides it. `transform`, `style` and `format` callbacks still get the
+   * original `Date`.
+   *
+   * @defaultValue "utc"
+   */
+  timeZone?: TimeZone;
+  /**
+   * File properties shown in Excel's File > Info: title, subject, author, keywords, description,
+   * category, company, created and modified dates. Nothing is written when omitted.
+   */
+  properties?: WorkbookProperties;
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
@@ -569,14 +662,32 @@ export interface WorkbookSheetStream {
   ): PivotChartSource<TShape["pie"]>;
 }
 
-export interface WorkbookStream {
+/**
+ * `[Symbol.asyncDispose]()` when the TypeScript lib declares `Symbol.asyncDispose` (`lib: ["esnext"]`,
+ * `esnext.disposable` or `@types/node`), so `await using` type-checks; nothing otherwise.
+ */
+export type WorkbookStreamAsyncDisposable = typeof Symbol extends {
+  readonly asyncDispose: infer TKey extends symbol;
+}
+  ? { [K in TKey]: () => Promise<void> }
+  : object;
+
+/**
+ * A streaming workbook. With `await using workbook = createWorkbookStream()`, leaving the scope
+ * before an output method has started (a commit threw, the request was aborted) removes the
+ * temporary spool files, like `dispose()`. Once an output method has started, the output cleans up
+ * when it finishes or fails, so returning `new Response(workbook.toReadableStream())` from inside
+ * the scope is safe.
+ */
+export interface WorkbookStream extends WorkbookStreamAsyncDisposable {
   sheet(name: string, options?: WorkbookStreamSheetOptions): WorkbookSheetStream;
+  /** Closes the tables and removes the temporary spool files. Safe to call more than once. */
   dispose(): Promise<void>;
   writeToFile(filePath: string): Promise<void>;
   pipeTo(stream: WritableStream<Uint8Array>): Promise<void>;
-  pipeToNode(stream: NodeJS.WritableStream): Promise<void>;
+  pipeToNode(stream: NodeWritableLike): Promise<void>;
   toReadableStream(): ReadableStream<Uint8Array>;
-  toNodeReadable(): NodeJS.ReadableStream;
+  toNodeReadable(): NodeReadableLike;
 }
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -778,11 +889,15 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
 class PublicWorkbook implements Workbook {
   private readonly workbook: BufferedWorkbookBuilder;
 
-  constructor(options: WorkbookOptions = {}) {
+  // `features` has no default: a default here would put every optional feature in every bundle.
+  constructor(options: WorkbookOptions, features: BufferedFeatures) {
     this.workbook = BufferedWorkbookBuilder.create({
       protection: options.protection,
       textOverflow: options.textOverflow,
       formulaValues: options.formulaValues,
+      timeZone: options.timeZone,
+      properties: options.properties,
+      features,
     });
   }
 
@@ -810,7 +925,7 @@ class PublicWorkbook implements Workbook {
       );
     }
 
-    return Buffer.from(this.toUint8Array());
+    return Buffer.from(this.toUint8Array()) as NodeBufferLike;
   }
 
   async toBlob() {
@@ -820,13 +935,18 @@ class PublicWorkbook implements Workbook {
   }
 
   async writeToFile(filePath: string) {
-    const { writeFile } = await importNodeFsPromises().catch((cause) => {
-      throw new Error(
-        "writeToFile() needs a filesystem (node:fs). In browsers and Workers use await toBlob() or toReadableStream().",
-        { cause },
-      );
-    });
-    await writeFile(filePath, this.toBuffer());
+    // Built first: a workbook that fails to build never touches the target.
+    const bytes = this.toUint8Array();
+    // Same path as the stream builder: parent folders created, written to a temp file next to the
+    // target and renamed on success, the temp file removed on failure.
+    const sink = new LazyFileWorkbookSink(filePath);
+    try {
+      await sink.write(bytes);
+      await sink.close();
+    } catch (error) {
+      await sink.abort(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
   }
 }
 
@@ -872,11 +992,26 @@ class WorkbookSheetStreamAdapter implements WorkbookSheetStream {
   }
 }
 
+// Read at call time: runtimes without explicit resource management have no such symbol.
+function asyncDisposeSymbol() {
+  return (Symbol as { asyncDispose?: symbol }).asyncDispose;
+}
+
 class PublicWorkbookStream implements WorkbookStream {
   private readonly workbook: StreamWorkbookBuilder;
   private outputStarted = false;
+  // Assigned in the constructor, only where the runtime has Symbol.asyncDispose.
+  declare [Symbol.asyncDispose]: () => Promise<void>;
 
   constructor(options: WorkbookStreamOptions = {}) {
+    const disposeSymbol = asyncDisposeSymbol();
+    if (disposeSymbol) {
+      Object.defineProperty(this, disposeSymbol, {
+        value: () => this.disposeUnlessOutputStarted(),
+        configurable: true,
+      });
+    }
+
     const spoolFactory =
       options.tempStorage === "memory"
         ? new MemorySpoolFactory()
@@ -889,6 +1024,8 @@ class PublicWorkbookStream implements WorkbookStream {
       protection: options.protection,
       textOverflow: options.textOverflow,
       formulaValues: options.formulaValues,
+      timeZone: options.timeZone,
+      properties: options.properties,
     });
   }
 
@@ -900,6 +1037,12 @@ class PublicWorkbookStream implements WorkbookStream {
     await this.workbook.dispose();
   }
 
+  // An output that has started owns cleanup: it releases the spool when it finishes or fails.
+  private async disposeUnlessOutputStarted() {
+    if (this.outputStarted) return;
+    await this.workbook.dispose();
+  }
+
   async writeToFile(filePath: string) {
     await this.finalizeWith(new LazyFileWorkbookSink(filePath));
   }
@@ -908,7 +1051,7 @@ class PublicWorkbookStream implements WorkbookStream {
     await this.finalizeWith(new WebWritableWorkbookSink(stream));
   }
 
-  async pipeToNode(stream: NodeJS.WritableStream) {
+  async pipeToNode(stream: NodeWritableLike) {
     await this.finalizeWith(new NodeWritableWorkbookSink(stream));
   }
 
@@ -1026,7 +1169,12 @@ export function defineColumns<
 }
 
 export function createWorkbook(options?: WorkbookOptions): Workbook {
-  return new PublicWorkbook(options);
+  return new PublicWorkbook(options ?? {}, fullBufferedFeatures);
+}
+
+/** `createWorkbook()` of `typed-xlsx/core`: no charts, pivot tables or sparkline columns. */
+export function createCoreWorkbook(options?: WorkbookOptions): CoreWorkbook {
+  return new PublicWorkbook(options ?? {}, {}) as CoreWorkbook;
 }
 
 export function createWorkbookStream(options?: WorkbookStreamOptions): WorkbookStream {

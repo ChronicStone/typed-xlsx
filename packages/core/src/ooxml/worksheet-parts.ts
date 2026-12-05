@@ -18,6 +18,7 @@ import { formulaText, xmlElement, xmlSelfClosing, xstring } from "./xml";
 export interface WorksheetColumnDefinition {
   index: number;
   width: number;
+  hidden?: boolean;
 }
 
 export interface WorksheetMergeRange {
@@ -168,6 +169,7 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
         max: column.index + 1,
         width: Math.min(Math.max(column.width + 5, 1), EXCEL_MAX_COLUMN_WIDTH),
         customWidth: 1,
+        hidden: column.hidden ? 1 : undefined,
       }),
     ),
   );
@@ -360,9 +362,10 @@ export function partitionWorksheetHyperlinks(hyperlinks: WorksheetHyperlink[]) {
 }
 
 function writeFreezePane(freezePane: FreezePane) {
-  const rows = freezePane.rows ?? 0;
+  // "header" is resolved against the sheet's tables before this point.
+  const rows = typeof freezePane.rows === "number" ? freezePane.rows : 0;
   const columns = freezePane.columns ?? 0;
-  const topLeftCell = `${toWorksheetCol(freezePane.columns ?? 0)}${(freezePane.rows ?? 0) + 1}`;
+  const topLeftCell = `${toWorksheetCol(columns)}${rows + 1}`;
   const activePane =
     rows > 0 && columns > 0 ? "bottomRight" : columns > 0 ? "topRight" : "bottomLeft";
 

@@ -1,10 +1,11 @@
+import type { NodeReadableLike, NodeWritableLike } from "../../node-types";
 import type { StreamWorkbookSink } from "../types";
 
 const nodeStreamSpecifier = `${"node:"}stream`;
 
 type NodeReadableModule = {
   Readable: {
-    from(source: AsyncIterable<Uint8Array>): NodeJS.ReadableStream;
+    from(source: AsyncIterable<Uint8Array>): NodeReadableLike;
   };
 };
 
@@ -54,14 +55,8 @@ const STREAM_CANCELLED_MESSAGE = "The workbook stream was cancelled by its reade
 // Number of queued chunks after which write() waits for the reader.
 const BYTE_STREAM_HIGH_WATER_MARK = 16;
 
-type DestroyableWritable = NodeJS.WritableStream & {
-  destroyed?: boolean;
-  writableEnded?: boolean;
-  destroy?(error?: Error): unknown;
-};
-
 export class NodeWritableWorkbookSink implements StreamWorkbookSink {
-  constructor(private readonly writable: DestroyableWritable) {}
+  constructor(private readonly writable: NodeWritableLike) {}
 
   async write(chunk: Uint8Array) {
     const writable = this.writable;
@@ -258,7 +253,7 @@ export class WorkbookByteStream implements StreamWorkbookSink, AsyncIterable<Uin
     }
   }
 
-  toNodeReadable(): NodeJS.ReadableStream {
+  toNodeReadable(): NodeReadableLike {
     const { Readable } = getNodeReadableModule();
     return Readable.from(this);
   }
