@@ -495,10 +495,16 @@ export class StylesCollector {
 }
 
 function serializeDxf(style: DifferentialStyle) {
+  // CT_Dxf order: font, numFmt, fill, alignment, protection, border. Excel repairs the file when
+  // the children are out of order.
   const children = [] as string[];
 
   if (style.font) {
     children.push(serializeFont(style.font));
+  }
+
+  if (style.numFmt) {
+    children.push(xmlSelfClosing("numFmt", { numFmtId: 0, formatCode: style.numFmt }));
   }
 
   if (style.fill) {
@@ -508,16 +514,12 @@ function serializeDxf(style: DifferentialStyle) {
     }
   }
 
-  if (style.border) {
-    children.push(serializeBorder(style.border));
-  }
-
-  if (style.numFmt) {
-    children.push(xmlSelfClosing("numFmt", { numFmtId: 0, formatCode: style.numFmt }));
-  }
-
   if (style.alignment) {
     children.push(serializeAlignment(style as CellStyle));
+  }
+
+  if (style.border) {
+    children.push(serializeBorder(style.border));
   }
 
   return xmlElement("dxf", undefined, children);
