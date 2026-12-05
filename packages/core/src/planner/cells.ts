@@ -46,6 +46,9 @@ export function createReferenceRowsByColumnId(
   );
 }
 
+/** Reads as unknown to the evaluator: a formula cell with no stored value. */
+const NOT_PLANNED = formulaCell("");
+
 export function createFormulaEvaluationContext<T extends object>(params: {
   columns: ResolvedColumn<T>[];
   valuesByColumnId: Map<string, CellData[]>;
@@ -55,7 +58,8 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   const getColumnValue = (columnId: string): CellData => {
     const values = params.valuesByColumnId.get(columnId);
     if (!values) {
-      return undefined;
+      // A column to the right of the formula is planned later: its value is not known yet.
+      return NOT_PLANNED;
     }
 
     const index = params.seriesModeByColumnId.get(columnId) === "expanded" ? params.subRowIndex : 0;
@@ -65,7 +69,7 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   return {
     getColumnValue,
     getColumnSeries(columnId) {
-      return params.valuesByColumnId.get(columnId) ?? [];
+      return params.valuesByColumnId.get(columnId) ?? [NOT_PLANNED];
     },
     getScopeValues(scopeId) {
       return resolveFormulaScopeColumns(params.columns, scopeId).map((column) =>

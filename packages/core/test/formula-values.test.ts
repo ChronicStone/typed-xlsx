@@ -180,3 +180,46 @@ describe("stored formula values: builders and edge cases", () => {
     expect(formulaCells(xml)).toEqual(formulaCells(bufferedSheet()));
   });
 });
+
+describe("stored formula values: column order", () => {
+  type Order = { qty: number; price: number };
+  // The formula sits left of the column it reads, which is planned after it.
+  const leftOfInput = createExcelSchema<Order>()
+    .column("qty", { header: "Qty", accessor: "qty" })
+    .column("total", {
+      header: "Total",
+      formula: ({ refs }) => refs.column("qty").mul(refs.column("price")),
+    })
+    .column("price", { header: "Price", accessor: "price" })
+    .build();
+  const tableSchema = createExcelSchema<Order>({ mode: "excel-table" })
+    .column("qty", { header: "Qty", accessor: "qty" })
+    .column("total", {
+      header: "Total",
+      formula: ({ refs }) => refs.column("qty").mul(refs.column("price")),
+    })
+    .column("price", { header: "Price", accessor: "price" })
+    .build();
+
+  it.each([
+    ["report", leftOfInput],
+    ["excel-table", tableSchema],
+  ])("never stores a value computed from a column not planned yet (%s)", async (_mode, schema) => {
+    const buffered = createWorkbook();
+    buffered
+      .sheet("S")
+      .table("t", { schema: schema as typeof leftOfInput, rows: [{ qty: 3, price: 2 }] });
+    const stream = createWorkbookStream({ tempStorage: "memory" });
+    const table = await stream.sheet("S").table("t", { schema: schema as typeof leftOfInput });
+    await table.commit({ rows: [{ qty: 3, price: 2 }] });
+    for (const bytes of [
+      buffered.toUint8Array(),
+      new Uint8Array(await new Response(stream.toReadableStream()).arrayBuffer()),
+    ]) {
+      const xml = readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/worksheets/sheet1.xml");
+      const cell = /<c r="B2"[^>]*><f>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?<\/c>/.exec(xml);
+      expect(cell).not.toBeNull();
+      expect(cell![1]).toBeUndefined();
+    }
+  });
+});
