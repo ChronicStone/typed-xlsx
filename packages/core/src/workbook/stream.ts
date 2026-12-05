@@ -166,7 +166,7 @@ import {
   writeFeaturePropertyBagXml,
 } from "../ooxml/feature-property-bag";
 import type { ImageMediaType } from "../image/types";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -2219,6 +2219,8 @@ function serializeSummaryCell(
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
 ) {
+  // A reducer can return a bigint; one too large for a number is written as text.
+  if (typeof value === "bigint") value = bigintCellValue(value);
   if (typeof value === "string") {
     return serializeInlineStringCell(
       rowNumber - 1,
@@ -2242,7 +2244,10 @@ function serializeSummaryCell(
 }
 
 const tablelessSharedStrings: SharedStringsCollector = {
-  add: () => 0,
+  // Every string is written inline here; an index would point at a string that doesn't exist.
+  add: () => {
+    throw new Error("A string reached the shared-string table while strings are written inline.");
+  },
   count: () => 0,
   references: () => 0,
   values: () => [],

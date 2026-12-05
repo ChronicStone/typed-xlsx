@@ -43,3 +43,12 @@ export function getCellPrimitiveValue(value: CellData): PrimitiveCellValue {
   if (isFormulaCell(value)) return value.value ?? null;
   return isRichText(value) ? value.text : value;
 }
+
+/**
+ * A bigint Excel can hold exactly is written as a number. A larger one would lose digits as a
+ * number (Excel keeps 15 significant digits), so it is written as text.
+ */
+export function bigintCellValue(value: bigint): number | string {
+  const asNumber = Number(value);
+  return Number.isSafeInteger(asNumber) ? asNumber : value.toString();
+}

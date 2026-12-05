@@ -3,7 +3,7 @@ import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstrin
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
-import { isFormulaCell, type CellData } from "../cell-data";
+import { bigintCellValue, isFormulaCell, type CellData } from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
 import { toArgbColor } from "../styles/color";
@@ -48,10 +48,8 @@ function toWritableValue(
         );
       }
       return value;
-    case "bigint": {
-      const asNumber = Number(value);
-      return Number.isSafeInteger(asNumber) ? asNumber : value.toString();
-    }
+    case "bigint":
+      return bigintCellValue(value);
     case "object":
       if (value instanceof Date) return value;
       break;
