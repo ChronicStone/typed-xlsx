@@ -261,3 +261,13 @@ describe("ZipBuilder", () => {
     expect(Buffer.from(unzipSync(bytes)["a.xml"]!).toString()).toBe(xml);
   });
 });
+
+describe("ZipBuilder limits", () => {
+  it("names the part-count limit when a workbook has 65,535 parts", () => {
+    const zip = new ZipBuilder();
+    for (let index = 0; index < 0xffff; index += 1) zip.add(`p${index}.xml`, new Uint8Array(1));
+    expect(() => zip.build()).toThrow(
+      /65,535 parts, more than the 65,534 createWorkbook\(\) can write\. Use createWorkbookStream\(\)/,
+    );
+  });
+});

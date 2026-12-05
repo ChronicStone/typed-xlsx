@@ -296,9 +296,14 @@ function layoutZip(prepared: PreparedZipEntry[]) {
     centralSize += 46 + entry.path.length;
   }
 
-  // The in-memory builder writes 32-bit sizes and offsets only. A workbook this large is a
-  // streamed one (`createWorkbookStream`), whose writer switches to ZIP64.
-  if (localSize + centralSize > MAX_UINT32 - 1 || prepared.length >= MAX_UINT16) {
+  // The in-memory builder writes 32-bit sizes and offsets and a 16-bit part count only. A workbook
+  // this large is a streamed one (`createWorkbookStream`), whose writer switches to ZIP64.
+  if (prepared.length >= MAX_UINT16) {
+    throw new Error(
+      `The workbook would have ${prepared.length.toLocaleString("en-US")} parts, more than the ${(MAX_UINT16 - 1).toLocaleString("en-US")} createWorkbook() can write. Use createWorkbookStream(), which writes ZIP64 archives.`,
+    );
+  }
+  if (localSize + centralSize > MAX_UINT32 - 1) {
     throw new Error(
       "The workbook would be larger than 4 GiB, which createWorkbook() cannot write. Use createWorkbookStream(), which writes ZIP64 archives.",
     );
