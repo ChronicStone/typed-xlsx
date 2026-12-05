@@ -650,19 +650,20 @@ class StreamTableBuilder<
           startingRowIndex: headerRows + this.state.committedPhysicalRows,
           sharedStrings: this.sharedStrings,
           textOverflow: this.textOverflow,
-          styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) =>
-            rowStyles.map((style, columnIndex) =>
+          styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) => {
+            const rowValue = (index: number) => {
+              const values = expanded.valuesByColumn[index];
+              return values?.[subRowIndex] ?? values?.[0];
+            };
+            return rowStyles.map((style, columnIndex) =>
               this.bodyStyles.resolve(columnIndex, {
                 style,
-                hyperlink: expanded.hyperlinksByColumn[columnIndex]?.[subRowIndex],
+                hyperlink: expanded.hyperlinksByColumn?.[columnIndex]?.[subRowIndex],
                 value: expanded.valuesByColumn[columnIndex]?.[subRowIndex],
-                rowValue: (index) => {
-                  const values = expanded.valuesByColumn[index];
-                  return values?.[subRowIndex] ?? values?.[0];
-                },
+                rowValue,
               }),
-            ),
-          ),
+            );
+          }),
           rowHeight: this.state.defaults?.rowHeight,
           subRowGroups: this.state.subRowGroups,
           fontOfStyle: this.fontOfStyle,
@@ -805,7 +806,7 @@ class StreamTableBuilder<
    * written, or as a `HYPERLINK()` formula in its cell, which keeps nothing.
    */
   private routeHyperlinks(expanded: ReturnType<typeof expandCommittedRow<T>>) {
-    expanded.hyperlinksByColumn.forEach((links, columnIndex) => {
+    expanded.hyperlinksByColumn?.forEach((links, columnIndex) => {
       links.forEach((hyperlink, subRowIndex) => {
         if (!hyperlink) return;
         const column = this.state.columns[columnIndex]!;

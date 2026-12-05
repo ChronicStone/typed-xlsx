@@ -12,10 +12,9 @@ import type { SharedStringsCollector } from "../ooxml/shared-strings";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell } from "../ooxml/cells";
-import { xmlElement } from "../ooxml/xml";
 import {
   resolveSubRowOutline,
-  worksheetRowOutlineAttributes,
+  writeWorksheetRow,
   type SubRowGroups,
 } from "../ooxml/worksheet-parts";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
@@ -58,7 +57,7 @@ interface ExpandedRow<T extends object> {
   row: T;
   sourceRowIndex: number;
   valuesByColumn: CellData[][];
-  hyperlinksByColumn: Array<Array<PlannedHyperlink | undefined>>;
+  hyperlinksByColumn?: Array<Array<PlannedHyperlink | undefined>>;
   imagesByColumn?: Array<Array<PlannedImage | undefined>>;
   imageUrlsByColumn?: Array<Array<PlannedImageUrl | undefined>>;
   notesByColumn?: Array<Array<ResolvedCellNote | undefined>>;
@@ -134,6 +133,25 @@ function tableFormulasAllCompile<T extends object>(
   return entry.allSingleRow;
 }
 
+/** Which per-cell extras a table's columns use, so rows skip the work for the others. */
+const columnFeaturesCache = new WeakMap<
+  object,
+  { hyperlinks: boolean; images: boolean; notes: boolean }
+>();
+
+function getColumnFeatures<T extends object>(columns: ResolvedColumn<T>[]) {
+  let features = columnFeaturesCache.get(columns);
+  if (!features) {
+    features = {
+      hyperlinks: columns.some((column) => column.hyperlink !== undefined),
+      images: columns.some((column) => column.image !== undefined),
+      notes: columns.some((column) => column.note !== undefined),
+    };
+    columnFeaturesCache.set(columns, features);
+  }
+  return features;
+}
+
 export function expandCommittedRow<T extends object>(
   columns: ResolvedColumn<T>[],
   row: T,
@@ -145,6 +163,7 @@ export function expandCommittedRow<T extends object>(
   textOverflow?: TextOverflowPolicy,
 ) {
   let height = 1;
+  const features = getColumnFeatures(columns);
   const accessorScope: AccessorRowScope = {};
   const resolvedCellsByColumn = columns.map((column) => {
     const rawValue = column.formula
@@ -161,22 +180,26 @@ export function expandCommittedRow<T extends object>(
           ctx,
         })
       : ((rawValue ?? column.defaultValue ?? null) as PrimitiveCellValue | PrimitiveCellValue[]);
-    const image = resolveColumnImage({
-      column,
-      row,
-      rowIndex: sourceRowIndex,
-      subRowIndex: 0,
-      sourceValue: rawValue,
-      ctx,
-    });
-    const imageUrl = resolveColumnImageUrl({
-      column,
-      row,
-      rowIndex: sourceRowIndex,
-      subRowIndex: 0,
-      sourceValue: rawValue,
-      ctx,
-    });
+    const image = column.image
+      ? resolveColumnImage({
+          column,
+          row,
+          rowIndex: sourceRowIndex,
+          subRowIndex: 0,
+          sourceValue: rawValue,
+          ctx,
+        })
+      : undefined;
+    const imageUrl = column.image
+      ? resolveColumnImageUrl({
+          column,
+          row,
+          rowIndex: sourceRowIndex,
+          subRowIndex: 0,
+          sourceValue: rawValue,
+          ctx,
+        })
+      : undefined;
     const values = clipCellDataText(
       resolveColumnCellValues({
         column,
@@ -324,22 +347,28 @@ export function expandCommittedRow<T extends object>(
     valuesByColumnId.set(column.id, values);
     return values;
   });
-  const hyperlinksByColumn = columns.map((column) =>
-    Array.from({ length: height }, (_, subRowIndex) =>
-      resolveCellHyperlink({ column, row, rowIndex: sourceRowIndex, subRowIndex, ctx }),
-    ),
-  );
-  const imagesByColumn = columns.map((_column, columnIndex) =>
-    Array.from({ length: height }, (_, subRowIndex) =>
-      subRowIndex === 0 ? resolvedCellsByColumn[columnIndex]!.image : undefined,
-    ),
-  );
-  const imageUrlsByColumn = columns.map((_column, columnIndex) =>
-    Array.from({ length: height }, (_, subRowIndex) =>
-      subRowIndex === 0 ? resolvedCellsByColumn[columnIndex]!.imageUrl : undefined,
-    ),
-  );
-  const notesByColumn = columns.some((column) => column.note !== undefined)
+  const hyperlinksByColumn = features.hyperlinks
+    ? columns.map((column) =>
+        Array.from({ length: height }, (_, subRowIndex) =>
+          resolveCellHyperlink({ column, row, rowIndex: sourceRowIndex, subRowIndex, ctx }),
+        ),
+      )
+    : undefined;
+  const imagesByColumn = features.images
+    ? columns.map((_column, columnIndex) =>
+        Array.from({ length: height }, (_, subRowIndex) =>
+          subRowIndex === 0 ? resolvedCellsByColumn[columnIndex]!.image : undefined,
+        ),
+      )
+    : undefined;
+  const imageUrlsByColumn = features.images
+    ? columns.map((_column, columnIndex) =>
+        Array.from({ length: height }, (_, subRowIndex) =>
+          subRowIndex === 0 ? resolvedCellsByColumn[columnIndex]!.imageUrl : undefined,
+        ),
+      )
+    : undefined;
+  const notesByColumn = features.notes
     ? columns.map((column, columnIndex) =>
         Array.from({ length: height }, (_, subRowIndex) =>
           // A single value is merged across the record's rows: its note goes on the first one.
@@ -365,15 +394,18 @@ export function expandCommittedRow<T extends object>(
     const rowValues = valuesByColumn.map((values) =>
       getCellPrimitiveValue(values[subRowIndex] ?? null),
     );
-    const imageHeight = Math.max(
-      ...imagesByColumn.map((images) =>
-        images[subRowIndex] ? imageHeightToPoints(images[subRowIndex]!) : 0,
-      ),
-      ...imageUrlsByColumn.map((images) =>
-        images[subRowIndex] ? imageUrlHeightToPoints(images[subRowIndex]!) : 0,
-      ),
-      0,
-    );
+    const imageHeight =
+      imagesByColumn && imageUrlsByColumn
+        ? Math.max(
+            ...imagesByColumn.map((images) =>
+              images[subRowIndex] ? imageHeightToPoints(images[subRowIndex]!) : 0,
+            ),
+            ...imageUrlsByColumn.map((images) =>
+              images[subRowIndex] ? imageUrlHeightToPoints(images[subRowIndex]!) : 0,
+            ),
+            0,
+          )
+        : 0;
     return Math.max(estimateRowHeight(rowValues, stylesByRow[subRowIndex]!), imageHeight);
   });
 
@@ -408,34 +440,29 @@ export function appendExpandedRowXml<T extends object>(params: {
 
   for (let subRowIndex = 0; subRowIndex < params.expandedRow.height; subRowIndex += 1) {
     const physicalRowIndex = params.startingRowIndex + subRowIndex;
-    const cells = params.columns.map((column, columnIndex) =>
-      serializeCell(
+    let cells = "";
+    for (let columnIndex = 0; columnIndex < params.columns.length; columnIndex += 1) {
+      cells += serializeCell(
         physicalRowIndex,
         (params.columnOffset ?? 0) + columnIndex,
         params.expandedRow.valuesByColumn[columnIndex]?.[subRowIndex] ?? null,
         params.sharedStrings,
         params.styleIndexesByRow?.[subRowIndex]?.[columnIndex],
-        params.expandedRow.hyperlinksByColumn[columnIndex]?.[subRowIndex],
+        params.expandedRow.hyperlinksByColumn?.[columnIndex]?.[subRowIndex],
         params.textOverflow,
         params.fontOfStyle,
-      ),
-    );
+      );
+    }
 
     const rowHeight = clampRowHeight(
       Math.max(params.expandedRow.physicalRowHeights[subRowIndex] ?? 0, params.rowHeight ?? 0),
     );
     fragments.push(
-      xmlElement(
-        "row",
-        {
-          r: physicalRowIndex + 1,
-          ht: rowHeight,
-          customHeight: 1,
-          ...worksheetRowOutlineAttributes(
-            resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
-          ),
-        },
+      writeWorksheetRow(
+        physicalRowIndex + 1,
+        rowHeight,
         cells,
+        resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
       ),
     );
   }
@@ -456,22 +483,25 @@ export function updateColumnWidthStats<T extends object>(params: {
       return;
     }
     const paddingWidth = params.paddingWidths?.get(column.id) ?? 0;
-    const measured = Math.max(
-      ...(params.expandedRow.valuesByColumn[columnIndex] ?? []).map((value) =>
+    const numFmt = staticColumnNumFmt(column);
+    // Runs for every cell, so it loops rather than spreading into Math.max.
+    let measured = 0;
+    for (const value of params.expandedRow.valuesByColumn[columnIndex] ?? []) {
+      measured = Math.max(
+        measured,
         withPaddingWidth(
-          measurePrimitiveValue(getCellPrimitiveValue(value), staticColumnNumFmt(column)),
+          measurePrimitiveValue(getCellPrimitiveValue(value), numFmt),
           value,
           paddingWidth,
         ),
-      ),
-      ...(params.expandedRow.imagesByColumn?.[columnIndex] ?? []).map((image) =>
-        image ? imageWidthToColumnWidth(image) : 0,
-      ),
-      ...(params.expandedRow.imageUrlsByColumn?.[columnIndex] ?? []).map((image) =>
-        image ? imageUrlWidthToColumnWidth(image) : 0,
-      ),
-      0,
-    );
+      );
+    }
+    for (const image of params.expandedRow.imagesByColumn?.[columnIndex] ?? []) {
+      if (image) measured = Math.max(measured, imageWidthToColumnWidth(image));
+    }
+    for (const image of params.expandedRow.imageUrlsByColumn?.[columnIndex] ?? []) {
+      if (image) measured = Math.max(measured, imageUrlWidthToColumnWidth(image));
+    }
     const current = params.widths.get(column.id) ?? 0;
     params.widths.set(
       column.id,
