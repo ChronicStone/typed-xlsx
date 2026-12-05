@@ -870,7 +870,15 @@ class StreamTableBuilder<
         const hyperlink = links?.[subRowIndex];
         if (!hyperlink) return;
         const column = this.state.columns[columnIndex]!;
-        if (routeHyperlink(this.hyperlinkBudget, hyperlink, this.sheetName, column.id) === "link") {
+        if (
+          routeHyperlink(
+            this.hyperlinkBudget,
+            hyperlink,
+            this.sheetName,
+            column.id,
+            this.state.committedPhysicalRows + subRowIndex + 1,
+          ) === "link"
+        ) {
           this.state.hyperlinks.push({
             ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
             target: hyperlink.target,
