@@ -17,6 +17,7 @@ import { formulaText, xmlElement, xmlSelfClosing, xstring } from "./xml";
 export interface WorksheetColumnDefinition {
   index: number;
   width: number;
+  hidden?: boolean;
 }
 
 export interface WorksheetMergeRange {
@@ -157,6 +158,7 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
         max: column.index + 1,
         width: Math.min(Math.max(column.width + 5, 1), EXCEL_MAX_COLUMN_WIDTH),
         customWidth: 1,
+        hidden: column.hidden ? 1 : undefined,
       }),
     ),
   );

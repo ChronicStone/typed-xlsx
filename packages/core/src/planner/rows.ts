@@ -468,6 +468,7 @@ export function resolveColumns<T extends object>(
     groupPath: Array<{ id: string; headerLabel: string }>,
     dynamicPath: string[],
     ancestorIncluded: boolean,
+    ancestorHidden = false,
   ) {
     for (const node of nodes) {
       if (exclude?.has(node.id)) {
@@ -503,6 +504,7 @@ export function resolveColumns<T extends object>(
           scopeIds: [...groupPath.map((group) => group.id), ...dynamicPath],
           ...(totalsRow ? { totalsRow } : {}),
           ...(validation ? { validation: resolveValidationRule(validation, textContext) } : {}),
+          ...(ancestorHidden ? { hidden: true } : {}),
         } as ResolvedColumn<T>);
         continue;
       }
@@ -521,6 +523,7 @@ export function resolveColumns<T extends object>(
           ],
           dynamicPath,
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden || node.hidden === true,
         );
         continue;
       }
@@ -536,6 +539,7 @@ export function resolveColumns<T extends object>(
           groupPath,
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),
+          ancestorHidden,
         );
       }
     }

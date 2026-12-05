@@ -238,6 +238,7 @@ interface StreamTableFinalization {
     style?: CellStyle;
     totalsStyleIndex?: number;
     width: number;
+    hidden?: boolean;
     summary: ReturnType<typeof normalizeColumnSummary>;
   }>;
   committedLogicalRows: number;
@@ -929,6 +930,7 @@ class StreamTableBuilder<
           ),
         ),
         width: this.state.stats.columnWidths.get(column.id) ?? column.width ?? 8,
+        hidden: column.hidden,
         summary: normalizeColumnSummary(column.summary),
       })),
       committedLogicalRows: this.state.committedLogicalRows,
@@ -2290,20 +2292,26 @@ function writeStreamColumns(
   extras?: WorksheetExtras,
 ) {
   const columns = new Map<number, number>();
-  for (const column of extras?.columns ?? []) columns.set(column.index, column.width);
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  for (const column of extras?.columns ?? []) {
+    columns.set(column.index, column.width);
+    hidden.set(column.index, false);
+  }
 
   // A pivot below a table shares its columns: the wider one wins, so neither is cut off.
   positionedTables.forEach((positioned) => {
     positioned.table.columns.forEach((column, columnIndex) => {
       const index = positioned.columnOffset + columnIndex;
       columns.set(index, Math.max(columns.get(index) ?? 0, column.width));
+      hidden.set(index, (hidden.get(index) ?? true) && column.hidden === true);
     });
   });
 
   return writeWorksheetColumns(
     [...columns.entries()]
       .sort(([left], [right]) => left - right)
-      .map(([index, width]) => ({ index, width })),
+      .map(([index, width]) => ({ index, width, hidden: hidden.get(index) })),
   );
 }
 

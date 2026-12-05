@@ -699,13 +699,17 @@ function mergeWorksheetColumns(
   // Tables stacked on one sheet and pivots below a table share worksheet columns. Excel needs one
   // non-overlapping <col> per column, so the widest definition wins and neither is cut off.
   const widths = new Map<number, number>();
-  for (const column of [...columns, ...(extras?.columns ?? [])]) {
+  // A worksheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  const all: WorksheetColumnDefinition[] = [...columns, ...(extras?.columns ?? [])];
+  for (const column of all) {
     widths.set(column.index, Math.max(widths.get(column.index) ?? 0, column.width));
+    hidden.set(column.index, (hidden.get(column.index) ?? true) && column.hidden === true);
   }
 
   return [...widths.entries()]
     .sort(([left], [right]) => left - right)
-    .map(([index, width]) => ({ index, width }));
+    .map(([index, width]) => ({ index, width, hidden: hidden.get(index) }));
 }
 
 function buildWorksheetColumns(
@@ -717,6 +721,7 @@ function buildWorksheetColumns(
       return {
         index: positioned.columnOffset + columnIndex,
         width,
+        hidden: column.hidden,
       };
     }),
   );

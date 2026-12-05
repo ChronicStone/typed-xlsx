@@ -416,6 +416,11 @@ export interface ColumnDefinition<
    * `"local"`, or an IANA name such as `"Europe/Paris"`.
    */
   timeZone?: TimeZone;
+  /**
+   * Hides the column in Excel. Its cells are still written, so formulas, filters, summaries, charts
+   * and pivots read them, and the reader can unhide it.
+   */
+  hidden?: boolean;
 }
 
 type AccessorColumnInput<
@@ -1403,6 +1408,7 @@ export interface GroupDefinition<
   id: TId;
   kind: "group";
   children: SchemaNode<T, TContext>[];
+  hidden?: boolean;
 }
 
 export interface DynamicDefinition<
@@ -1489,6 +1495,8 @@ export type SchemaKindOf<TSchema> =
 interface GroupOptions<TContext extends SchemaContext> {
   header?: LazyText<SchemaTextContext<TContext>>;
   condition?: StructureConditionDefinition<TContext>;
+  /** Hides every column of the group in Excel; see the column option `hidden`. */
+  hidden?: boolean;
 }
 
 interface DynamicOptions<TContext extends SchemaContext> {
@@ -1897,6 +1905,7 @@ function normalizeGroupNode<T extends object, TContext extends SchemaContext>(
     kind: "group",
     ...(options?.header ? { header: options.header } : {}),
     ...(options?.condition ? { condition: options.condition } : {}),
+    ...(options?.hidden ? { hidden: true } : {}),
     children: [...childBuilder.build().columns] as SchemaNode<T, TContext>[],
   };
 }
