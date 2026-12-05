@@ -1957,10 +1957,14 @@ async function* streamWorksheetXml(
   const orderedTables = [...positionedTables].sort(
     (left, right) => left.rowOffset - right.rowOffset,
   );
-  // Pivot cells are appended last, so rows can only stream when pivots sit below every table.
-  const pivotsBelowTables = !extras || Math.min(...extras.cells.keys()) >= tablesLastRow;
+  // Extra cells (pivots, blocks) are written before the first table or after the last one, so
+  // body rows can stream from the spool only when no extra row falls between those.
+  const tablesFirstRow = Math.min(...positionedTables.map((positioned) => positioned.rowOffset));
+  const extrasOutsideTables =
+    !extras ||
+    [...extras.cells.keys()].every((row) => row < tablesFirstRow || row >= tablesLastRow);
   const streamRows =
-    pivotsBelowTables &&
+    extrasOutsideTables &&
     orderedTables.every(
       (positioned, index) =>
         index === 0 ||
@@ -2025,6 +2029,16 @@ async function* streamWorksheetXml(
   );
 
   if (streamRows) {
+    const appendExtras = (keep: (row: number) => boolean) => {
+      for (const [rowIndex, cells] of extras?.cells ?? []) {
+        if (keep(rowIndex)) appendCells(rowMap, rowIndex, cells);
+      }
+      for (const [rowIndex, height] of extras?.rowHeights ?? []) {
+        if (keep(rowIndex)) rowHeights.set(rowIndex, height);
+      }
+    };
+    appendExtras((row) => row < tablesFirstRow);
+    yield* flushWorksheetRows(rowMap, rowHeights);
     for (const positioned of orderedTables) {
       appendTableHeaderRows(rowMap, positioned, styles, textOverflow);
       yield* flushWorksheetRows(rowMap, rowHeights);
@@ -2035,10 +2049,7 @@ async function* streamWorksheetXml(
       yield* flushWorksheetRows(rowMap, rowHeights);
     }
 
-    for (const [rowIndex, cells] of extras?.cells ?? []) {
-      appendCells(rowMap, rowIndex, cells);
-    }
-    for (const [rowIndex, height] of extras?.rowHeights ?? []) rowHeights.set(rowIndex, height);
+    appendExtras((row) => row >= tablesFirstRow);
     yield* flushWorksheetRows(rowMap, rowHeights);
   } else {
     yield* mergeWorksheetRows(
