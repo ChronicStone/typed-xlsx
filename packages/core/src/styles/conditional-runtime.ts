@@ -4,6 +4,11 @@ import { relativeColumnRef } from "../ooxml/relative-refs";
 import type { ConditionalCellStyle } from "./conditional-types";
 import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedColumn } from "../planner/rows";
+import {
+  resolveVisualFormats,
+  type ResolvedVisualFormat,
+  type VisualFormatDefaults,
+} from "./visual-formats";
 
 export interface SerializedConditionalStyleRule {
   formula: string;
@@ -14,6 +19,8 @@ export interface SerializedConditionalStyleRule {
 export interface WorksheetConditionalFormattingBlock {
   ref: string;
   rules: SerializedConditionalStyleRule[];
+  /** The column's color scale and data bar, written after `rules`. They hold no formula. */
+  visuals?: ResolvedVisualFormat[];
 }
 
 export function buildWorksheetConditionalFormatting<T extends object>(params: {
@@ -22,14 +29,17 @@ export function buildWorksheetConditionalFormatting<T extends object>(params: {
   rowEnd: number;
   columnOffset: number;
   mode: "report" | "excel-table";
+  /** Theme colors for data bars and color scales that set none. */
+  visualDefaults?: VisualFormatDefaults;
 }) {
   if (params.rowEnd < params.rowStart) {
     return [] as WorksheetConditionalFormattingBlock[];
   }
 
   return params.columns.flatMap((column, columnIndex) => {
-    const rules = normalizeConditionalStyleInput(column.conditionalStyle);
-    if (!rules || rules.length === 0) {
+    const rules = normalizeConditionalStyleInput(column.conditionalStyle) ?? [];
+    const visuals = resolveVisualFormats(column, params.visualDefaults);
+    if (rules.length === 0 && visuals.length === 0) {
       return [];
     }
 
@@ -50,6 +60,7 @@ export function buildWorksheetConditionalFormatting<T extends object>(params: {
           priority: ruleIndex + 1,
           style: rule.style,
         })),
+        ...(visuals.length > 0 ? { visuals } : {}),
       },
     ];
   });

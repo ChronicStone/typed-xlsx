@@ -87,6 +87,10 @@ export interface TableStyleDefaults {
     hidden?: CellStyle | TableStyleDefault;
   };
   sparkline?: SparklineDefaults;
+  /** Colors of data bars that set none. */
+  dataBar?: { color?: string; negativeColor?: string; axisColor?: string };
+  /** Colors of color scales that set none: low, middle and high. */
+  colorScale?: { low?: string; mid?: string; high?: string };
 }
 
 export interface ReportTableRenderOptions {

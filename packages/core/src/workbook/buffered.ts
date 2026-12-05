@@ -189,6 +189,7 @@ function planTable<
         rowEnd: planner.rows.length,
         columnOffset: 0,
         mode: table.schema.kind,
+        visualDefaults: defaults,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: resolvedColumns,
@@ -226,6 +227,7 @@ function planTable<
       rowEnd: planner.rows.length,
       columnOffset: 0,
       mode: table.schema.kind,
+      visualDefaults: defaults,
     }),
     dataValidations: buildWorksheetDataValidations({
       columns: resolvedColumns,

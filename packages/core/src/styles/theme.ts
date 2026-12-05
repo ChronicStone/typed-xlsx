@@ -80,6 +80,16 @@ export interface SpreadsheetThemeTokens {
     sparklineLow: string;
     sparklineNegative: string;
     sparklineAxis: string;
+    /** Data bar fill and border. */
+    dataBar: string;
+    /** Data bars of negative values. */
+    dataBarNegative: string;
+    /** Axis between negative and positive data bars. */
+    dataBarAxis: string;
+    /** Color scale colors, for a `colorScale` that sets none. */
+    colorScaleLow: string;
+    colorScaleMid: string;
+    colorScaleHigh: string;
     border: string;
     /** Fill of banded pivot rows and columns. */
     stripeFill: string;
@@ -174,6 +184,13 @@ const DEFAULT_THEME_TOKENS: SpreadsheetThemeTokens = {
     sparklineLow: "DC2626",
     sparklineNegative: "DC2626",
     sparklineAxis: "64748B",
+    // Excel's own defaults, so a data bar or color scale looks like one made in Excel.
+    dataBar: "638EC6",
+    dataBarNegative: "FF0000",
+    dataBarAxis: "000000",
+    colorScaleLow: "F8696B",
+    colorScaleMid: "FFEB84",
+    colorScaleHigh: "63BE7B",
     border: "000000",
     stripeFill: "F1F5F9",
   },

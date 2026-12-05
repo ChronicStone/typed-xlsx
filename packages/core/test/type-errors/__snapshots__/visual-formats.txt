@@ -1,0 +1,14 @@
+line 39 at dataBar: {},
+Type '{}' is not assignable to type '"'dataBar' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​" | (DataBarOptions & "'dataBar' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​")'.
+
+line 46 at colorScale: {},
+Type '{}' is not assignable to type '"'colorScale' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​" | (ColorScaleOptions & "'colorScale' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or tr...'.
+
+line 52 at colorScale: {},
+Type '{}' is not assignable to type '"'colorScale' needs a numeric column, and this column's cells hold dates. Use it on a number column, or convert the value in the accessor or transform​" | (ColorScaleOptions & "'colorScale' needs a numeric column, and this column's cells hold dates. Use it on a number column, or convert the value in the accessor or ...'.
+
+line 58 at dataBar: {},
+Type '{}' is not assignable to type '"'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or transform​" | (DataBarOptions & "'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or tra...'.
+
+line 65 at dataBar: {},
+Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, maxWidth, mediaType, minWidth, note, padding, size, source, style, width​"'.

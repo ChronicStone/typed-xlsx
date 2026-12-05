@@ -1,6 +1,7 @@
 import { clampRowHeight, getDefaultRowHeight } from "../planner/metrics";
 import { assertRelativeRefsResolved } from "./relative-refs";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
+import { dataBarId, writeDataBarExtension, writeVisualFormatRule } from "../styles/visual-formats";
 import type { StylesCollector } from "../styles/collector";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type {
@@ -187,17 +188,18 @@ export function writeWorksheetAutoFilter(range?: WorksheetAutoFilterRange) {
 export function writeWorksheetConditionalFormatting(
   blocks: WorksheetConditionalFormattingBlock[],
   styles: StylesCollector,
+  /** Names the sheet's data bars; see `writeWorksheetConditionalFormattingExtension`. */
+  sheetName = "",
 ) {
   if (blocks.length === 0) return "";
 
   let priority = 1;
+  let dataBarIndex = 0;
 
   return blocks
     .map((block) =>
-      xmlElement(
-        "conditionalFormatting",
-        { sqref: block.ref },
-        block.rules.map((rule) => {
+      xmlElement("conditionalFormatting", { sqref: block.ref }, [
+        ...block.rules.map((rule) => {
           assertRelativeRefsResolved(rule.formula);
           const dxfId = styles.addDifferentialStyle(rule.style);
 
@@ -211,9 +213,36 @@ export function writeWorksheetConditionalFormatting(
             xmlElement("formula", undefined, formulaText(rule.formula)),
           );
         }),
-      ),
+        ...(block.visuals ?? []).map((format) =>
+          writeVisualFormatRule(
+            format,
+            priority++,
+            format.kind === "dataBar" ? dataBarId(sheetName, dataBarIndex++) : undefined,
+          ),
+        ),
+      ]),
     )
     .join("");
+}
+
+/**
+ * The worksheet `ext` holding the Excel 2010 form of the sheet's data bars, numbered as
+ * `writeWorksheetConditionalFormatting` numbers them. Empty when the sheet has none.
+ */
+export function writeWorksheetConditionalFormattingExtension(
+  blocks: WorksheetConditionalFormattingBlock[],
+  sheetName = "",
+) {
+  let dataBarIndex = 0;
+  return writeDataBarExtension(
+    blocks.flatMap((block) =>
+      (block.visuals ?? []).flatMap((format) =>
+        format.kind === "dataBar"
+          ? [{ guid: dataBarId(sheetName, dataBarIndex++), sqref: block.ref, format }]
+          : [],
+      ),
+    ),
+  );
 }
 
 export function writeWorksheetDataValidations(validations: WorksheetDataValidation[]) {

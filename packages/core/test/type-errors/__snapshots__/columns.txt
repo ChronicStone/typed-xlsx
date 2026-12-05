@@ -18,7 +18,7 @@ Type '(row: number) => string' is not assignable to type '"The accessor function
     Type '(row: number) => string' is not assignable to type '"The accessor function receives the row: write (row) => … without a parameter type, or type it as the row type​"'.
 
 line 82 at hedaer: "Qty" });
-Type '"Qty"' is not assignable to type '"'hedaer' is not an option of columns. Options: accessor, autoWidth, condition, conditionalStyle, defaultValue, expansion, format, header, headerNote, headerStyle, hyperlink, maxWidth, minWidth, note, style, summary, totalsRow, transform, validation, width​"'.
+Type '"Qty"' is not assignable to type '"'hedaer' is not an option of columns. Options: accessor, autoWidth, colorScale, condition, conditionalStyle, dataBar, defaultValue, expansion, format, header, headerNote, headerStyle, hyperlink, maxWidth, minWidth, note, style, summary, totalsRow, transform, validation, width​"'.
 
 line 85 at format: "0" });
 Type '"0"' is not assignable to type '"'format' is not an option of checkbox columns. Options: accessor, autoWidth, condition, conditionalStyle, defaultValue, expansion, header, headerNote, headerStyle, hyperlink, maxWidth, minWidth, note, style, totalsRow, validation, width​"'.
@@ -54,7 +54,7 @@ line 132 at accessor: "tags" });
 Type '"tags"' is not assignable to type '"'tags' doesn't hold a single cell value (string, number, boolean, Date, null or undefined). Fields that do: active, createdAt, customer.country, customer.name, firstName, price, qty, status​"'.
 
 line 135 at summary: [] });
-Type 'never[]' is not assignable to type '"'summary' is not an option of columns. Options: accessor, autoWidth, condition, conditionalStyle, defaultValue, expansion, format, header, headerNote, headerStyle, hyperlink, maxWidth, minWidth, note, style, totalsRow, transform, validation, width​"'.
+Type 'never[]' is not assignable to type '"'summary' is not an option of columns. Options: accessor, autoWidth, colorScale, condition, conditionalStyle, dataBar, defaultValue, expansion, format, header, headerNote, headerStyle, hyperlink, maxWidth, minWidth, note, style, totalsRow, transform, validation, width​"'.
 
 line 138 at accessor: "firstNam" });
 Type '"firstNam"' is not assignable to type '"active" | "createdAt" | "customer.country" | "customer.name" | "firstName" | "price" | "qty" | "status"'. Did you mean '"firstName"'?
