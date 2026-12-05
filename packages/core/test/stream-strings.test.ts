@@ -219,7 +219,7 @@ describe("unsafe bigint cells", () => {
     const bytes = createWorkbook()
       .sheet("Rows")
       .table("rows", { schema: bigSchema, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const entries = unzipWorkbookEntries(bytes);
     const xmlCell = cell(entries.get("xl/worksheets/sheet1.xml")!, "B2")!;
     const index = Number(/<v>(\d+)<\/v>/.exec(xmlCell)![1]);

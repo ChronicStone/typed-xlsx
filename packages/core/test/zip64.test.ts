@@ -163,7 +163,7 @@ describe("ZIP64", () => {
     const workbook = createWorkbook()
       .sheet("S")
       .table("t", { schema, rows: [{ name: "Ada", amount: 7 }] })
-      .toUint8Array();
+      .toUint8ArraySync();
     // Image-like noise first, so the workbook's own parts start past the lowered limit.
     const parts = [["xl/media/noise.bin", noise(20_000, 3)] as [string, Uint8Array]].concat(
       Object.entries(unzipSync(workbook)),

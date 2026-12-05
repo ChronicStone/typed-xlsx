@@ -62,7 +62,7 @@ describe("date column width", () => {
 
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows, defaults: { cellPadding: 0 } });
-    const [buffered] = columnWidths(workbook.toUint8Array());
+    const [buffered] = columnWidths(workbook.toUint8ArraySync());
     const [stream] = columnWidths(await streamBytes(schema));
 
     expect(buffered).toBeLessThan(16);
@@ -76,7 +76,7 @@ describe("date column width", () => {
 
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows, defaults: { cellPadding: 0 } });
-    const [buffered] = columnWidths(workbook.toUint8Array());
+    const [buffered] = columnWidths(workbook.toUint8ArraySync());
 
     expect(buffered).toBeGreaterThanOrEqual(16);
     expect(buffered).toBeLessThan(22);
@@ -107,7 +107,7 @@ describe("date column width with a per-row format", () => {
       workbook
         .sheet("S")
         .table("t", { schema, rows: [{ due: date }], defaults: { cellPadding: 0 } });
-      const [width] = columnWidths(workbook.toUint8Array());
+      const [width] = columnWidths(workbook.toUint8ArraySync());
       expect(width).toBeGreaterThanOrEqual(24);
     }
   });

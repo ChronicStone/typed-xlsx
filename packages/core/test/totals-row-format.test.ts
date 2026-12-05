@@ -20,7 +20,7 @@ async function workbooks() {
   const table = await stream.sheet("S").table("t", { schema, name: "Dates", totalsRow: true });
   await table.commit({ rows });
   return {
-    buffered: unzipWorkbookEntries(buffered.toUint8Array()),
+    buffered: unzipWorkbookEntries(buffered.toUint8ArraySync()),
     stream: unzipWorkbookEntries(await readStream(stream.toReadableStream())),
   };
 }

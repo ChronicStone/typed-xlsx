@@ -12,7 +12,7 @@ function validationsXml(
   const bytes = createWorkbook()
     .sheet("S")
     .table("t", { schema, rows: [{ status: "draft", qty: 1, due: new Date(0), code: "a" }] })
-    .toUint8Array();
+    .toUint8ArraySync();
   const xml = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
   return [...xml.matchAll(/<dataValidation [^>]*>.*?<\/dataValidation>/g)].map((match) => match[0]);
 }

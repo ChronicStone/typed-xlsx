@@ -69,7 +69,7 @@ describe("dropdown lists that do not fit inline", () => {
       .table("visits", { schema, rows })
       .sheet("Offices")
       .table("offices", { schema: otherSchema, rows: [{ office: "Office 2" }] })
-      .toUint8Array();
+      .toUint8ArraySync();
     expectLookupLists(unzipWorkbookEntries(bytes));
   });
 
@@ -87,7 +87,7 @@ describe("dropdown lists that do not fit inline", () => {
       .column("status", { accessor: "status", validation: (v) => v.list(["open", "closed"]) })
       .build();
     const entries = unzipWorkbookEntries(
-      createWorkbook().sheet("S").table("t", { schema: short, rows: [] }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: short, rows: [] }).toUint8ArraySync(),
     );
     expect(entries.has("xl/worksheets/sheet2.xml")).toBe(false);
     expect(readWorkbookEntry(entries, "xl/workbook.xml")).not.toContain("definedNames");
@@ -95,7 +95,7 @@ describe("dropdown lists that do not fit inline", () => {
 
   it("names the lookup sheet apart from a user sheet called _lists", () => {
     const entries = unzipWorkbookEntries(
-      createWorkbook().sheet("_lists").table("t", { schema, rows }).toUint8Array(),
+      createWorkbook().sheet("_lists").table("t", { schema, rows }).toUint8ArraySync(),
     );
     const workbook = readWorkbookEntry(entries, "xl/workbook.xml");
     expect(workbook).toContain('<sheet name="_lists (2)" sheetId="2" state="veryHidden"');

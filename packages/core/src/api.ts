@@ -1,3 +1,4 @@
+import { resolveSyncDeflate } from "./archive/zip";
 import type { WorkbookFormulaValues } from "./workbook/internal/formula-values";
 import type { ValidateKeys } from "./core/type-errors";
 import type {
@@ -266,12 +267,19 @@ export interface Workbook {
     options?: WorkbookSheetOptions,
   ): WorkbookSheet<ChartBookAddSheet<EmptyChartBook, TName>, TName>;
   /**
-   * Builds the file as bytes. Compresses with `node:zlib` when the runtime has it (Node, Bun,
-   * Deno, Workers with `nodejs_compat`); in browsers and plain Workers every entry is stored
-   * uncompressed, several times larger. Use {@link toBlob} there.
+   * Builds the file and resolves with its bytes, compressed with `node:zlib` when the runtime has
+   * it (Node, Bun, Deno) and otherwise with the Web `CompressionStream` (browsers, Workers).
    */
-  toUint8Array(): Uint8Array;
-  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toUint8Array(): Promise<Uint8Array>;
+  /**
+   * Builds the file synchronously. Needs `node:zlib` (Node, Bun, Deno) and throws without it; in
+   * browsers and Workers use `await toUint8Array()`.
+   */
+  toUint8ArraySync(): Uint8Array;
+  /**
+   * The file as a Node `Buffer`, built synchronously like {@link toUint8ArraySync}. Throws where
+   * `Buffer` or `node:zlib` does not exist (browsers, Workers).
+   */
   toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
@@ -296,8 +304,9 @@ export interface Workbook {
  */
 export interface CoreWorkbook {
   sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
-  toUint8Array(): Uint8Array;
-  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toUint8Array(): Promise<Uint8Array>;
+  toUint8ArraySync(): Uint8Array;
+  /** The file as a Node `Buffer`. Throws where `Buffer` or `node:zlib` does not exist. */
   toBuffer(): NodeBufferLike;
   toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
@@ -318,7 +327,8 @@ export interface CoreWorkbookSheet {
   ): CoreWorkbookSheet;
   /** Starts the next sheet of the same workbook. */
   sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
-  toUint8Array(): Uint8Array;
+  toUint8Array(): Promise<Uint8Array>;
+  toUint8ArraySync(): Uint8Array;
   toBuffer(): NodeBufferLike;
   toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
@@ -391,12 +401,19 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
     options?: WorkbookSheetOptions,
   ): WorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   /**
-   * Builds the file as bytes. Compresses with `node:zlib` when the runtime has it (Node, Bun,
-   * Deno, Workers with `nodejs_compat`); in browsers and plain Workers every entry is stored
-   * uncompressed, several times larger. Use {@link toBlob} there.
+   * Builds the file and resolves with its bytes, compressed with `node:zlib` when the runtime has
+   * it (Node, Bun, Deno) and otherwise with the Web `CompressionStream` (browsers, Workers).
    */
-  toUint8Array(): Uint8Array;
-  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toUint8Array(): Promise<Uint8Array>;
+  /**
+   * Builds the file synchronously. Needs `node:zlib` (Node, Bun, Deno) and throws without it; in
+   * browsers and Workers use `await toUint8Array()`.
+   */
+  toUint8ArraySync(): Uint8Array;
+  /**
+   * The file as a Node `Buffer`, built synchronously like {@link toUint8ArraySync}. Throws where
+   * `Buffer` or `node:zlib` does not exist (browsers, Workers).
+   */
   toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
@@ -417,6 +434,14 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
 
 export interface WorkbookStreamOptions {
   protection?: WorkbookProtectionInput;
+  /**
+   * Where committed rows wait until the file is written:
+   *
+   * - `"file"`: a temporary folder (`tempDirectory`, or the OS temp directory). Memory stays flat.
+   * - `"memory"`: in memory, for runtimes without a filesystem.
+   *
+   * @defaultValue `"file"` where `node:fs` exists (Node, Bun, Deno), `"memory"` elsewhere (browsers, Workers)
+   */
   tempStorage?: "file" | "memory";
   tempDirectory?: string;
   /**
@@ -739,6 +764,26 @@ class LazyFileSheetSpool implements StreamSheetSpool {
   }
 }
 
+/**
+ * Whether `node:fs` can be loaded: `process.getBuiltinModule` where the runtime has it (Node 22.3+,
+ * Bun, Deno), otherwise a Node-compatible `process.versions.node`. Browsers have neither.
+ */
+function hasNodeFileSystem() {
+  const processLike = (
+    globalThis as {
+      process?: { getBuiltinModule?: (name: string) => unknown; versions?: { node?: unknown } };
+    }
+  ).process;
+  if (typeof processLike?.getBuiltinModule === "function") {
+    try {
+      return processLike.getBuiltinModule("node:fs") !== undefined;
+    } catch {
+      return false;
+    }
+  }
+  return typeof processLike?.versions?.node === "string";
+}
+
 class LazyFileSpoolFactory implements StreamSpoolFactory {
   private directoryPromise: Promise<string> | undefined;
   private fileCount = 0;
@@ -754,7 +799,7 @@ class LazyFileSpoolFactory implements StreamSpoolFactory {
         importNodePath(),
       ]).catch((cause) => {
         throw new Error(
-          'The stream builder spools rows to temp files by default, which needs node:fs. Pass createWorkbookStream({ tempStorage: "memory" }) in browsers and Workers.',
+          'tempStorage: "file" needs node:fs, which this runtime does not have. Use tempStorage: "memory", the default where node:fs is missing.',
           { cause },
         );
       });
@@ -866,6 +911,10 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
     return this.workbook.toUint8Array();
   }
 
+  toUint8ArraySync() {
+    return this.workbook.toUint8ArraySync();
+  }
+
   toBuffer() {
     return this.workbook.toBuffer();
   }
@@ -907,18 +956,27 @@ class PublicWorkbook implements Workbook {
     return new PublicWorkbookSheet(sheetBuilder, this) as never;
   }
 
-  toUint8Array() {
+  async toUint8Array() {
+    return await this.workbook.buildXlsxAsync();
+  }
+
+  toUint8ArraySync() {
+    if (!resolveSyncDeflate()) {
+      throw new Error(
+        "toUint8ArraySync() needs node:zlib, which this runtime does not have. Use await toUint8Array() or await toBlob() in browsers and Workers.",
+      );
+    }
     return this.workbook.buildXlsx();
   }
 
   toBuffer() {
     if (typeof (globalThis as { Buffer?: unknown }).Buffer === "undefined") {
       throw new Error(
-        "toBuffer() needs Node's Buffer. Use toUint8Array() or await toBlob() in browsers and Workers.",
+        "toBuffer() needs Node's Buffer. Use await toUint8Array() or await toBlob() in browsers and Workers.",
       );
     }
 
-    return Buffer.from(this.toUint8Array()) as NodeBufferLike;
+    return Buffer.from(this.toUint8ArraySync()) as NodeBufferLike;
   }
 
   async toBlob() {
@@ -929,7 +987,7 @@ class PublicWorkbook implements Workbook {
 
   async writeToFile(filePath: string) {
     // Built first: a workbook that fails to build never touches the target.
-    const bytes = this.toUint8Array();
+    const bytes = await this.toUint8Array();
     // Same path as the stream builder: parent folders created, written to a temp file next to the
     // target and renamed on success, the temp file removed on failure.
     const sink = new LazyFileWorkbookSink(filePath);
@@ -1005,8 +1063,9 @@ class PublicWorkbookStream implements WorkbookStream {
       });
     }
 
+    const tempStorage = options.tempStorage ?? (hasNodeFileSystem() ? "file" : "memory");
     const spoolFactory =
-      options.tempStorage === "memory"
+      tempStorage === "memory"
         ? new MemorySpoolFactory()
         : new LazyFileSpoolFactory(options.tempDirectory);
     const stringMode = resolveStringMode(options);

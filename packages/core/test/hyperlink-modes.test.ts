@@ -40,7 +40,7 @@ async function writeBoth(
     await table.commit({ rows });
   }
   return {
-    buffered: unzipWorkbookEntries(buffered.toUint8Array()),
+    buffered: unzipWorkbookEntries(buffered.toUint8ArraySync()),
     stream: unzipWorkbookEntries(await toBytes(stream)),
   };
 }
@@ -124,7 +124,7 @@ describe("hyperlinks past Excel's per-sheet limit", { timeout: 60_000 }, () => {
     const schema = linkSchema("link");
     const rows = rowsOf(LIMIT + 1);
     expect(() =>
-      createWorkbook().sheet("Links").table("t", { schema, rows }).toUint8Array(),
+      createWorkbook().sheet("Links").table("t", { schema, rows }).toUint8ArraySync(),
     ).toThrow(/Sheet 'Links' would need more than 65,530 hyperlinks \(column 'id'\)/);
     const stream = createWorkbookStream({ tempStorage: "memory" });
     const table = await stream.sheet("Links").table("t", { schema });
@@ -168,7 +168,9 @@ describe('hyperlinks with as: "formula"', () => {
 
   async function formulaSheet(schema: any, rows: object[]) {
     const buffered = sheet(
-      unzipWorkbookEntries(createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array()),
+      unzipWorkbookEntries(
+        createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync(),
+      ),
     );
     const stream = createWorkbookStream({ tempStorage: "memory" });
     const table = await stream.sheet("S").table("t", { schema });
@@ -249,7 +251,7 @@ describe('hyperlinks with as: "formula"', () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema, rows: [{ url: `https://example.com/${"a".repeat(8_200)}` }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(
       /Column 'url' has a hyperlink whose HYPERLINK\(\) formula would be [\d,]+ characters; Excel allows 8,192/,
     );
@@ -335,7 +337,7 @@ describe('hyperlinks with as: "formula"', () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema, rows: rowsOf(1) })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(/Column 'id' has a hyperlink with as: "formula" and a tooltip/);
   });
 });

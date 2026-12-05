@@ -16,7 +16,7 @@ function build(color: string) {
     createWorkbook()
       .sheet("S", { tabColor: { rgb: color } })
       .table("t", { schema, rows: [{ a: "x" }] })
-      .toUint8Array(),
+      .toUint8ArraySync(),
   );
 }
 

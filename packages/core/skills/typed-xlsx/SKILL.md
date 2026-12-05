@@ -30,7 +30,7 @@ const workbook = createWorkbook();
 workbook
   .sheet("Invoices", { freezePane: { rows: 1 } })
   .table("invoices", { schema: invoices, rows });
-const bytes = workbook.toUint8Array();
+const bytes = await workbook.toUint8Array();
 ```
 
 ## How to build a report
@@ -132,12 +132,12 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 | Builder                  | Methods                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `createWorkbook()`       | `toUint8Array()`, `await toBlob()`, `toBuffer()`, `await writeToFile(path)`                                            |
+| `createWorkbook()`       | `await toUint8Array()`, `await toBlob()`, `toUint8ArraySync()`, `toBuffer()`, `await writeToFile(path)`                |
 | `createWorkbookStream()` | `await writeToFile(path)`, `await pipeToNode(res)`, `toNodeReadable()`, `await pipeTo(writable)`, `toReadableStream()` |
 
 HTTP content type: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
 
-In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, not `toUint8Array()`: without `node:zlib` the sync output stores every part uncompressed (about 9x larger), while `toBlob()` compresses with `CompressionStream`. `toBuffer()` and `writeToFile()` need Node.
+`toUint8Array()` and `toBlob()` are async and compress in every runtime (`node:zlib`, else `CompressionStream`). `toUint8ArraySync()` and `toBuffer()` are sync and need `node:zlib`; `writeToFile()` needs `node:fs`. Without `node:fs`, `createWorkbookStream()` keeps rows in memory by default.
 
 ## References
 

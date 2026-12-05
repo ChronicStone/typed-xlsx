@@ -39,7 +39,7 @@ function bufferedFormulas(schema: typeof averageSchema, count: number) {
   const bytes = createWorkbook()
     .sheet("Rows")
     .table("rows", { schema, rows: rows(count) })
-    .toUint8Array();
+    .toUint8ArraySync();
   return formulas(unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!);
 }
 

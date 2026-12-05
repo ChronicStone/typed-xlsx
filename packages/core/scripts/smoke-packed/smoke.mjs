@@ -27,7 +27,7 @@ function assertZip(label, bytes) {
 
 const buffered = createWorkbook();
 buffered.sheet("S").table("orders", { rows, schema });
-assertZip("createWorkbook().toUint8Array()", buffered.toUint8Array());
+assertZip("createWorkbook().toUint8ArraySync()", buffered.toUint8ArraySync());
 
 const streamed = createWorkbookStream();
 const table = await streamed.sheet("S").table("orders", { schema });
@@ -50,7 +50,7 @@ assertZip("createWorkbookStream().toReadableStream()", collected);
 const core = await import("typed-xlsx/core");
 const coreWorkbook = core.createWorkbook();
 coreWorkbook.sheet("S").table("orders", { rows, schema });
-assertZip('createWorkbook() from "typed-xlsx/core"', coreWorkbook.toUint8Array());
+assertZip('createWorkbook() from "typed-xlsx/core"', coreWorkbook.toUint8ArraySync());
 let chartError = "";
 try {
   coreWorkbook.sheet("T").chart("c", () => ({ marks: [] }));

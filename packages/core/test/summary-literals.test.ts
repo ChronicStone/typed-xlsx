@@ -36,7 +36,7 @@ function buildBuffered(literal: string) {
   const workbook = createWorkbook();
   workbook.sheet("S").table("t", { schema: createSchema(literal), rows });
   return readWorkbookEntry(
-    unzipWorkbookEntries(workbook.toUint8Array()),
+    unzipWorkbookEntries(workbook.toUint8ArraySync()),
     "xl/worksheets/sheet1.xml",
   );
 }

@@ -17,8 +17,15 @@ const rows: Sale[] = [
 
 describe('"typed-xlsx/core"', () => {
   it("writes the same file as the full build for a table", () => {
-    const fromCore = core.createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
-    const fromFull = createFullWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const fromCore = core
+      .createWorkbook()
+      .sheet("S")
+      .table("t", { schema, rows })
+      .toUint8ArraySync();
+    const fromFull = createFullWorkbook()
+      .sheet("S")
+      .table("t", { schema, rows })
+      .toUint8ArraySync();
     expect(fromCore).toEqual(fromFull);
   });
 
@@ -32,11 +39,11 @@ describe('"typed-xlsx/core"', () => {
       .createWorkbook()
       .sheet("S")
       .table("t", { schema: visual, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const fromFull = createFullWorkbook()
       .sheet("S")
       .table("t", { schema: visual, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(fromCore).toEqual(fromFull);
     const sheet = unzipWorkbookEntries(fromCore).get("xl/worksheets/sheet1.xml")!;
     expect(sheet).toContain("<dataBar");
@@ -62,12 +69,12 @@ describe('"typed-xlsx/core"', () => {
       .column("spark", { type: "sparkline", source: ["revenue"] })
       .build();
     expect(() =>
-      core.createWorkbook().sheet("S").table("t", { schema: withTrend, rows }).toUint8Array(),
+      core.createWorkbook().sheet("S").table("t", { schema: withTrend, rows }).toUint8ArraySync(),
     ).toThrow('Sparkline columns are not part of "typed-xlsx/core"');
     const full = createFullWorkbook()
       .sheet("S")
       .table("t", { schema: withTrend, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(unzipWorkbookEntries(full).get("xl/worksheets/sheet1.xml")).toContain("sparklineGroup");
   });
 

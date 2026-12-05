@@ -27,7 +27,7 @@ const rows: Order[] = [{ id: "A-1", customer: { name: "Acme" }, qty: 2, unitPric
 
 const workbook = createWorkbook();
 workbook.sheet("S").table("orders", { rows, schema: orders, context: { currency: "EUR" } });
-export const bytes: Uint8Array = workbook.toUint8Array();
+export const bytes: Uint8Array = workbook.toUint8ArraySync();
 
 // A misspelled accessor path is a type error.
 createExcelSchema<Order>()

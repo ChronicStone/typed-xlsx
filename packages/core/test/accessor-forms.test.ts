@@ -64,7 +64,7 @@ describe("function accessors", () => {
     const bytes = createWorkbook()
       .sheet("Orders")
       .table("orders", { schema, rows, context: { fx: 2 } })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(readSecondRow(bytes)).toEqual(["20", "40", "40", "18", "flagged"]);
   });
 

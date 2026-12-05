@@ -27,10 +27,12 @@ describe("Excel table input", () => {
     const grouped = { render: { groupHeaders: true } } as object;
     const titled = createWorkbook();
     titled.sheet("A").table("sales", { schema: excelTable, rows, ...title });
-    expect(() => titled.toUint8Array()).toThrow(/does not support rendered title rows/);
+    expect(() => titled.toUint8ArraySync()).toThrow(/does not support rendered title rows/);
     const withGroups = createWorkbook();
     withGroups.sheet("B").table("refunds", { schema: excelTable, rows, ...grouped });
-    expect(() => withGroups.toUint8Array()).toThrow(/does not support grouped header rendering/);
+    expect(() => withGroups.toUint8ArraySync()).toThrow(
+      /does not support grouped header rendering/,
+    );
     const stream = createWorkbookStream({ tempStorage: "memory" });
     await expect(
       stream.sheet("C").table("orders", { schema: excelTable, ...title }),
@@ -53,6 +55,6 @@ describe("autoFilter", () => {
     workbook
       .sheet("A")
       .table("sales", { schema: report, rows, ...({ autoFilter: { enabled: true } } as object) });
-    expect(() => workbook.toUint8Array()).toThrow(/Table 'sales': autoFilter is true or false/);
+    expect(() => workbook.toUint8ArraySync()).toThrow(/Table 'sales': autoFilter is true or false/);
   });
 });

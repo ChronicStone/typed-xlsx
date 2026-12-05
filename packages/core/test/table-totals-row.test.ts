@@ -21,7 +21,7 @@ const schema = createExcelSchema<Row>({ mode: "excel-table" })
 function bufferedBytes() {
   const workbook = createWorkbook();
   workbook.sheet("S").table("t", { schema, rows, totalsRow: true });
-  return workbook.toUint8Array();
+  return workbook.toUint8ArraySync();
 }
 
 async function streamBytes() {

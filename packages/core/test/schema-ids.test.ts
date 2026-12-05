@@ -10,7 +10,7 @@ function write(
 ) {
   const workbook = createWorkbook();
   workbook.sheet("S").table("t", schema as never);
-  return workbook.toUint8Array();
+  return workbook.toUint8ArraySync();
 }
 
 describe("schema ids", () => {

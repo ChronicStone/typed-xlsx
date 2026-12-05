@@ -187,7 +187,7 @@ describe.skipIf(!SOFFICE)("formula helpers recalculated by LibreOffice", () => {
   it("computes the expected value for every helper", { timeout: 180_000 }, () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema: buildSchema("report"), rows: [row] });
-    const computed = recalculate(workbook.toUint8Array());
+    const computed = recalculate(workbook.toUint8ArraySync());
 
     expect(Object.fromEntries(cases.map((entry) => [entry.id, computed.get(entry.id)]))).toEqual(
       Object.fromEntries(cases.map((entry) => [entry.id, entry.expected])),
@@ -197,7 +197,7 @@ describe.skipIf(!SOFFICE)("formula helpers recalculated by LibreOffice", () => {
     const table = createWorkbook();
     table.sheet("S").table("t", { schema: buildSchema("excel-table"), rows: [row] });
     const xml = readWorkbookEntry(
-      unzipWorkbookEntries(table.toUint8Array()),
+      unzipWorkbookEntries(table.toUint8ArraySync()),
       "xl/worksheets/sheet1.xml",
     );
     const cached = [...xml.matchAll(/<c r="([A-Z]+)2"[^>]*><f>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?/g)];

@@ -23,7 +23,7 @@ describe("worksheet columns of stacked tables", () => {
         schema: schemaWith(["A much longer first header", "N"]),
         rows: [{ name: "a", note: "b" }],
       })
-      .toUint8Array();
+      .toUint8ArraySync();
     const xml = new TextDecoder().decode(unzipSync(bytes)["xl/worksheets/sheet1.xml"]);
     const cols = [...xml.matchAll(/<col min="(\d+)" max="(\d+)" width="([\d.]+)"/g)].map(
       (match) => ({ min: Number(match[1]), max: Number(match[2]), width: Number(match[3]) }),

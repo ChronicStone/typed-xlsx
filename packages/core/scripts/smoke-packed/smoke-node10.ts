@@ -10,8 +10,8 @@ const schema = createExcelSchema<{ amount: number }>()
 export const full: Uint8Array = createWorkbook()
   .sheet("S")
   .table("t", { schema, rows: [{ amount: 1 }] })
-  .toUint8Array();
+  .toUint8ArraySync();
 export const core: Uint8Array = createCoreWorkbook()
   .sheet("S")
   .table("t", { schema, rows: [{ amount: 1 }] })
-  .toUint8Array();
+  .toUint8ArraySync();

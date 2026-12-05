@@ -37,7 +37,7 @@ It only writes .xlsx files, it doesn't read them.
 npm install typed-xlsx
 ```
 
-No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. In a browser or a Worker without Node's zlib, use `await workbook.toBlob()`: it compresses with the Web `CompressionStream` and gives the same file size as Node, where `toUint8Array()` would store the parts uncompressed. See [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
+No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. `await workbook.toUint8Array()` and `await workbook.toBlob()` compress with Node's zlib where it exists and with the Web `CompressionStream` elsewhere, so the file is the same size in every runtime. See [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
 
 Requires Node.js 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later. The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it.
 

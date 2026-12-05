@@ -48,7 +48,7 @@ describe("row-aware summaries on a table with no rows", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema: summarySchema, rows: [] })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(formulaTexts(readPart(bytes, "xl/worksheets/sheet1.xml"))).toEqual([
       "0",
@@ -109,7 +109,7 @@ describe("aggregates over a dynamic block that generated no columns", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema: reportOrgSchema, rows: [{ amount: 1 }], context: { ids: [] } })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(formulaTexts(readPart(bytes, "xl/worksheets/sheet1.xml"))).toEqual(["0"]);
   });
@@ -118,7 +118,7 @@ describe("aggregates over a dynamic block that generated no columns", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema: excelOrgSchema, rows: [{ amount: 1 }], context: { ids: [] } })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(formulaTexts(readPart(bytes, "xl/worksheets/sheet1.xml"))).toEqual(["0"]);
     expect(readPart(bytes, "xl/tables/table1.xml")).toContain(
@@ -155,7 +155,7 @@ describe("aggregates over a dynamic block that generated no columns", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema: reportOrgSchema, rows: [{ amount: 1 }], context: { ids: [1, 2] } })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(formulaTexts(readPart(bytes, "xl/worksheets/sheet1.xml"))).toEqual(["SUM(B2,C2)"]);
   });
@@ -165,7 +165,7 @@ describe("aggregates over a dynamic block that generated no columns", () => {
       .sheet("S")
       .table("t", { schema: averageSchema(), rows: [{ amount: 1 }], context: { ids: [] } });
 
-    expect(() => workbook.toUint8Array()).toThrow(
+    expect(() => workbook.toUint8ArraySync()).toThrow(
       "Formula column 'mean' aggregates dynamic block 'orgs', which generated no columns for this export.",
     );
   });
@@ -205,7 +205,7 @@ describe("pivots over a table with no rows", () => {
           .pivot({ rows: ["region"], values: { amount: "sum" } }),
       );
 
-    expect(() => workbook.toUint8Array()).toThrow(message);
+    expect(() => workbook.toUint8ArraySync()).toThrow(message);
   });
 
   it("refuses to point the cache at the summary row (stream)", async () => {
@@ -231,7 +231,7 @@ describe("excel table with no rows", () => {
       .sheet("S")
       .table("empty", { schema: tableSchema, rows: [], totalsRow })
       .table("next", { schema: tableSchema, rows: [{ name: "a", amount: 1 }] })
-      .toUint8Array();
+      .toUint8ArraySync();
   }
 
   async function streamed(totalsRow: boolean) {

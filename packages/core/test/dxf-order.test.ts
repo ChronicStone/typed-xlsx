@@ -27,7 +27,7 @@ describe("conditional style <dxf>", () => {
     const table = await stream.sheet("S").table("t", { schema });
     await table.commit({ rows: [{ amount: 12 }] });
 
-    for (const bytes of [buffered.toUint8Array(), await streamWorkbookBytes(stream)]) {
+    for (const bytes of [buffered.toUint8ArraySync(), await streamWorkbookBytes(stream)]) {
       const styles = readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/styles.xml");
       expect(expectDxfChildOrder(styles)).toBe(1);
       expect(styles).toMatch(
@@ -58,7 +58,7 @@ describe("conditional style number format", () => {
     const table = await stream.sheet("S").table("t", { schema: formatSchema });
     await table.commit({ rows: [{ amount: 1234.5 }] });
 
-    for (const bytes of [buffered.toUint8Array(), await streamWorkbookBytes(stream)]) {
+    for (const bytes of [buffered.toUint8ArraySync(), await streamWorkbookBytes(stream)]) {
       const styles = readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/styles.xml");
       const numFmts = /<numFmts[^>]*>(.*?)<\/numFmts>/.exec(styles)?.[1] ?? "";
       const declared = new Map(

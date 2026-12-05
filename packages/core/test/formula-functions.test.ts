@@ -135,7 +135,7 @@ describe("formula functions", () => {
   it("writes every helper in a buffered report", () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema: reportSchema, rows });
-    expect(formulas(sheetXml(workbook.toUint8Array()))).toEqual(expectedReportFormulas);
+    expect(formulas(sheetXml(workbook.toUint8ArraySync()))).toEqual(expectedReportFormulas);
   });
 
   it("writes the same formulas when streamed", async () => {
@@ -189,7 +189,7 @@ describe("formula functions", () => {
     await (await streamed.sheet("S").table("t", { schema })).commit({ rows });
     await streamed.finish();
 
-    for (const xml of [sheetXml(buffered.toUint8Array()), sheetXml(sink.toUint8Array())]) {
+    for (const xml of [sheetXml(buffered.toUint8ArraySync()), sheetXml(sink.toUint8Array())]) {
       const cells = [
         ...xml.matchAll(/<c r="([A-Z]+2)"[^>]*><f>([^<]*)<\/f>(?:<v>([^<]*)<\/v>)?/g),
       ].map(([, ref, formula, value]) => [ref, decode(formula), decode(value)]);
@@ -227,7 +227,7 @@ describe("formula functions", () => {
 
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows: [{ amounts: [1, -2] }, { amounts: [3] }] });
-    expect(formulas(sheetXml(workbook.toUint8Array()))).toEqual([
+    expect(formulas(sheetXml(workbook.toUint8ArraySync()))).toEqual([
       'COUNTIF(A2:A4,">0")',
       'SUMIF(A2:A4,"<0")',
       'AVERAGEIF(A2:A4,">0")',
@@ -241,7 +241,7 @@ describe("formula functions", () => {
     const empty = createWorkbook();
     empty.sheet("S").table("t", { schema, rows: [] });
     // No data rows: there is no range to point at, so constants are written.
-    expect(formulas(sheetXml(empty.toUint8Array()))).toEqual([
+    expect(formulas(sheetXml(empty.toUint8ArraySync()))).toEqual([
       "0",
       "0",
       '""',
@@ -302,7 +302,7 @@ describe("formula functions", () => {
     const write = (name: string) => {
       const workbook = createWorkbook();
       workbook.sheet("S").table("t", { schema: build(name), rows: [{ a: 1 }] });
-      return formulas(sheetXml(workbook.toUint8Array()));
+      return formulas(sheetXml(workbook.toUint8ArraySync()));
     };
 
     expect(write("XLOOKUP")).toEqual(["_xlfn.XLOOKUP(A2)"]);
@@ -362,7 +362,7 @@ describe("cached values next to formula cells without a value", () => {
 
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows: [{ a: null, t2: 10 }] });
-    const xml = sheetXml(workbook.toUint8Array());
+    const xml = sheetXml(workbook.toUint8ArraySync());
     const cached = [
       ...xml.matchAll(/<c r="([A-Z]+2)"[^>]*><f>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?/g),
     ].map(([, ref, value]) => [ref, value]);

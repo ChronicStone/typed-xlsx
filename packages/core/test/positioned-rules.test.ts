@@ -58,7 +58,7 @@ describe("conditional formats and validations on placed tables", () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows });
 
-    expect(readRules(workbook.toUint8Array())).toEqual({
+    expect(readRules(workbook.toUint8ArraySync())).toEqual({
       formats: ["C2:C3 (B2<$C2)"],
       validations: ["D2:D3 (B2>=0)"],
     });
@@ -68,7 +68,7 @@ describe("conditional formats and validations on placed tables", () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows, title: "Scores" });
 
-    expect(readRules(workbook.toUint8Array())).toEqual({
+    expect(readRules(workbook.toUint8ArraySync())).toEqual({
       formats: ["C3:C4 (B3<$C3)"],
       validations: ["D3:D4 (B3>=0)"],
     });
@@ -80,7 +80,7 @@ describe("conditional formats and validations on placed tables", () => {
     sheet.table("first", { schema, rows });
     sheet.table("second", { schema, rows });
 
-    expect(readRules(workbook.toUint8Array())).toEqual({
+    expect(readRules(workbook.toUint8ArraySync())).toEqual({
       formats: ["C2:C3 (B2<$C2)", "C6:C7 (B6<$C6)"],
       validations: ["D2:D3 (B2>=0)", "D6:D7 (B6>=0)"],
     });
@@ -92,7 +92,7 @@ describe("conditional formats and validations on placed tables", () => {
     sheet.table("left", { schema, rows });
     sheet.table("right", { schema, rows });
 
-    expect(readRules(workbook.toUint8Array())).toEqual({
+    expect(readRules(workbook.toUint8ArraySync())).toEqual({
       formats: ["C2:C3 (B2<$C2)", "H2:H3 (G2<$H2)"],
       validations: ["D2:D3 (B2>=0)", "I2:I3 (G2>=0)"],
     });

@@ -107,7 +107,7 @@ describe("public buffered api", () => {
         context: { memberships: [1, 2] },
         select: { exclude: ["memberships"] },
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).not.toThrow();
 
     createWorkbook()
@@ -149,7 +149,7 @@ describe("public buffered api", () => {
         schema,
         context: { memberships: [1, 2] },
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).not.toThrow();
   });
 
@@ -173,7 +173,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>(A3*2)</f>");
     expect(content).toContain("<f>(B3+A3)</f>");
   });
@@ -198,7 +198,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>(orders[[#This Row],[Amount]]*2)</f><v>6</v>");
     expect(content).toContain(
       "<f>(orders[[#This Row],[Double amount]]+orders[[#This Row],[Amount]])</f><v>9</v>",
@@ -234,7 +234,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>SUM(B3,C3)</f>");
     expect(content).toContain("<f>MAX(B3,C3)</f>");
     expect(content).toContain("<f>COUNT(B3,C3)</f>");
@@ -257,7 +257,7 @@ describe("public buffered api", () => {
       render: { groupHeaders: false },
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>(A2*2)</f>");
     expect(content).not.toContain("Derived");
   });
@@ -288,7 +288,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain(
       "<f>SUM(orders[[#This Row],[Double amount]],orders[[#This Row],[Triple amount]])</f><v>15</v>",
     );
@@ -312,7 +312,7 @@ describe("public buffered api", () => {
       select: { include: ["derived", "name"] },
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("Name");
     expect(content).toContain("Derived");
     expect(content).toContain("Tag count");
@@ -359,7 +359,7 @@ describe("public buffered api", () => {
       },
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("Account name");
     expect(content).toContain("Arr");
     expect(content).toContain("Projected arr");
@@ -430,7 +430,7 @@ describe("public buffered api", () => {
       },
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("FF333333");
     expect(content).not.toContain("FF111111");
   });
@@ -454,7 +454,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const bytes = workbook.toUint8Array();
+    const bytes = workbook.toUint8ArraySync();
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
   });
@@ -525,7 +525,7 @@ describe("public buffered api", () => {
       },
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("Core");
     expect(content).toContain("Finance");
     expect(content).toContain("Labs");
@@ -545,7 +545,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain('<autoFilter ref="A1:A2"/>');
   });
 
@@ -564,7 +564,7 @@ describe("public buffered api", () => {
         rows: [{ value: "line-1" }],
         schema,
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).not.toThrow();
 
     expect(() => {
@@ -574,7 +574,7 @@ describe("public buffered api", () => {
         rows: [{ value: "line-1" }],
         schema,
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).not.toThrow();
   });
 
@@ -600,7 +600,7 @@ describe("public buffered api", () => {
         schema,
         totalsRow: true,
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).not.toThrow();
   });
 
@@ -623,7 +623,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain(
       "<f>(orders[[#This Row],[Qty]]*orders[[#This Row],[Unit price]])</f><v>21</v>",
     );
@@ -648,7 +648,7 @@ describe("public buffered api", () => {
         rows: [{ id: "1", tags: ["a", "b"] }],
         schema,
       });
-      workbook.toUint8Array();
+      workbook.toUint8ArraySync();
     }).toThrow(
       "Native Excel tables require flat physical rows. Remove array-expanded columns and merged body cells, or use the default report table mode.",
     );
@@ -675,7 +675,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>SUM(B2:B3)</f>");
   });
 
@@ -702,7 +702,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>ROUND(SUM(B2:B3),2)</f>");
   });
 
@@ -725,7 +725,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<f>(A2*B2)</f>");
   });
 
@@ -758,7 +758,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<dataValidations");
     expect(content).toContain('type="whole"');
     expect(content).toContain('promptTitle="Allowed values"');
@@ -794,7 +794,7 @@ describe("public buffered api", () => {
         schema,
       });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<sheetProtection");
     expect(content).toContain('applyProtection="1"');
     expect(content).toContain('<protection locked="0"/>');
@@ -829,7 +829,7 @@ describe("public buffered api", () => {
         schema,
       });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<workbookProtection");
     expect(content).toContain('lockStructure="1"');
     expect(content).toContain('workbookPassword="');
@@ -861,7 +861,7 @@ describe("public buffered api", () => {
       schema,
     });
 
-    const content = workbookArchiveText(workbook.toUint8Array());
+    const content = workbookArchiveText(workbook.toUint8ArraySync());
     expect(content).toContain("<hyperlinks>");
     expect(content).toContain('Target="https://example.com/customers/c_1"');
     expect(content).not.toContain('Target="https://example.com/customers/c_2"');
@@ -895,7 +895,7 @@ describe("toBlob", () => {
 
     expect(blob.type).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     expect(unzipWorkbookEntries(new Uint8Array(await blob.arrayBuffer()))).toEqual(
-      unzipWorkbookEntries(workbook.toUint8Array()),
+      unzipWorkbookEntries(workbook.toUint8ArraySync()),
     );
   });
 
@@ -905,18 +905,29 @@ describe("toBlob", () => {
     expect(blob.size).toBeGreaterThan(0);
   });
 
-  it("compresses without node:zlib, where toUint8Array() stores every entry", async () => {
-    const withZlib = buildWorkbook().toUint8Array();
+  it("compresses without node:zlib, in toUint8Array() and toBlob() alike", async () => {
+    const withZlib = buildWorkbook().toUint8ArraySync();
     vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
 
     const workbook = buildWorkbook();
-    const stored = workbook.toUint8Array();
-    const blob = await workbook.toBlob();
-    const compressed = new Uint8Array(await blob.arrayBuffer());
+    const bytes = await workbook.toUint8Array();
+    const blob = new Uint8Array(await (await workbook.toBlob()).arrayBuffer());
 
-    expect(stored.length).toBeGreaterThan(withZlib.length * 4);
-    expect(compressed.length).toBeLessThan(withZlib.length * 1.1);
-    expect(unzipWorkbookEntries(compressed)).toEqual(unzipWorkbookEntries(withZlib));
+    for (const compressed of [bytes, blob]) {
+      expect(compressed.length).toBeLessThan(withZlib.length * 1.1);
+      expect(unzipWorkbookEntries(compressed)).toEqual(unzipWorkbookEntries(withZlib));
+    }
+  });
+
+  it("makes toUint8ArraySync() throw without node:zlib instead of storing entries", () => {
+    vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
+    expect(() => buildWorkbook().toUint8ArraySync()).toThrow("toUint8ArraySync() needs node:zlib");
+  });
+
+  it("resolves the same file from toUint8Array() and toUint8ArraySync() with node:zlib", async () => {
+    expect(unzipWorkbookEntries(await buildWorkbook().toUint8Array())).toEqual(
+      unzipWorkbookEntries(buildWorkbook().toUint8ArraySync()),
+    );
   });
 
   it("explains toBuffer() when Buffer does not exist", () => {

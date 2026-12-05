@@ -311,7 +311,7 @@ describe("workbook pivots", () => {
               filters: ["channel"],
             }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     expect(paths).toEqual(
@@ -374,7 +374,7 @@ describe("workbook pivots", () => {
         .pivot("byRegion", ({ refs }) =>
           refs.table("sales").pivot({ rows: ["region"], values: { revenue: "sum" } }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(text("xl/pivotCache/pivotCacheDefinition1.xml")).toContain(
       '<worksheetSource name="SalesTable"/>',
@@ -396,7 +396,7 @@ describe("workbook pivots", () => {
             .pivot({ rows: ["region"], columns: ["month"], values: { revenue: "sum" } }),
         )
         .chart("chart", ({ refs }) => ({ marks: [refs.pivot("byRegion").bar({ stack: true })] }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const chart = text("xl/charts/chart1.xml");
     expect(chart).toContain(
@@ -426,7 +426,7 @@ describe("workbook pivots", () => {
             }),
         )
         .chart("chart", ({ refs }) => ({ marks: [refs.pivot("byQuarter").bar()] }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const chart = text("xl/charts/chart1.xml");
     // Years are subtotal rows in the pivot: they label groups of quarters instead of being bars.
@@ -453,17 +453,19 @@ describe("workbook pivots", () => {
         .pivot("bad", ({ refs }) => pivot(refs.table("sales")));
 
     expect(() =>
-      bad((sales) => sales.pivot({ rows: ["nope"], values: { revenue: "sum" } })).toUint8Array(),
+      bad((sales) =>
+        sales.pivot({ rows: ["nope"], values: { revenue: "sum" } }),
+      ).toUint8ArraySync(),
     ).toThrow('Pivot "bad": row "nope" is not rendered in table "Sales/sales".');
     expect(() =>
       bad((sales) =>
         sales.pivot({ rows: ["region"], filters: ["region"], values: { revenue: "sum" } }),
-      ).toUint8Array(),
+      ).toUint8ArraySync(),
     ).toThrow(
       'Pivot "bad": field "region" is used twice: a field is a row, a column or a filter, once.',
     );
     expect(() =>
-      bad((sales) => sales.pivot({ rows: ["region"], values: {} })).toUint8Array(),
+      bad((sales) => sales.pivot({ rows: ["region"], values: {} })).toUint8ArraySync(),
     ).toThrow('Pivot "bad": needs at least one value.');
   });
 });
@@ -481,7 +483,7 @@ describe("grouped dates and percentages", () => {
             values: { revenue: ["sum", { aggregate: "sum", show: "percentOfColumn" }] },
           }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     // Orders run from 10 Jan 2024 to 13 Jul 2025.
@@ -524,7 +526,7 @@ describe("grouped dates and percentages", () => {
         .sheet("Sales")
         .table("sales", { schema: datedSchema, rows: data })
         .pivot("bad", ({ refs }) => refs.table("sales").pivot(options))
-        .toUint8Array();
+        .toUint8ArraySync();
 
     expect(() =>
       bad({ rows: [{ field: "orderedAt", by: "year" }], values: { revenue: "sum" } }, [
@@ -625,7 +627,7 @@ describe("pivot themes", () => {
             at: "A10",
           }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     const styles = text("xl/styles.xml");
@@ -659,7 +661,7 @@ describe("pivot themes", () => {
               .table("sales")
               .pivot({ rows: ["region"], values: { revenue: "sum" }, ...options } as never),
           )
-          .toUint8Array(),
+          .toUint8ArraySync(),
       );
       return {
         info: /<pivotTableStyleInfo[^>]*>/.exec(text("xl/pivotTables/pivotTable1.xml"))![0],
@@ -697,7 +699,7 @@ describe("pivot themes", () => {
             .table("sales")
             .pivot({ rows: ["product"], values: { revenue: "sum" }, style: "PivotStyleLight16" }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(text("xl/pivotTables/pivotTable1.xml")).toContain('name="typed-xlsx Pivot 1"');
     expect(text("xl/styles.xml")).toContain("<tableStyles");
@@ -724,7 +726,7 @@ describe("pivot themes", () => {
             theme: framed,
           }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const elements = pivotStyleDxfs(text("xl/styles.xml"), "typed-xlsx Pivot 1");
     expect(elements.wholeTable).toBe(
@@ -826,7 +828,7 @@ describe("pivots that Excel would repair", () => {
     readParts(
       build(
         createWorkbook().sheet("Sales").table("sales", { schema: salesSchema, rows }),
-      ).toUint8Array(),
+      ).toUint8ArraySync(),
     );
 
   it("places an automatic pivot below one placed with at", () => {
@@ -925,7 +927,7 @@ describe("pivots that Excel would repair", () => {
         .sheet("Data")
         .table("t", { schema, rows: [{ a: "x", b: "y", c: "z", n: 1 }] })
         .pivot("p", ({ refs }) => refs.table("t").pivot({ rows: ["a"], values: { n: "sum" } }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const names = [
       ...text("xl/pivotCache/pivotCacheDefinition1.xml").matchAll(/<cacheField name="([^"]*)"/g),
@@ -950,7 +952,7 @@ describe("pivots that Excel would repair", () => {
           ],
         })
         .pivot("p", ({ refs }) => refs.table("t").pivot({ rows: ["at"], values: { n: "sum" } }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const cache = text("xl/pivotCache/pivotCacheDefinition1.xml");
     expect(cache.match(/<d v="2026-01-01T09:00:00"\/>/g)).toHaveLength(1);
@@ -972,7 +974,7 @@ describe("pivots that Excel would repair", () => {
           refs.table("t").pivot({ rows: ["region"], columns: ["code"], values: { n: "sum" } }),
         )
         .chart("c", ({ refs }) => ({ marks: [refs.pivot("p").bar()] }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow("a chart holds at most 255 series");
   });
 
@@ -991,7 +993,7 @@ describe("pivots that Excel would repair", () => {
         .pivot("p", ({ refs }) =>
           refs.table("t").pivot({ rows: ["region"], filters: ["id"], values: { n: "sum" } }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(text("xl/pivotCache/pivotCacheDefinition1.xml")).toContain('maxValue="149999"');
     // The overflow needs about this many keys; CI runners write them in several seconds.

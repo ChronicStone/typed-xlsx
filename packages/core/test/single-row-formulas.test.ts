@@ -53,7 +53,7 @@ function formulas(bytes: Uint8Array) {
 
 describe("formulas of one-row records", () => {
   it("writes literals that contain the compile probe numbers in buffered mode", () => {
-    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
 
     expect(formulas(bytes)).toEqual(expected);
   });

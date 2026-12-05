@@ -18,7 +18,7 @@ function bufferedSheet(rows: Event[], options?: WorkbookOptions, table: any = sc
   const bytes = createWorkbook(options)
     .sheet("S")
     .table("t", { schema: table, rows })
-    .toUint8Array();
+    .toUint8ArraySync();
   return unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
 }
 
@@ -140,7 +140,7 @@ describe("timeZone", () => {
     const xml = createWorkbook({ timeZone: "Europe/Paris" })
       .sheet("S")
       .table("t", { schema: mixed, rows: [{ at: parisMidnight }] })
-      .toUint8Array();
+      .toUint8ArraySync();
     const sheet = unzipWorkbookEntries(xml).get("xl/worksheets/sheet1.xml")!;
     const values = [...sheet.matchAll(/<c r="[A-C]2"[^>]*><v>([^<]+)<\/v>/g)].map((m) =>
       Number(m[1]),
@@ -264,7 +264,7 @@ describe("timeZone", () => {
               values: { amount: "sum" },
             }),
         )
-        .toUint8Array();
+        .toUint8ArraySync();
       const entries = unzipWorkbookEntries(bytes);
       return {
         cache: [...entries].find(([name]) => /pivotCacheDefinition/.test(name))![1],

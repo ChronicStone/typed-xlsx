@@ -55,7 +55,7 @@ async function write(
     return createWorkbook(options)
       .sheet("S")
       .table("t", input as never)
-      .toUint8Array();
+      .toUint8ArraySync();
   }
 
   const workbook = createWorkbookStream({

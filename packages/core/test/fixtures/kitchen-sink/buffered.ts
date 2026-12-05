@@ -399,7 +399,7 @@ function buildKitchenSinkBufferedWorkbook() {
 }
 
 export function buildKitchenSinkBufferedExample() {
-  return buildKitchenSinkBufferedWorkbook().toUint8Array();
+  return buildKitchenSinkBufferedWorkbook().toUint8ArraySync();
 }
 
 /** The same workbook as a `Blob`, compressed in browsers and Workers too. */

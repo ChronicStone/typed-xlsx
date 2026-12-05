@@ -66,7 +66,7 @@ describe("bigint beyond Number.MAX_SAFE_INTEGER", () => {
   it("writes the same cells in the buffered builder", () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows });
-    const entries = unzipWorkbookEntries(workbook.toUint8Array());
+    const entries = unzipWorkbookEntries(workbook.toUint8ArraySync());
     expect(cellText(entries, "B2")).toBe(String(big));
     expect(cellText(entries, "B4")).toBe(String(big));
   });
