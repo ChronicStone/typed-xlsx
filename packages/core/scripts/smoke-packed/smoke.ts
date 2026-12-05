@@ -65,15 +65,19 @@ export async function streamToNode(response: ServerResponse, legacy: NodeJS.Writ
   await createWorkbookStream().pipeToNode(createWriteStream("/dev/null"));
   await createWorkbookStream().pipeToNode(legacy);
   createWorkbookStream().toNodeReadable().pipe(response);
+  createWorkbookStream().toNodeReadable().pipe(process.stdout);
+  // toNodeReadable() is Node's own NodeJS.ReadableStream type.
+  const readable: NodeJS.ReadableStream = createWorkbookStream().toNodeReadable();
+  void readable;
   await pipeline(createWorkbookStream().toNodeReadable(), response);
   for await (const chunk of createWorkbookStream().toNodeReadable()) {
-    const bytes: Uint8Array = chunk;
-    void bytes;
+    const piece: string | Uint8Array = chunk;
+    void piece;
   }
 }
 
 // `await using` type-checks where Symbol.asyncDispose is declared (here by @types/node).
 export async function disposeOnScopeExit() {
-  await using workbook = createWorkbookStream();
-  await workbook.sheet("S").table("orders", { schema: orders, context: { currency: "EUR" } });
+  await using streamed = createWorkbookStream();
+  await streamed.sheet("S").table("orders", { schema: orders, context: { currency: "EUR" } });
 }

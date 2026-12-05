@@ -54,13 +54,13 @@ export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) 
 
 ## Outputs: file, HTTP, S3
 
-| Method                    | Use                                                                      |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `await writeToFile(path)` | a file (parent directory must exist)                                     |
-| `await pipeToNode(res)`   | Node writable: Express or Node `http` responses                          |
-| `toNodeReadable()`        | Node readable: Fastify `reply.send`, AWS SDK `Upload` body               |
-| `await pipeTo(writable)`  | Web `WritableStream`                                                     |
-| `toReadableStream()`      | Web `ReadableStream`: `new Response(stream)` in Hono, workers, Bun, Deno |
+| Method                    | Use                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `await writeToFile(path)` | a file; missing parent folders are created, written atomically                                   |
+| `await pipeToNode(res)`   | Node writable: Express, NestJS `@Res()` or Node `http` responses                                 |
+| `toNodeReadable()`        | Node readable: Fastify `reply.send`, AWS SDK `Upload` body                                       |
+| `await pipeTo(writable)`  | Web `WritableStream`                                                                             |
+| `toReadableStream()`      | Web `ReadableStream`: `new Response(stream)` in Next.js route handlers, Hono, workers, Bun, Deno |
 
 ```ts
 import { createExcelSchema, createWorkbookStream } from "typed-xlsx";

@@ -28,23 +28,18 @@ export interface NodeWritableLike {
   destroy?(error?: Error): unknown;
 }
 
-/**
- * The Node `Readable` that `toNodeReadable()` returns. Works with `.pipe(response)`,
- * `stream.pipeline()` and `for await`; each chunk is a `Uint8Array`.
- */
-export interface NodeReadableLike extends AsyncIterable<Uint8Array> {
-  readonly readable: boolean;
-  readonly destroyed: boolean;
-  pipe<TDestination extends NodeWritableLike>(
-    destination: TDestination,
-    options?: { end?: boolean },
-  ): TDestination;
-  unpipe(destination?: NodeWritableLike): this;
-  pause(): this;
-  resume(): this;
-  isPaused(): boolean;
-  on(event: string, listener: NodeListener): this;
-  once(event: string, listener: NodeListener): this;
-  off(event: string, listener: NodeListener): this;
-  destroy(error?: Error): this;
+declare global {
+  // Empty where @types/node is not loaded, so the declarations compile in browser projects; merged
+  // with Node's own interface otherwise, so `toNodeReadable()` keeps its exact Node type.
+  // oxlint-disable-next-line typescript/no-namespace
+  namespace NodeJS {
+    // oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type
+    interface ReadableStream {}
+  }
 }
+
+/**
+ * The Node `Readable` that `toNodeReadable()` returns: `NodeJS.ReadableStream` when `@types/node`
+ * is loaded. Works with `.pipe(response)`, `stream.pipeline()` and `for await`.
+ */
+export type NodeReadableLike = NodeJS.ReadableStream;
