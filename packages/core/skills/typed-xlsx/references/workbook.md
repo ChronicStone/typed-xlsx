@@ -7,6 +7,7 @@
 - [Sheet options](#sheet-options)
 - [File properties](#file-properties)
 - [Several tables on a sheet](#several-tables-on-a-sheet)
+- [Report headers and KPIs: blocks](#report-headers-and-kpis-blocks)
 - [Column selection](#column-selection)
 - [Excel tables](#excel-tables)
 - [Protection and editable sheets](#protection-and-editable-sheets)
@@ -133,6 +134,44 @@ createWorkbook()
 ```
 
 Different schemas can share a sheet; each table keeps its own headers and summary rows. Stacked tables share worksheet columns, so give them similar column widths or place them side by side.
+
+## Report headers and KPIs: blocks
+
+A title, a subtitle, label and value lines (period, filters, currency), a logo and KPI tiles above or beside a table are a `.block()`, not a two-column table. A fake header table becomes the sheet's first table, so `freezePane: { rows: "header" }` and `print.repeatHeaderRows` lock to it instead of the data.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+
+type Invoice = { id: string; customer: string; total: number };
+
+const schema = createExcelSchema<Invoice>()
+  .column("id", { header: "Invoice", accessor: "id" })
+  .column("customer", { header: "Customer", accessor: "customer" })
+  .column("total", { header: "Total", accessor: "total", format: "#,##0.00" })
+  .build();
+
+createWorkbook()
+  .sheet("Invoices", { freezePane: { rows: "header" } })
+  .table("invoices", { schema, rows: [] })
+  // Declared after the table so its KPIs can read it; `place` puts it above.
+  .block("head", ({ refs }) => ({
+    place: { above: "invoices" },
+    title: "Q1 invoices",
+    fields: [{ label: "Period", value: "Jan to Mar 2026" }],
+    kpis: [
+      { label: "Total", value: refs.table("invoices").column("total").sum(), format: "#,##0" },
+      { label: "Invoices", value: refs.table("invoices").column("id").count() },
+      { label: "Late", value: 12 },
+    ],
+  }));
+```
+
+- `place`: `{ above | below | leftOf | rightOf: id }` of a table or block declared earlier on the sheet. Without it, the block takes the next layout slot like a table.
+- KPI aggregates: `sum`, `average`, `min`, `max` on numeric columns, `count` (COUNTA) on any. They are live formulas with a stored value; over an Excel table they use structured references.
+- A block never widens a table column: KPI tiles span as many of the table's columns as they need and wrap.
+- Theme slots `blockTitle`, `blockSubtitle`, `blockFieldLabel`, `blockFieldValue`, `blockKpiLabel`, `blockKpiValue`; per block, `theme` and `style`.
+- `print.repeatHeaderRows: { includeBlocks: true }` repeats the blocks above the table on every page; by default only the header repeats.
+- Streaming: `sheet.block(id, { … })` takes an object and KPIs from the handle, `sales.column("revenue").sum()`. Declare it before committing rows to that table.
 
 ## Column selection
 
