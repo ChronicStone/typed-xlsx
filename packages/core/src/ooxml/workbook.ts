@@ -23,14 +23,8 @@ import {
 } from "./drawing";
 import type { ImageMediaType } from "../image/types";
 import { FEATURE_PROPERTY_BAG_PATH, writeFeaturePropertyBagXml } from "./feature-property-bag";
-import { resolveBufferedWorkbookObjects } from "../workbook/internal/charts";
-import { mergePivotExtras } from "../workbook/internal/pivots";
-import {
-  PIVOT_TABLE_RELATIONSHIP,
-  writePivotTableRelationshipsXml,
-  writeWorkbookPivotCachesXml,
-} from "./pivot";
-import { writeChartXml } from "./chart";
+import { missingCoreFeature } from "../workbook/internal/features";
+import { PIVOT_TABLE_RELATIONSHIP, writeWorkbookPivotCachesXml } from "./pivot";
 import {
   createNoteAuthors,
   createVmlShapeBlocks,
@@ -166,7 +160,13 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   const chartParts: WorkbookXmlPart[] = [];
   const binaryParts: WorkbookBinaryPart[] = [];
   const pivotParts: WorkbookXmlPart[] = [];
-  const objects = resolveBufferedWorkbookObjects(plan.sheets, sheetNames, styles);
+  const charts = plan.features?.charts;
+  if (!charts && plan.sheets.some((sheet) => sheet.charts?.length || sheet.pivots?.length)) {
+    missingCoreFeature("Charts and pivot tables");
+  }
+  const objects = charts
+    ? charts.resolveObjects(plan.sheets, sheetNames, styles)
+    : { charts: [], pivots: [] };
   const chartsBySheet = objects.charts;
   let pivotCount = 0;
   let chartIndex = 0;
@@ -184,9 +184,10 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       styles,
       tableIndex,
       sheetNames[sheetIndex],
-      mergePivotExtras(objects.pivots[sheetIndex] ?? []),
+      charts?.mergePivotExtras(objects.pivots[sheetIndex] ?? []),
       plan.textOverflow,
       noteAuthors,
+      plan.features?.sparklines,
     );
     const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
@@ -196,7 +197,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
         { path: `xl/pivotTables/pivotTable${pivot.cacheIndex}.xml`, xml: pivot.tableXml },
         {
           path: `xl/pivotTables/_rels/pivotTable${pivot.cacheIndex}.xml.rels`,
-          xml: writePivotTableRelationshipsXml(pivot.cacheIndex),
+          xml: charts!.writePivotTableRelationshipsXml(pivot.cacheIndex),
         },
       );
       return {
@@ -208,7 +209,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     const sheetCharts = (chartsBySheet[sheetIndex] ?? []).map((chart) => {
       chartIndex += 1;
       const chartPath = `xl/charts/chart${chartIndex}.xml`;
-      chartParts.push({ path: chartPath, xml: writeChartXml(chart) });
+      chartParts.push({ path: chartPath, xml: charts!.writeChartXml(chart) });
       return { name: `Chart ${chartIndex}`, chartPath, anchor: chart.anchor };
     });
     const drawing =

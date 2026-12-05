@@ -110,6 +110,10 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.
 
+## Browser bundles
+
+`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 54 KB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
+
 ## Pitfalls
 
 - **Strings that should be numbers.** Database decimals often arrive as strings (`"12.50"`). Convert them in the accessor (`Number(row.amount)`), or sums and charts see text.

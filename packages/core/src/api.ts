@@ -38,6 +38,8 @@ import {
   WorkbookByteStream,
 } from "./workbook/internal/stream-sinks";
 import type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+import type { BufferedFeatures } from "./workbook/internal/features";
+import { fullBufferedFeatures } from "./workbook/internal/full-features";
 import type { TimeZone } from "./time-zone";
 import type { WorkbookProperties } from "./ooxml/doc-props";
 import type { SpreadsheetTheme } from "./styles/theme";
@@ -268,6 +270,40 @@ export interface Workbook {
    * Writes the file at `filePath`, creating missing parent folders. Writes to a temporary file next
    * to it and renames it when complete, so a failure leaves the previous file untouched.
    */
+  writeToFile(filePath: string): Promise<void>;
+}
+
+/**
+ * The workbook `createWorkbook()` from `typed-xlsx/core` returns: the same as {@link Workbook}
+ * without charts, pivot tables and sparkline columns, whose code a bundle then leaves out.
+ */
+export interface CoreWorkbook {
+  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  toUint8Array(): Uint8Array;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
+  toBlob(): Promise<Blob>;
+  writeToFile(filePath: string): Promise<void>;
+}
+
+/** A sheet of a {@link CoreWorkbook}: {@link WorkbookSheet} without `chart()` and `pivot()`. */
+export interface CoreWorkbookSheet {
+  table<
+    TSchema extends AnySchemaDefinition,
+    const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
+    const TInput = unknown,
+  >(
+    id: string,
+    input: WorkbookTableOptions<TSchema, TSelection> &
+      TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {
+        schema: TSchema;
+      },
+  ): CoreWorkbookSheet;
+  /** Starts the next sheet of the same workbook. */
+  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  toUint8Array(): Uint8Array;
+  toBuffer(): NodeBufferLike;
+  toBlob(): Promise<Blob>;
   writeToFile(filePath: string): Promise<void>;
 }
 
@@ -804,12 +840,14 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
 class PublicWorkbook implements Workbook {
   private readonly workbook: BufferedWorkbookBuilder;
 
-  constructor(options: WorkbookOptions = {}) {
+  // `features` has no default: a default here would put every optional feature in every bundle.
+  constructor(options: WorkbookOptions, features: BufferedFeatures) {
     this.workbook = BufferedWorkbookBuilder.create({
       protection: options.protection,
       textOverflow: options.textOverflow,
       timeZone: options.timeZone,
       properties: options.properties,
+      features,
     });
   }
 
@@ -1080,7 +1118,12 @@ export function defineColumns<
 }
 
 export function createWorkbook(options?: WorkbookOptions): Workbook {
-  return new PublicWorkbook(options);
+  return new PublicWorkbook(options ?? {}, fullBufferedFeatures);
+}
+
+/** `createWorkbook()` of `typed-xlsx/core`: no charts, pivot tables or sparkline columns. */
+export function createCoreWorkbook(options?: WorkbookOptions): CoreWorkbook {
+  return new PublicWorkbook(options ?? {}, {}) as CoreWorkbook;
 }
 
 export function createWorkbookStream(options?: WorkbookStreamOptions): WorkbookStream {

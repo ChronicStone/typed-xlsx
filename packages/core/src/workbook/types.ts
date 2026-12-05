@@ -445,6 +445,8 @@ export interface BufferedWorkbookPlan {
   protection?: ResolvedWorkbookProtectionOptions;
   textOverflow?: import("./internal/limits").TextOverflowPolicy;
   properties?: import("../ooxml/doc-props").WorkbookProperties;
+  /** Optional features the workbook was created with; see `BufferedFeatures`. */
+  features?: import("./internal/features").BufferedFeatures;
 }
 
 export interface StreamWorkbookSink {

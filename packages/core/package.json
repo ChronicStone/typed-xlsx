@@ -61,6 +61,20 @@
         "default": "./build/index.js"
       }
     },
+    "./core": {
+      "import": {
+        "types": "./build/core.d.ts",
+        "default": "./build/core.js"
+      },
+      "require": {
+        "types": "./build/core.d.cts",
+        "default": "./build/core.js"
+      },
+      "default": {
+        "types": "./build/core.d.ts",
+        "default": "./build/core.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

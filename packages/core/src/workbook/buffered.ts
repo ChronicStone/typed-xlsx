@@ -37,7 +37,7 @@ import type { TableNote } from "./internal/notes";
 import { resolveTableCellPadding, resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
 import { resolveLazyRichText, resolveLazyText } from "../text";
 import type { SchemaContext } from "../schema/builder";
-import { createChartRefs } from "../chart/refs";
+import { missingCoreFeature, type BufferedFeatures } from "./internal/features";
 import type { ChartPlan, ChartRefs, ChartSpec } from "../chart/types";
 import type { PivotPlan, PivotSpec } from "../pivot/types";
 
@@ -258,7 +258,13 @@ class BufferedSheetBuilder {
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
     private readonly timeZone?: TimeZone,
+    private readonly features: BufferedFeatures = {},
   ) {}
+
+  private chartRefs() {
+    const charts = this.features.charts ?? missingCoreFeature("Charts and pivot tables");
+    return charts.createRefs(this.name);
+  }
 
   options(options: SheetSetupInput) {
     const setup = resolveSheetSetup(this.name, options);
@@ -279,7 +285,7 @@ class BufferedSheetBuilder {
   }
 
   pivot(id: string, build: (args: { refs: ChartRefs<any, string> }) => PivotSpec) {
-    const spec = build({ refs: createChartRefs(this.name) });
+    const spec = build({ refs: this.chartRefs() });
     if (spec?.kind !== "pivot-spec") {
       throw new Error(`Pivot "${id}": return refs.table(id).pivot({ ... }) from the callback.`);
     }
@@ -288,7 +294,7 @@ class BufferedSheetBuilder {
   }
 
   chart(id: string, build: (args: { refs: ChartRefs<any, string> }) => ChartSpec) {
-    this.charts.push({ id, spec: build({ refs: createChartRefs(this.name) }) });
+    this.charts.push({ id, spec: build({ refs: this.chartRefs() }) });
     return this;
   }
 
@@ -318,12 +324,14 @@ export class BufferedWorkbookBuilder {
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
   private readonly properties: WorkbookProperties | undefined;
+  private readonly features: BufferedFeatures;
 
   static create(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
     timeZone?: TimeZone;
     properties?: WorkbookProperties;
+    features?: BufferedFeatures;
   }) {
     return new BufferedWorkbookBuilder(options);
   }
@@ -333,6 +341,7 @@ export class BufferedWorkbookBuilder {
     textOverflow?: TextOverflowPolicy;
     timeZone?: TimeZone;
     properties?: WorkbookProperties;
+    features?: BufferedFeatures;
   }) {
     this.protection = resolveWorkbookProtection(options?.protection);
     this.textOverflow = options?.textOverflow;
@@ -341,10 +350,11 @@ export class BufferedWorkbookBuilder {
     this.timeZone = options?.timeZone;
     assertWorkbookProperties(options?.properties);
     this.properties = options?.properties;
+    this.features = options?.features ?? {};
   }
 
   sheet(name: string) {
-    const builder = new BufferedSheetBuilder(name, this.textOverflow, this.timeZone);
+    const builder = new BufferedSheetBuilder(name, this.textOverflow, this.timeZone, this.features);
     this.sheets.push(builder);
     return builder;
   }
@@ -373,6 +383,7 @@ export class BufferedWorkbookBuilder {
       protection: this.protection,
       textOverflow: this.textOverflow,
       ...(this.properties ? { properties: this.properties } : {}),
+      features: this.features,
     };
   }
 

@@ -31,3 +31,18 @@ export function nodeFacingSignaturesStillCompile() {
   const bytes: Uint8Array = workbook.toBuffer();
   return bytes;
 }
+
+// typed-xlsx/core: the buffered builder without charts, pivot tables and sparkline columns.
+import { createWorkbook as createCoreWorkbook, type WorkbookOptions } from "typed-xlsx/core";
+
+export async function coreDownload(options: WorkbookOptions) {
+  const sheet = createCoreWorkbook(options)
+    .sheet("Orders")
+    .table("orders", {
+      schema: orders,
+      rows: [{ id: "A-1", qty: 2 }],
+    });
+  // @ts-expect-error charts are not part of typed-xlsx/core
+  void sheet.chart;
+  return await sheet.toBlob();
+}

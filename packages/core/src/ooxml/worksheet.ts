@@ -45,11 +45,8 @@ import { writeWorksheetDrawing } from "./drawing";
 import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
 import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
-import {
-  buildWorksheetSparklineGroups,
-  worksheetSparklineNamespaceAttributes,
-  writeWorksheetSparklines,
-} from "../sparkline/runtime";
+import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
+import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
@@ -81,6 +78,7 @@ export function serializeWorksheet(
   extras?: import("../workbook/internal/pivots").WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
+  sparklines?: BufferedFeatures["sparklines"],
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
@@ -148,20 +146,30 @@ export function serializeWorksheet(
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
     ),
   );
-  const sparklineGroups = positionedTables.flatMap((positioned) =>
-    buildWorksheetSparklineGroups({
-      columns: positioned.table.planner.columns,
-      rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
-      rowEnd:
-        positioned.rowOffset +
-        getReportChrome(positioned.table).bodyRowOffset +
-        positioned.table.planner.rows.length -
-        1,
-      columnOffset: positioned.columnOffset,
-      sheetName: worksheetName,
-      defaults: positioned.table.defaults?.sparkline,
-    }),
-  );
+  if (
+    !sparklines &&
+    positionedTables.some((positioned) =>
+      positioned.table.planner.columns.some((column) => column.sparkline),
+    )
+  ) {
+    missingCoreFeature("Sparkline columns");
+  }
+  const sparklineGroups = !sparklines
+    ? []
+    : positionedTables.flatMap((positioned) =>
+        sparklines.buildGroups({
+          columns: positioned.table.planner.columns,
+          rowStart: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+          rowEnd:
+            positioned.rowOffset +
+            getReportChrome(positioned.table).bodyRowOffset +
+            positioned.table.planner.rows.length -
+            1,
+          columnOffset: positioned.columnOffset,
+          sheetName: worksheetName,
+          defaults: positioned.table.defaults?.sparkline,
+        }),
+      );
 
   for (const positioned of positionedTables) {
     const chrome = getReportChrome(positioned.table);
@@ -249,7 +257,7 @@ export function serializeWorksheet(
         ),
         writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
-        writeWorksheetSparklines(sparklineGroups),
+        sparklines ? sparklines.write(sparklineGroups) : "",
       ],
     ),
     tableParts,

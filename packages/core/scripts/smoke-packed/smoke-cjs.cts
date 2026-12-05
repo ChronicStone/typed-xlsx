@@ -5,3 +5,9 @@ const schema = createExcelSchema<{ id: string }>().column("id", { accessor: "id"
 const workbook = createWorkbook();
 workbook.sheet("S").table("t", { rows: [{ id: "A-1" }], schema });
 export const bytes: Uint8Array = workbook.toUint8Array();
+
+import { createWorkbook as createCoreWorkbook } from "typed-xlsx/core";
+export const coreBytes: Uint8Array = createCoreWorkbook()
+  .sheet("S")
+  .table("t", { rows: [{ id: "A-1" }], schema })
+  .toUint8Array();

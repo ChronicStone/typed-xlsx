@@ -1,4 +1,4 @@
-import { copyFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -16,7 +16,7 @@ export default defineConfig({
   pack: {
     clean: true,
     dts: true,
-    entry: ["./src/index.ts"],
+    entry: ["./src/index.ts", "./src/core.ts"],
     fixedExtension: false,
     format: "esm",
     minify: "dce-only",
@@ -26,9 +26,16 @@ export default defineConfig({
     treeshake: true,
     hooks: {
       // CommonJS projects compiled with `module: node16` or `node18` read the `require` types and
-      // load the ESM build through require(esm) (Node 20.19+, 22.12+). The declarations are the same.
+      // load the ESM build through require(esm) (Node 20.19+, 22.12+).
+      // Each .d.ts gets a .d.cts twin whose relative imports point at the other twins, so a CommonJS
+      // project resolves CommonJS declarations all the way down.
       "build:done": async () => {
-        await copyFile("build/index.d.ts", "build/index.d.cts");
+        for (const file of await readdir("build")) {
+          if (!file.endsWith(".d.ts")) continue;
+          const source = await readFile(`build/${file}`, "utf8");
+          const cjs = source.replace(/(from\s+["']\.\/[^"']+)\.js(["'])/g, "$1.cjs$2");
+          await writeFile(`build/${file.replace(/\.d\.ts$/, ".d.cts")}`, cjs);
+        }
       },
     },
   },
