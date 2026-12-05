@@ -3,12 +3,7 @@ import { formulaText, textElement, xmlEscape, xmlSelfClosing, xstring } from "./
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
-import {
-  bigintCellValue,
-  isFormulaCell,
-  type CellData,
-  type FormulaErrorCode,
-} from "../cell-data";
+import { bigintCellValue, isFormulaCell, type CellData, type FormulaErrorCode } from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
 import { toArgbColor } from "../styles/color";
