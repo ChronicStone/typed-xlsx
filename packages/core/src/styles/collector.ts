@@ -398,6 +398,12 @@ export class StylesCollector {
         this.numFmtId(xf.numFmt);
       }
     }
+    // A conditional style's number format takes an id from the same table: id 0 is General.
+    for (const dxf of this.dxfs) {
+      if (dxf.style.numFmt) {
+        this.numFmtId(dxf.style.numFmt);
+      }
+    }
 
     this.written = true;
 
@@ -467,7 +473,9 @@ export class StylesCollector {
         xmlElement(
           "dxfs",
           { count: this.dxfs.length },
-          this.dxfs.map((dxf) => serializeDxf(dxf.style)),
+          this.dxfs.map((dxf) =>
+            serializeDxf(dxf.style, dxf.style.numFmt ? this.numFmtId(dxf.style.numFmt) : 0),
+          ),
         ),
         this.tableStyles.length > 0
           ? xmlElement(
@@ -496,7 +504,7 @@ export class StylesCollector {
   }
 }
 
-function serializeDxf(style: DifferentialStyle) {
+function serializeDxf(style: DifferentialStyle, numFmtId: number) {
   // CT_Dxf order: font, numFmt, fill, alignment, protection, border. Excel repairs the file when
   // the children are out of order.
   const children = [] as string[];
@@ -506,7 +514,7 @@ function serializeDxf(style: DifferentialStyle) {
   }
 
   if (style.numFmt) {
-    children.push(xmlSelfClosing("numFmt", { numFmtId: 0, formatCode: style.numFmt }));
+    children.push(xmlSelfClosing("numFmt", { numFmtId, formatCode: style.numFmt }));
   }
 
   if (style.fill) {
