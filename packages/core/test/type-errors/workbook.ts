@@ -146,6 +146,59 @@ book().pivot("p", ({ refs }) =>
   }),
 );
 
+// ── Blocks ───────────────────────────────────────────────────────────────────
+
+book()
+  .block("head", ({ refs }) => ({
+    place: { above: "sales" },
+    title: "Sales",
+    fields: [{ label: "Period", value: "Q1", format: "@" }],
+    kpis: [
+      { label: "Revenue", value: refs.table("sales").column("revenue").sum(), format: "#,##0" },
+      { label: "Months", value: refs.table("sales").column("month").count() },
+      { label: "Late", value: 12 },
+    ],
+  }))
+  .block("note", () => ({ place: { rightOf: "head" }, subtitle: "Draft" }))
+  .sheet("Summary")
+  .block("kpis", ({ refs }) => ({
+    kpis: [{ label: "Orders", value: refs.sheet("Sales").table("sales").column("orders").max() }],
+  }));
+
+// @error titel: 'titel' is not a block option. Options:
+book().block("b", () => ({ titel: "Sales" }));
+
+book().block("b", () => ({
+  // @error fromat: 'fromat' is not a KPI option. Options:
+  kpis: [{ label: "Revenue", value: 1, fromat: "0" }],
+}));
+
+book().block("b", () => ({
+  // @error fromat: 'fromat' is not a field option. Options:
+  fields: [{ label: "Period", value: "Q1", fromat: "@" }],
+}));
+
+// @error above: Type '"orders"' is not assignable to type '"sales"'
+book().block("b", () => ({ place: { above: "orders" }, title: "x" }));
+
+book().block("b", ({ refs }) => ({
+  // @error refs: 'region' is not numeric, so it can only be counted
+  kpis: [{ label: "x", value: refs.table("sales").column("region").sum() }],
+}));
+
+book().block("b", ({ refs }) => ({
+  // @error "revenu": is not assignable to parameter of type
+  kpis: [{ label: "x", value: refs.table("sales").column("revenu").count() }],
+}));
+
+book().block("b", ({ refs }) => ({
+  // @error "tables": '"tables"' is not assignable to parameter of type '"sales"'
+  kpis: [{ label: "x", value: refs.table("tables").column("revenue").sum() }],
+}));
+
+// @error "sales": is already used on this sheet
+book().block("sales", () => ({ title: "x" }));
+
 // ── Streams ──────────────────────────────────────────────────────────────────
 
 export async function stream() {
@@ -158,6 +211,21 @@ export async function stream() {
     // @error titel: 'titel' is not a chart option
     titel: "x",
     marks: [table.bar({ x: "month", y: "revenue" })],
+  });
+
+  workbook.sheet("Sales").block("head", {
+    place: { above: "sales" },
+    kpis: [{ label: "Revenue", value: table.column("revenue").sum() }],
+  });
+
+  workbook.sheet("Sales").block("b", {
+    // @error titel: 'titel' is not a block option
+    titel: "x",
+  });
+
+  workbook.sheet("Sales").block("b", {
+    // @error table: 'month' is not numeric, so it can only be counted
+    kpis: [{ label: "x", value: table.column("month").sum() }],
   });
 }
 

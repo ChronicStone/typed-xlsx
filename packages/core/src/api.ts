@@ -59,6 +59,16 @@ import type {
   EmptyChartBook,
 } from "./chart/types";
 import { createChartTable } from "./chart/table";
+import type {
+  BlockBuild,
+  BlockIdGuard,
+  BlockShape,
+  BlockSpec,
+  BlockTable,
+  CheckedBlockSpec,
+} from "./block/types";
+import { createBlockColumn } from "./block/refs";
+import { STREAM_BLOCK_SOURCE, type StreamBlockSource } from "./block/stream-source";
 import type { PivotChartSource, PivotShape, PivotSpec } from "./pivot/types";
 import { STREAM_PIVOT_SOURCE } from "./pivot/stream-source";
 import {
@@ -295,7 +305,10 @@ export interface Workbook {
  * without charts, pivot tables and sparkline columns, whose code a bundle then leaves out.
  */
 export interface CoreWorkbook {
-  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  sheet<const TName extends string>(
+    name: TName,
+    options?: WorkbookSheetOptions,
+  ): CoreWorkbookSheet<ChartBookAddSheet<EmptyChartBook, TName>, TName>;
   toUint8Array(): Uint8Array;
   /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
   toBuffer(): NodeBufferLike;
@@ -303,21 +316,42 @@ export interface CoreWorkbook {
   writeToFile(filePath: string): Promise<void>;
 }
 
-/** A sheet of a {@link CoreWorkbook}: {@link WorkbookSheet} without `chart()` and `pivot()`. */
-export interface CoreWorkbookSheet {
+/**
+ * A sheet of a {@link CoreWorkbook}: {@link WorkbookSheet} without `chart()` and `pivot()`. It keeps
+ * the same registry of declared tables, which blocks read through `refs`.
+ */
+export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string = string> {
   table<
     TSchema extends AnySchemaDefinition,
     const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
+    const TTableId extends string = string,
     const TInput = unknown,
   >(
-    id: string,
+    id: TTableId,
     input: WorkbookTableOptions<TSchema, TSelection> &
+      ChartTableIdGuard<TTableId, TBook, TSheet> &
       TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {
         schema: TSchema;
       },
-  ): CoreWorkbookSheet;
+  ): CoreWorkbookSheet<
+    ChartBookAddTable<TBook, TSheet, TTableId, ChartTableShapeOf<TSchema, TSelection>>,
+    TSheet
+  >;
+  /** Adds report chrome around the tables. See {@link WorkbookSheet.block}. */
+  block<
+    const TBlockId extends string,
+    const TSpec = unknown,
+    const TFields = readonly [],
+    const TKpis = readonly [],
+  >(
+    id: TBlockId & BlockIdGuard<TBlockId, TBook, TSheet>,
+    build: BlockBuild<TBook, TSheet, TSpec, TFields, TKpis>,
+  ): CoreWorkbookSheet<ChartBookAddTable<TBook, TSheet, TBlockId, BlockShape>, TSheet>;
   /** Starts the next sheet of the same workbook. */
-  sheet(name: string, options?: WorkbookSheetOptions): CoreWorkbookSheet;
+  sheet<const TName extends string>(
+    name: TName & ChartSheetNameGuard<TName, TBook>,
+    options?: WorkbookSheetOptions,
+  ): CoreWorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   toUint8Array(): Uint8Array;
   toBuffer(): NodeBufferLike;
   toBlob(): Promise<Blob>;
@@ -385,6 +419,28 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
     id: TPivotId & ChartPivotIdGuard<TPivotId, TBook, TSheet>,
     build: (args: { refs: ChartRefs<TBook, TSheet> }) => PivotSpec<TShape>,
   ): WorkbookSheet<ChartBookAddTable<TBook, TSheet, TPivotId, TShape>, TSheet>;
+  /**
+   * Adds report chrome around the tables: a logo, a title, a subtitle, label and value lines, and
+   * KPIs. A KPI can be a live formula over a table declared earlier in the chain. `place` puts the
+   * block next to a table or block of this sheet.
+   *
+   * @example
+   * .block("head", ({ refs }) => ({
+   *   place: { above: "invoices" },
+   *   title: "Q1 invoices",
+   *   fields: [{ label: "Period", value: "Jan to Mar 2026" }],
+   *   kpis: [{ label: "Total", value: refs.table("invoices").column("total").sum() }],
+   * }))
+   */
+  block<
+    const TBlockId extends string,
+    const TSpec = unknown,
+    const TFields = readonly [],
+    const TKpis = readonly [],
+  >(
+    id: TBlockId & BlockIdGuard<TBlockId, TBook, TSheet>,
+    build: BlockBuild<TBook, TSheet, TSpec, TFields, TKpis>,
+  ): WorkbookSheet<ChartBookAddTable<TBook, TSheet, TBlockId, BlockShape>, TSheet>;
   /** Starts the next sheet of the same workbook, keeping the tables declared so far. */
   sheet<const TName extends string>(
     name: TName & ChartSheetNameGuard<TName, TBook>,
@@ -576,7 +632,8 @@ export interface WorkbookTableStream<
   TColumns = any,
   // oxlint-disable-next-line typescript/no-explicit-any -- see above
   TDynamic extends string = any,
-> extends ChartTable<TColumns, TDynamic> {
+>
+  extends ChartTable<TColumns, TDynamic>, BlockTable<TColumns> {
   /**
    * Writes one batch. All or nothing: when a row throws, none of the batch is written, so it can
    * be retried.
@@ -660,6 +717,25 @@ export interface WorkbookSheetStream {
     id: string,
     spec: PivotSpec<TShape>,
   ): PivotChartSource<TShape["pie"]>;
+  /**
+   * Adds report chrome: a logo, a title, a subtitle, label and value lines, and KPIs. It is written
+   * when the workbook is finalized, so a block above a streamed table knows its final rows. A KPI
+   * over a streamed table (`sales.column("revenue").sum()`) totals rows as they are committed, so
+   * declare the block before committing rows to that table.
+   *
+   * @example
+   * const sales = await sheet.table("sales", { schema });
+   * sheet.block("head", {
+   *   place: { above: "sales" },
+   *   title: "Sales",
+   *   kpis: [{ label: "Revenue", value: sales.column("revenue").sum(), format: "#,##0" }],
+   * });
+   * await sales.commitPages(source);
+   */
+  block<const TSpec = unknown, const TFields = readonly [], const TKpis = readonly []>(
+    id: string,
+    spec: CheckedBlockSpec<string, TSpec, TFields, TKpis>,
+  ): WorkbookSheetStream;
 }
 
 /**
@@ -865,6 +941,11 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
     return this;
   }
 
+  block(id: string, build: (args: { refs: any }) => BlockSpec): any {
+    this.sheetBuilder.block(id, build);
+    return this;
+  }
+
   sheet(name: string, options?: WorkbookSheetOptions): any {
     return this.workbook.sheet(name, options);
   }
@@ -951,13 +1032,21 @@ class PublicWorkbook implements Workbook {
 }
 
 function createWorkbookTableStream<TRow extends object>(
-  table: { commit(batch: WorkbookCommitBatch<TRow>): Promise<void> },
+  table: { commit(batch: WorkbookCommitBatch<TRow>): Promise<void> } & StreamBlockSource,
   sheetName: string,
   tableId: string,
 ): WorkbookTableStream<TRow, any, any> {
   const chartTable = createChartTable(sheetName, tableId);
   const handle: WorkbookTableStream<TRow, any, any> = {
     ...chartTable,
+    // Each aggregate links back to the table, which tallies the column once a block uses it.
+    column: (columnId: string) =>
+      Object.fromEntries(
+        Object.entries(createBlockColumn(sheetName, tableId, columnId)).map(([name, make]) => [
+          name,
+          () => Object.assign(make(), { [STREAM_BLOCK_SOURCE]: table }),
+        ]),
+      ) as never,
     pivot: (options: never) =>
       Object.assign(chartTable.pivot(options), { [STREAM_PIVOT_SOURCE]: table }) as never,
     async commit(batch: WorkbookCommitBatch<TRow>) {
@@ -989,6 +1078,11 @@ class WorkbookSheetStreamAdapter implements WorkbookSheetStream {
 
   pivot(id: string, spec: PivotSpec): any {
     return this.sheetBuilder.pivot(id, spec);
+  }
+
+  block(id: string, spec: BlockSpec): WorkbookSheetStream {
+    this.sheetBuilder.block(id, spec);
+    return this;
   }
 }
 

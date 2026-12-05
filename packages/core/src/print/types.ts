@@ -92,8 +92,10 @@ interface SheetPrintBaseOptions {
    *
    * `true` repeats the column headers and the group-header bands above them, but not the title:
    * the title prints once, on the first page. `{ includeTitle: true }` repeats the title too.
+   * `{ includeBlocks: true }` also repeats the blocks placed above the table (`sheet.block()`),
+   * with its title.
    */
-  repeatHeaderRows?: boolean | { includeTitle?: boolean };
+  repeatHeaderRows?: boolean | { includeTitle?: boolean; includeBlocks?: boolean };
   /** Prints the cell gridlines. */
   gridLines?: boolean;
   /** Prints the row numbers and column letters. */

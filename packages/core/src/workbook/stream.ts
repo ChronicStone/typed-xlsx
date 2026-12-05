@@ -20,6 +20,11 @@ import { writeXlsxPackageToSink } from "../ooxml/package";
 import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
 import { resolveStreamWorkbookObjects, type StreamPivotPlan } from "./internal/charts";
+import { planBlock, type BlockPlan } from "../block/plan";
+import { isBlockAggregate } from "../block/refs";
+import { streamBlockSourceOf } from "../block/stream-source";
+import type { BlockSpec } from "../block/types";
+import { BlockSources, prepareSheetBlocks, renderSheetBlocks } from "../block/render";
 import { createPivotChartSource } from "../chart/table";
 import { PivotAccumulator } from "../pivot/engine";
 import type { PivotSpec } from "../pivot/types";
@@ -148,7 +153,7 @@ import { buildPlannedSummaries, resolveSummaryValue } from "./internal/summaries
 import { resolveExcelTableOptions } from "./internal/excel-table";
 import {
   assertSubRowGroupsOwnTheirRows,
-  layoutTables,
+  layoutSheet,
   positionTableMerges,
   resolveSheetViewFreezePane,
   tableBodyRowCount,
@@ -244,6 +249,8 @@ interface StreamTableState<
 
 interface StreamTableFinalization {
   tableId: string;
+  theme?: import("../styles/theme").SpreadsheetTheme;
+  kind: "report" | "excel-table";
   title?: string | RichText;
   render?: import("./types").ReportTableRenderOptions;
   titleStyleIndex?: number;
@@ -344,6 +351,7 @@ interface StreamSheetFinalization {
   layout?: SheetLayoutOptions;
   name: string;
   tables: StreamTableFinalization[];
+  blocks: BlockPlan[];
   charts: ChartPlan[];
   pivots: StreamPivotPlan[];
   protection?: ResolvedSheetProtectionOptions;
@@ -433,6 +441,31 @@ class StreamTableBuilder<
     | undefined;
 
   /** Starts tallying a pivot over this table. Rows are not kept, so it must happen before any commit. */
+  get id() {
+    return this.state.tableId;
+  }
+
+  /**
+   * Tallies a column for a block's KPI, as rows arrive. Rows are not kept, so the block must be
+   * declared before the first commit.
+   */
+  attachBlockAggregate(blockId: string, columnId: string) {
+    const column = this.state.columns.find((candidate) => candidate.id === columnId);
+    if (!column) {
+      throw new Error(
+        `Block "${blockId}": column "${columnId}" is not rendered in table "${this.state.tableId}". Rendered columns: ${this.state.columns.map((candidate) => candidate.id).join(", ")}.`,
+      );
+    }
+    if (this.state.committedLogicalRows > 0) {
+      throw new Error(
+        `Block "${blockId}": declare it before committing rows to "${this.state.tableId}". Streamed rows are not kept, so a KPI can only total the rows committed after it.`,
+      );
+    }
+    if (this.state.storeFormulaValues && !this.state.summaryRangeStatsByColumnId.has(columnId)) {
+      this.state.summaryRangeStatsByColumnId.set(columnId, createFormulaRangeStats());
+    }
+  }
+
   attachPivot(id: string, spec: PivotSpec) {
     if (this.state.committedLogicalRows > 0) {
       throw new Error(
@@ -979,6 +1012,8 @@ class StreamTableBuilder<
     };
     return {
       tableId: this.state.tableId,
+      theme: this.state.theme,
+      kind: this.state.schema.kind,
       title: this.state.title,
       render: this.state.render,
       titleStyleIndex: this.state.title
@@ -1149,6 +1184,7 @@ class StreamSheetBuilder {
   private readonly tables: StreamTableBuilder<any, string, any>[] = [];
   private readonly charts: ChartPlan[] = [];
   private readonly pivots: StreamPivotPlan[] = [];
+  private readonly blocks: BlockPlan[] = [];
   private readonly hyperlinkBudget = createSheetHyperlinkBudget();
   private disposed = false;
 
@@ -1240,6 +1276,34 @@ class StreamSheetBuilder {
     return this;
   }
 
+  block(id: string, spec: BlockSpec) {
+    if (this.disposed) {
+      throw new Error("Stream sheet has been disposed.");
+    }
+    const plan = planBlock({
+      id,
+      spec,
+      sheet: this.name,
+      declared: new Set([
+        ...this.tables.map((table) => table.id),
+        ...this.blocks.map((block) => block.id),
+      ]),
+      tablesBefore: this.tables.length,
+    });
+    plan.kpis.forEach((kpi, index) => {
+      if (!isBlockAggregate(kpi.value)) return;
+      const source = streamBlockSourceOf(kpi.value);
+      if (!source) {
+        throw new Error(
+          `Block "${id}": kpis[${index}] must be made by a streamed table, such as sales.column("revenue").sum().`,
+        );
+      }
+      source.attachBlockAggregate(id, kpi.value.column);
+    });
+    this.blocks.push(plan);
+    return this;
+  }
+
   pivot(id: string, spec: PivotSpec) {
     if (this.disposed) {
       throw new Error("Stream sheet has been disposed.");
@@ -1277,6 +1341,7 @@ class StreamSheetBuilder {
       state: this.state,
       print: this.print,
       tables,
+      blocks: this.blocks.map((block) => ({ ...block })),
       charts: [...this.charts],
       pivots: [...this.pivots],
     };
@@ -1420,12 +1485,33 @@ export class StreamWorkbookBuilder {
     const chartParts: StreamWorksheetPart[] = [];
     const mediaParts: Array<StreamWorksheetPart & { mediaType: ImageMediaType }> = [];
     const mediaRegistry = createWorksheetMediaRegistry();
+    // KPIs read tables of any sheet: their values and theme first, as they size the blocks.
+    const blockSources = streamBlockSources(finalizedSheets);
     for (const sheet of finalizedSheets) {
-      assertSheetFitsExcel(
-        sheet.name,
-        layoutTables({ layout: sheet.layout, tables: sheet.tables }),
-      );
+      if (sheet.blocks.length === 0) continue;
+      prepareSheetBlocks({
+        blocks: sheet.blocks,
+        tableThemes: new Map(sheet.tables.map((table) => [table.tableId, table.theme])),
+        firstTableTheme: sheet.tables[0]?.theme,
+        rightToLeft: sheet.view?.rightToLeft,
+        sources: blockSources,
+        formulaValues: this.formulaValues,
+      });
     }
+    const sheetLayouts = finalizedSheets.map((sheet) =>
+      layoutSheet({
+        layout: sheet.layout,
+        tables: sheet.tables,
+        blocks: sheet.blocks,
+        columnWidth: streamColumnWidth,
+      }),
+    );
+    finalizedSheets.forEach((sheet, index) => {
+      assertSheetFitsExcel(sheet.name, [
+        ...sheetLayouts[index]!.tables,
+        ...sheetLayouts[index]!.blocks,
+      ]);
+    });
     // Dropdown lists are known from the schema, so they are registered before any part is written.
     const lookupLists = createLookupListRegistry();
     lookupLists.resolve(
@@ -1437,7 +1523,22 @@ export class StreamWorkbookBuilder {
       ...rawSheetNames,
       ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
     ]);
-    const objects = resolveStreamWorkbookObjects(finalizedSheets, worksheetNames, this.styles);
+    finalizedSheets.forEach((sheet, sheetIndex) => {
+      for (const positioned of sheetLayouts[sheetIndex]!.tables) {
+        const source = blockSources.get(sheet.name, positioned.table.tableId);
+        if (!source || source.location) continue;
+        source.location = {
+          worksheetName: worksheetNames[sheetIndex]!,
+          bodyRow: positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset,
+          columnOffset: positioned.columnOffset,
+        };
+      }
+    });
+    const objects = resolveStreamWorkbookObjects(
+      finalizedSheets.map((sheet) => ({ ...sheet, columnWidth: streamColumnWidth })),
+      worksheetNames,
+      this.styles,
+    );
     const chartsBySheet = objects.charts;
     const pivotParts: StreamWorksheetPart[] = [];
     let pivotCount = 0;
@@ -1452,13 +1553,23 @@ export class StreamWorkbookBuilder {
 
     for (const sheet of finalizedSheets) {
       worksheetIndex += 1;
-      const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+      const sheetLayout = sheetLayouts[worksheetIndex - 1]!;
+      const positionedTables = sheetLayout.tables;
       assertSubRowGroupsOwnTheirRows(
         worksheetNames[worksheetIndex - 1] ?? sheet.name,
         positionedTables,
         (table) => table.tableId,
         (table) => table.subRowGroups !== undefined,
+        sheetLayout.blocks,
       );
+      // Block text is written inline, like table headers.
+      const renderedBlocks = renderSheetBlocks({
+        blocks: sheetLayout.blocks,
+        sources: blockSources,
+        styles: this.styles,
+        sharedStrings: tablelessSharedStrings,
+        textOverflow: this.textOverflow,
+      });
       const conditionalFormatting = buildPositionedConditionalFormatting(positionedTables);
       registerConditionalFormattingDifferentialStyles(
         positionedTables,
@@ -1474,17 +1585,20 @@ export class StreamWorkbookBuilder {
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
         positionedTables.flatMap((positioned) => positioned.table.hyperlinks),
       );
-      const worksheetImages = positionedTables.flatMap((positioned) =>
-        positioned.table.images.map((image) => ({
-          ...image,
-          row:
-            image.row +
-            positioned.rowOffset +
-            getStreamReportChrome(positioned.table).bodyRowOffset -
-            1,
-          column: image.column + positioned.columnOffset,
-        })),
-      );
+      const worksheetImages = [
+        ...renderedBlocks.images,
+        ...positionedTables.flatMap((positioned) =>
+          positioned.table.images.map((image) => ({
+            ...image,
+            row:
+              image.row +
+              positioned.rowOffset +
+              getStreamReportChrome(positioned.table).bodyRowOffset -
+              1,
+            column: image.column + positioned.columnOffset,
+          })),
+        ),
+      ];
       const renderedPivots = objects.pivots[worksheetIndex - 1] ?? [];
       const sheetPivots = renderedPivots.map((pivot, offset) => {
         pivotCount += 1;
@@ -1572,6 +1686,7 @@ export class StreamWorkbookBuilder {
         worksheetName,
         print: sheet.print,
         positionedTables,
+        positionedBlocks: sheetLayout.blocks,
       });
       if (printTitles) definedNames.push(printTitles);
       worksheetParts.push({
@@ -1584,7 +1699,7 @@ export class StreamWorkbookBuilder {
           conditionalFormatting,
           this.styles,
           drawing?.relId,
-          mergePivotExtras(renderedPivots),
+          withBlockExtras(mergePivotExtras(renderedPivots), renderedBlocks),
           this.textOverflow,
           noteIndex !== undefined,
         ),
@@ -1813,6 +1928,7 @@ async function* streamWorksheetXml(
       ...positionTableMerges(positioned),
     ];
   });
+  merges.push(...(extras?.merges ?? []));
   const autoFilteredTables = positionedTables.filter((positioned) => positioned.table.autoFilter);
   const autoFilter =
     autoFilteredTables.length === 1
@@ -1922,6 +2038,7 @@ async function* streamWorksheetXml(
     for (const [rowIndex, cells] of extras?.cells ?? []) {
       appendCells(rowMap, rowIndex, cells);
     }
+    for (const [rowIndex, height] of extras?.rowHeights ?? []) rowHeights.set(rowIndex, height);
     yield* flushWorksheetRows(rowMap, rowHeights);
   } else {
     yield* mergeWorksheetRows(
@@ -2349,6 +2466,56 @@ function serializeSummaryCell(
   );
 }
 
+/** Width of a streamed table's column, as the sheet writes it. */
+function streamColumnWidth(table: StreamTableFinalization, columnIndex: number) {
+  return table.columns[columnIndex]!.width;
+}
+
+/** Every streamed table as a KPI source: the columns blocks total were tallied as rows arrived. */
+function streamBlockSources(sheets: readonly StreamSheetFinalization[]) {
+  const sources = new BlockSources();
+  for (const sheet of sheets) {
+    sources.addSheet(sheet.name);
+    for (const table of sheet.tables) {
+      sources.add({
+        sheet: sheet.name,
+        table: table.tableId,
+        kind: table.kind,
+        columns: table.columns.map((column, index) => ({
+          id: column.id,
+          headerLabel: table.excelTable?.totalsRowColumns[index]?.headerLabel ?? column.headerLabel,
+        })),
+        rowCount: table.committedPhysicalRows,
+        ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
+        stats: (columnIndex) =>
+          table.summaryRangeStatsByColumnId.get(table.columns[columnIndex]!.id),
+      });
+    }
+  }
+  return sources;
+}
+
+/** A sheet's pivot cells and block cells together, as the worksheet writer takes them. */
+function withBlockExtras(
+  pivots: WorksheetExtras | undefined,
+  blocks: ReturnType<typeof renderSheetBlocks>,
+): WorksheetExtras | undefined {
+  if (blocks.lastRow < 0) return pivots;
+  const cells = new Map(pivots?.cells);
+  for (const [row, entries] of blocks.cells)
+    cells.set(row, [...(cells.get(row) ?? []), ...entries]);
+  // A logo row or the gap above KPI tiles has no cells, but still needs its height.
+  for (const row of blocks.rowHeights.keys()) if (!cells.has(row)) cells.set(row, []);
+  return {
+    cells,
+    columns: [...(pivots?.columns ?? []), ...blocks.columns],
+    lastRow: Math.max(pivots?.lastRow ?? -1, blocks.lastRow),
+    lastCol: Math.max(pivots?.lastCol ?? -1, blocks.lastCol),
+    merges: [...(pivots?.merges ?? []), ...blocks.merges],
+    rowHeights: blocks.rowHeights,
+  };
+}
+
 /** Takes no strings, so every cell serialized with it writes its text inline. */
 const tablelessSharedStrings: SharedStringsCollector = {
   add: () => -1,
@@ -2628,6 +2795,8 @@ async function* mergeWorksheetRows(
     let cells: string | string[] = parts.map((part) => part.cells).join("");
     if (extraRowIndexes[extraPosition] === rowIndex) {
       extraPosition += 1;
+      const extraHeight = extras!.rowHeights?.get(rowIndex);
+      if (extraHeight !== undefined) rowHeight = Math.max(rowHeight ?? 0, extraHeight);
       const extraCells = extras!.cells.get(rowIndex)!;
       const rowCells = parts.length === 0 ? [...extraCells] : (cells.match(WORKSHEET_CELL) ?? []);
       if (parts.length > 0) upsertWorksheetCells(rowCells, extraCells);

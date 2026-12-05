@@ -50,9 +50,10 @@ import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
 import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
 import { groupSummaryRows } from "../workbook/internal/summaries";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
+import { BlockSources, renderSheetBlocks } from "../block/render";
 import {
   assertSubRowGroupsOwnTheirRows,
-  layoutTables,
+  layoutSheet,
   positionTableMerges,
   resolveSheetViewFreezePane,
   tableBodyRowCount,
@@ -89,17 +90,31 @@ export function serializeWorksheet(
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
   sparklines?: BufferedFeatures["sparklines"],
+  blockSources: BlockSources = new BlockSources(),
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
   const rowOutlines = new Map<number, WorksheetRowOutline>();
-  const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+  const sheetLayout = layoutSheet({
+    layout: sheet.layout,
+    tables: sheet.tables,
+    blocks: sheet.blocks,
+  });
+  const positionedTables = sheetLayout.tables;
   assertSubRowGroupsOwnTheirRows(
     worksheetName,
     positionedTables,
     (table) => table.id,
     (table) => table.subRowGroups !== undefined,
+    sheetLayout.blocks,
   );
+  const renderedBlocks = renderSheetBlocks({
+    blocks: sheetLayout.blocks,
+    sources: blockSources,
+    styles,
+    sharedStrings,
+    textOverflow,
+  });
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
   const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);
@@ -149,13 +164,16 @@ export function serializeWorksheet(
       ),
     ];
   });
-  const images = positionedTables.flatMap((positioned) =>
-    buildPositionedImages(
-      positioned.table.images ?? [],
-      positioned.columnOffset,
-      positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+  const images = [
+    ...renderedBlocks.images,
+    ...positionedTables.flatMap((positioned) =>
+      buildPositionedImages(
+        positioned.table.images ?? [],
+        positioned.columnOffset,
+        positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+      ),
     ),
-  );
+  ];
   if (
     !sparklines &&
     positionedTables.some((positioned) =>
@@ -212,10 +230,19 @@ export function serializeWorksheet(
     merges.push(...positionTableMerges(positioned));
   }
 
-  for (const [rowIndex, cells] of extras?.cells ?? []) {
+  for (const [rowIndex, cells] of [...renderedBlocks.cells, ...(extras?.cells ?? [])]) {
     rowMap.unorderedRows.add(rowIndex);
     rowMap.set(rowIndex, [...(rowMap.get(rowIndex) ?? []), ...cells]);
   }
+  for (const [rowIndex, height] of renderedBlocks.rowHeights) {
+    raiseRowHeight(rowHeights, rowIndex, height);
+    // A logo row or the gap above KPI tiles has no cells, but still needs its height.
+    if (!rowMap.has(rowIndex)) {
+      rowMap.unorderedRows.add(rowIndex);
+      rowMap.set(rowIndex, []);
+    }
+  }
+  merges.push(...renderedBlocks.merges);
 
   const sortedRows = [...rowMap.entries()].sort(([left], [right]) => left - right);
   const rowNodes = sortedRows.map(([rowIndex, cells]) =>
@@ -228,9 +255,12 @@ export function serializeWorksheet(
   );
   const groupsRows = sheet.tables.some((table) => table.subRowGroups);
   const endRow = sortedRows.length > 0 ? sortedRows[sortedRows.length - 1]![0] : 0;
-  const endCol = positionedTables.reduce((max, positioned) => {
-    return Math.max(max, positioned.columnOffset + positioned.width - 1);
-  }, extras?.lastCol ?? 0);
+  const endCol = positionedTables.reduce(
+    (max, positioned) => {
+      return Math.max(max, positioned.columnOffset + positioned.width - 1);
+    },
+    Math.max(extras?.lastCol ?? 0, renderedBlocks.lastCol),
+  );
 
   const dataBarExtension = writeWorksheetConditionalFormattingExtension(
     conditionalFormatting,
@@ -257,7 +287,10 @@ export function serializeWorksheet(
         writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables)),
         writeWorksheetFormatProperties(groupsRows ? 1 : 0),
         writeWorksheetColumns(
-          mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
+          mergeWorksheetColumns(
+            [...buildWorksheetColumns(positionedTables), ...renderedBlocks.columns],
+            extras,
+          ),
         ),
         xmlElement("sheetData", undefined, rowNodes),
         writeWorksheetProtection(sheet.protection),

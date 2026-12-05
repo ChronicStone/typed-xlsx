@@ -24,7 +24,16 @@ import { applyColumnSelection } from "./internal/selection";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
-import { layoutTables } from "./internal/layout";
+import { layoutSheet } from "./internal/layout";
+import { BlockSources, prepareSheetBlocks } from "../block/render";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
+import { planBlock, type BlockPlan } from "../block/plan";
+import { createBlockRefs } from "../block/refs";
+import type { BlockRefs, BlockSpec } from "../block/types";
 import {
   assertSheetFitsExcel,
   assertUniqueColumnIds,
@@ -271,10 +280,65 @@ function planTable<
   };
 }
 
+/** Every table of the workbook as a KPI source, its cells folded on demand. */
+function bufferedBlockSources(sheets: readonly BufferedSheetPlan[]) {
+  const sources = new BlockSources();
+  for (const sheet of sheets) {
+    sources.addSheet(sheet.name);
+    for (const table of sheet.tables) {
+      const folded = new Map<number, FormulaRangeStats>();
+      sources.add({
+        sheet: sheet.name,
+        table: table.id,
+        kind: table.excelTable ? "excel-table" : "report",
+        columns: table.planner.columns.map((column, index) => ({
+          id: column.id,
+          headerLabel: table.excelTable?.totalsRowColumns[index]?.headerLabel ?? column.headerLabel,
+        })),
+        rowCount: table.planner.rows.length,
+        ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
+        stats(columnIndex) {
+          let stats = folded.get(columnIndex);
+          if (!stats) {
+            stats = createFormulaRangeStats();
+            for (const row of table.planner.rows) {
+              stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+            }
+            folded.set(columnIndex, stats);
+          }
+          return stats;
+        },
+      });
+    }
+  }
+  return sources;
+}
+
+/** Gives every block its KPI values and theme styles, and returns the tables KPIs read. */
+function prepareBufferedBlocks(
+  sheets: readonly BufferedSheetPlan[],
+  formulaValues: WorkbookFormulaValues | undefined,
+) {
+  const sources = bufferedBlockSources(sheets);
+  for (const sheet of sheets) {
+    if (!sheet.blocks?.length) continue;
+    prepareSheetBlocks({
+      blocks: sheet.blocks,
+      tableThemes: new Map(sheet.tables.map((table) => [table.id, table.theme])),
+      firstTableTheme: sheet.tables[0]?.theme,
+      rightToLeft: sheet.view?.rightToLeft,
+      sources,
+      formulaValues,
+    });
+  }
+  return sources;
+}
+
 class BufferedSheetBuilder {
   private readonly tables: Array<{ id: string; input: BufferedTableInput<any, string, any> }> = [];
   private readonly charts: ChartPlan[] = [];
   private readonly pivots: PivotPlan[] = [];
+  private readonly blocks: BlockPlan[] = [];
   private layout: SheetLayoutOptions | undefined;
   private view: SheetViewOptions | undefined;
   private protection: ReturnType<typeof resolveProtection> | undefined;
@@ -312,6 +376,27 @@ class BufferedSheetBuilder {
     return this;
   }
 
+  block(id: string, build: (args: { refs: BlockRefs<any, string> }) => BlockSpec) {
+    if (typeof build !== "function") {
+      throw new Error(
+        `Block "${id}": pass a callback that returns the block, such as () => ({ title: "Sales" }).`,
+      );
+    }
+    this.blocks.push(
+      planBlock({
+        id,
+        spec: build({ refs: createBlockRefs(this.name) }),
+        sheet: this.name,
+        declared: new Set([
+          ...this.tables.map((table) => table.id),
+          ...this.blocks.map((block) => block.id),
+        ]),
+        tablesBefore: this.tables.length,
+      }),
+    );
+    return this;
+  }
+
   pivot(id: string, build: (args: { refs: ChartRefs<any, string> }) => PivotSpec) {
     const spec = build({ refs: this.chartRefs() });
     if (spec?.kind !== "pivot-spec") {
@@ -340,7 +425,9 @@ class BufferedSheetBuilder {
         this.timeZone,
       ),
     );
-    assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
+    const blocks = this.blocks.map((block) => ({ ...block }));
+    const laidOut = layoutSheet({ layout: this.layout, tables, blocks });
+    assertSheetFitsExcel(this.name, [...laidOut.tables, ...laidOut.blocks]);
 
     return {
       name: this.name,
@@ -350,6 +437,7 @@ class BufferedSheetBuilder {
       ...(this.state ? { state: this.state } : {}),
       ...(this.print ? { print: this.print } : {}),
       tables,
+      ...(blocks.length > 0 ? { blocks } : {}),
       ...(this.charts.length > 0 ? { charts: [...this.charts] } : {}),
       ...(this.pivots.length > 0 ? { pivots: [...this.pivots] } : {}),
     };
@@ -409,6 +497,9 @@ export class BufferedWorkbookBuilder {
 
   buildPlan(): BufferedWorkbookPlan {
     const sheets = this.sheets.map((sheet) => sheet.build());
+    const blockSources = sheets.some((sheet) => sheet.blocks?.length)
+      ? prepareBufferedBlocks(sheets, this.formulaValues)
+      : undefined;
     const excelTables: BufferedExcelTablePart[] = [];
     const tableNames = createExcelTableNameRegistry();
 
@@ -431,6 +522,7 @@ export class BufferedWorkbookBuilder {
       protection: this.protection,
       textOverflow: this.textOverflow,
       ...(this.properties ? { properties: this.properties } : {}),
+      ...(blockSources ? { blockSources } : {}),
       features: this.features,
     };
   }

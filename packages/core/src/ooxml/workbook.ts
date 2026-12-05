@@ -9,7 +9,8 @@ import {
   buildPrintTitlesDefinedName,
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
-import { layoutTables } from "../workbook/internal/layout";
+import { layoutSheet } from "../workbook/internal/layout";
+import { getBufferedReportChrome } from "../workbook/internal/report-chrome";
 import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
@@ -154,6 +155,26 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     ...plan.sheets.map((sheet) => sheet.name),
     ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
   ]);
+  const sheetLayouts = plan.sheets.map((sheet) =>
+    layoutSheet({ layout: sheet.layout, tables: sheet.tables, blocks: sheet.blocks }),
+  );
+  // KPIs read tables of any sheet, so every table's place is known before a sheet is written.
+  if (plan.blockSources) {
+    plan.sheets.forEach((sheet, sheetIndex) => {
+      for (const positioned of sheetLayouts[sheetIndex]!.tables) {
+        const source = plan.blockSources!.get(sheet.name, positioned.table.id);
+        if (!source || source.location) continue;
+        const bodyRowOffset = positioned.table.excelTable
+          ? 1
+          : getBufferedReportChrome(positioned.table).bodyRowOffset;
+        source.location = {
+          worksheetName: sheetNames[sheetIndex]!,
+          bodyRow: positioned.rowOffset + bodyRowOffset,
+          columnOffset: positioned.columnOffset,
+        };
+      }
+    });
+  }
   const worksheetParts: WorkbookXmlPart[] = [];
   const tableParts: WorkbookXmlPart[] = [];
   const drawingParts: WorkbookXmlPart[] = [];
@@ -188,6 +209,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       plan.textOverflow,
       noteAuthors,
       plan.features?.sparklines,
+      plan.blockSources,
     );
     const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
@@ -278,7 +300,8 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       sheetIndex,
       worksheetName: sheetNames[sheetIndex]!,
       print: sheet.print,
-      positionedTables: layoutTables({ layout: sheet.layout, tables: sheet.tables }),
+      positionedTables: sheetLayouts[sheetIndex]!.tables,
+      positionedBlocks: sheetLayouts[sheetIndex]!.blocks,
     });
     return printTitles ? [printTitles] : [];
   });

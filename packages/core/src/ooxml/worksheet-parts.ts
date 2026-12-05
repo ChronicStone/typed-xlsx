@@ -157,6 +157,9 @@ export function writeWorksheetFormatProperties(outlineLevelRow = 0) {
   });
 }
 
+/** Characters added to every measured column width when it is written. */
+export const COLUMN_WIDTH_PADDING = 5;
+
 export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
   if (columns.length === 0) return "";
 
@@ -167,7 +170,7 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
       xmlSelfClosing("col", {
         min: column.index + 1,
         max: column.index + 1,
-        width: Math.min(Math.max(column.width + 5, 1), EXCEL_MAX_COLUMN_WIDTH),
+        width: Math.min(Math.max(column.width + COLUMN_WIDTH_PADDING, 1), EXCEL_MAX_COLUMN_WIDTH),
         customWidth: 1,
         hidden: column.hidden ? 1 : undefined,
       }),

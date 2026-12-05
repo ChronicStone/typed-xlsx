@@ -1,4 +1,5 @@
 import type { ChartPlan } from "../chart/types";
+import type { BlockPlan } from "../block/plan";
 import type { PivotPlan } from "../pivot/types";
 import type {
   ExcelTableSchemaDefinition,
@@ -443,6 +444,8 @@ export interface BufferedSheetPlan {
   state?: SheetVisibility;
   print?: SheetPrintOptions;
   tables: BufferedTablePlan<any>[];
+  /** Blocks of the sheet, in declaration order. */
+  blocks?: BlockPlan[];
   charts?: ChartPlan[];
   pivots?: PivotPlan[];
 }
@@ -453,6 +456,8 @@ export interface BufferedWorkbookPlan {
   protection?: ResolvedWorkbookProtectionOptions;
   textOverflow?: import("./internal/limits").TextOverflowPolicy;
   properties?: import("../ooxml/doc-props").WorkbookProperties;
+  /** Tables that blocks read their KPIs from, when the workbook has blocks. */
+  blockSources?: import("../block/render").BlockSources;
   /** Optional features the workbook was created with; see `BufferedFeatures`. */
   features?: import("./internal/features").BufferedFeatures;
 }

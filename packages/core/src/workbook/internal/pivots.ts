@@ -476,6 +476,10 @@ export interface WorksheetExtras {
   columns: Array<{ index: number; width: number }>;
   lastRow: number;
   lastCol: number;
+  /** Merged ranges, such as the spans of a block's title and KPI tiles. */
+  merges?: Array<{ startRow: number; endRow: number; startCol: number; endCol: number }>;
+  /** Row heights in points, by sheet row. */
+  rowHeights?: Map<number, number>;
 }
 
 export function mergePivotExtras(pivots: readonly RenderedPivot[]): WorksheetExtras | undefined {
