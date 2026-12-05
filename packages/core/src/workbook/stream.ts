@@ -165,6 +165,7 @@ import { resolveExcelTableName } from "./internal/excel-table";
 import { buildReportChrome, shiftFormulaCellsInWorksheetXml } from "./internal/report-chrome";
 import {
   createExcelTotalsRowStats,
+  excelTotalsRowCellStyle,
   finalizeExcelTotalsRowStats,
   stepExcelTotalsRowCell,
   type ExcelTotalsRowStats,
@@ -1000,7 +1001,10 @@ class StreamTableBuilder<
             defaults,
             withTableDefaultSummaryStyle(
               defaults,
-              typeof column.style === "function" ? undefined : column.style,
+              excelTotalsRowCellStyle(
+                column,
+                this.state.excelTable?.totalsRowColumns[columnIndex]?.totalsRow,
+              ),
             ),
             totalsRowValue(columnIndex, column.id),
           ),

@@ -1,6 +1,8 @@
 import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../../cell-data";
 import { toExcelSerial } from "../../excel-date";
 import type { ExcelTableTotalsRowFunction, PrimitiveCellValue } from "../../schema/builder";
+import { staticColumnNumFmt } from "../../planner/metrics";
+import type { CellStyle } from "../../styles/types";
 
 export type ExcelTotalsRowStats = {
   /** A formula cell had no known value or an error: the totals value is left to Excel. */
@@ -105,4 +107,27 @@ function toNumericCellValue(value: PrimitiveCellValue) {
   }
 
   return undefined;
+}
+
+/**
+ * The style of a column's totals cell: the column's static style, with the column's number format
+ * (`format` or `style.numFmt`) for a total in the column's unit. A count is a number of cells, so
+ * it gets no number format.
+ */
+export function excelTotalsRowCellStyle(
+  column: { format?: unknown; style?: unknown },
+  totalsRow: { function: ExcelTableTotalsRowFunction } | { label: unknown } | undefined,
+): CellStyle | undefined {
+  const style =
+    typeof column.style === "object" && column.style !== null
+      ? (column.style as CellStyle)
+      : undefined;
+  if (!totalsRow || !("function" in totalsRow)) return style;
+  if (totalsRow.function === "count" || totalsRow.function === "countNums") {
+    if (style?.numFmt === undefined) return style;
+    const { numFmt: _numFmt, ...rest } = style;
+    return rest;
+  }
+  const numFmt = staticColumnNumFmt(column);
+  return typeof numFmt === "string" ? { ...style, numFmt } : style;
 }

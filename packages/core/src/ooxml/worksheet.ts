@@ -66,7 +66,10 @@ import {
   stepFormulaRangeStats,
   type FormulaRangeStats,
 } from "../formula/evaluate";
-import { summarizeExcelTotalsRowValues } from "../workbook/internal/totals-row";
+import {
+  excelTotalsRowCellStyle,
+  summarizeExcelTotalsRowValues,
+} from "../workbook/internal/totals-row";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -686,7 +689,7 @@ function writeTableIntoRowMap(
                 table.defaults,
                 withTableDefaultSummaryStyle(
                   table.defaults,
-                  typeof column.style === "function" ? undefined : column.style,
+                  excelTotalsRowCellStyle(column, totalsRow),
                 ),
                 value,
               ),
