@@ -25,7 +25,7 @@ const schema = createExcelSchema<Row>()
   })
   .build();
 
-async function streamed(strings: "inline" | "shared") {
+async function streamed(strings: "auto" | "inline" | "shared") {
   const workbook = createWorkbookStream({ tempStorage: "memory", strings });
   const table = await workbook.sheet("S").table("t", { schema });
   await table.commit({ rows });
@@ -54,7 +54,7 @@ function cellStyle(entries: Map<string, string>, ref: string) {
 }
 
 describe("bigint beyond Number.MAX_SAFE_INTEGER", () => {
-  for (const strings of ["inline", "shared"] as const) {
+  for (const strings of ["auto", "inline", "shared"] as const) {
     it(`writes its exact digits as text in a stream with ${strings} strings`, async () => {
       const entries = await streamed(strings);
       expect(cellText(entries, "B2")).toBe(String(big));
