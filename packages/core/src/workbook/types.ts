@@ -23,6 +23,7 @@ import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
 import type { LazyRichText, LazyText } from "../text";
 import type { RichText } from "../rich-text";
+import { escapeStructuredReferenceHeader } from "../formula/structured-reference";
 
 export interface WorksheetHyperlink {
   ref: string;
@@ -169,12 +170,13 @@ export interface ResolvedExcelTableOptions {
 }
 
 export function serializeExcelTotalsRowFormula(
-  _displayName: string,
+  tableName: string,
   headerLabel: string,
   functionName: string,
 ) {
-  const escapedHeader = headerLabel.replaceAll("]", "]]");
-  const localColumnRef = `[${escapedHeader}]`;
+  // Qualified with the table name, as Excel stores it: LibreOffice reads an escaped header
+  // (`'[`, `'#`) only in a qualified reference.
+  const localColumnRef = `${tableName}[${escapeStructuredReferenceHeader(headerLabel)}]`;
 
   switch (functionName) {
     case "sum":

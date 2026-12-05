@@ -48,7 +48,7 @@ describe("stream builder", () => {
       await table.commit({ rows: [{ amount: null }, { amount: 6 }] });
       await workbook.finish();
       expect(unzipWorkbookEntries(sink.toUint8Array()).get("xl/worksheets/sheet1.xml")).toContain(
-        `,[Amount])</f><v>${expected}</v>`,
+        `,totals[Amount])</f><v>${expected}</v>`,
       );
     },
   );
@@ -487,8 +487,8 @@ describe("stream builder", () => {
     expect(content).toContain('totalsRowLabel="TOTAL"');
     expect(content).toContain('totalsRowFunction="sum"');
     expect(content).toContain("TOTAL");
-    expect(content).toContain("SUBTOTAL(109,[Amount])");
-    expect(content).toContain("<f>SUBTOTAL(109,[Amount])</f><v>10</v>");
+    expect(content).toContain("SUBTOTAL(109,orders[Amount])");
+    expect(content).toContain("<f>SUBTOTAL(109,orders[Amount])</f><v>10</v>");
   });
 
   it("writes worksheet data validations in streamed workbooks", async () => {

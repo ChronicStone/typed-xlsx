@@ -1292,8 +1292,8 @@ describe("ooxml", () => {
     expect(tablePart?.xml).toContain('totalsRowFunction="sum"');
     expect(worksheetPart?.xml).toContain('r="A4"');
     expect(sharedStringsPart?.xml).toContain("TOTAL");
-    expect(worksheetPart?.xml).toContain("SUBTOTAL(109,[Amount])");
-    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,[Amount])</f><v>10</v>");
+    expect(worksheetPart?.xml).toContain("SUBTOTAL(109,orders[Amount])");
+    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,orders[Amount])</f><v>10</v>");
   });
 
   it("writes worksheet data validations for buffered worksheets", () => {
@@ -1440,7 +1440,7 @@ describe("ooxml", () => {
     expect(worksheetPart?.xml).toContain(
       "<f>SUM(orders[[#This Row],[AMER Amount]],orders[[#This Row],[APAC Amount]])</f><v>10</v>",
     );
-    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,[Regional Total])</f><v>10</v>");
+    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,orders[Regional Total])</f><v>10</v>");
     expect(tablePart?.xml).toContain(
       "<calculatedColumnFormula>SUM(orders[[#This Row],[AMER Amount]],orders[[#This Row],[APAC Amount]])</calculatedColumnFormula>",
     );
