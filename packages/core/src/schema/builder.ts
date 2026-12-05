@@ -1224,7 +1224,7 @@ type ExcelTableColumnInputs<
 type AccessorInputOf<T extends object, TAccessor, TContext> = [TAccessor] extends [never]
   ? // Any string rather than every field: the key check validates the field and offers the
     // names, and a union of every field here cost a pass over the row type per column.
-    (string & {}) | ((context: T & AccessorContext<T, TContext>) => unknown)
+    (string & {}) | ((context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown)
   : // Any string too: the key check reports a wrong field, and a literal here would combine with
     // its message into `never`, which collapses the whole definition.
     TAccessor | (string & {});
@@ -2231,7 +2231,7 @@ export class SchemaBuilder<
   column<
     const TId extends string,
     const TDef,
-    TAccessor extends Path<T> | (string & {}) | ((context: any) => unknown) = never,
+    TAccessor extends Path<T> | (string & {}) | ((context: any, ctx: any) => unknown) = never,
     TTransformed extends CellValue = never,
     TDefault extends CellValue = never,
     TResult extends FormulaValue<TColumnId, TGroupId | TDynamicId> = never,
@@ -2488,7 +2488,7 @@ export class ExcelTableSchemaBuilder<
   column<
     const TId extends string,
     const TDef,
-    TAccessor extends Path<T> | (string & {}) | ((context: any) => unknown) = never,
+    TAccessor extends Path<T> | (string & {}) | ((context: any, ctx: any) => unknown) = never,
     TTransformed extends PrimitiveCellValue = never,
     TDefault extends PrimitiveCellValue = never,
     TResult extends FormulaValue<TColumnId, TGroupId | TDynamicId> = never,

@@ -6,9 +6,14 @@ export type AccessorContext<T extends object, TContext = unknown> = {
   ctx: TContext;
 };
 
+/**
+ * A dot path of the row, or a function. The function receives the row first and the schema
+ * context second: `(row, ctx) => row.price * ctx.rate`. The first argument also exposes `row` and
+ * `ctx`, so `({ row, ctx }) => …` and `(c) => c.price * c.ctx.rate` work too.
+ */
 export type Accessor<T extends object, TValue = unknown, TContext = unknown> =
   | Path<T>
-  | ((context: T & AccessorContext<T, TContext>) => TValue);
+  | ((context: T & AccessorContext<T, TContext>, ctx: TContext) => TValue);
 
 export type AccessorValue<T extends object, TAccessor> = TAccessor extends (
   ...args: any[]
@@ -25,6 +30,7 @@ export type AccessorValue<T extends object, TAccessor> = TAccessor extends (
  */
 export interface AccessorRowScope {
   view?: object;
+  readsView?: object;
 }
 
 export function resolveAccessor<
@@ -39,42 +45,106 @@ export function resolveAccessor<
 ): AccessorValue<T, TAccessor> | undefined {
   if (typeof accessor === "function") {
     const resolvedAccessor = accessor as (...args: any[]) => unknown;
-    if (!wantsAccessorContext(resolvedAccessor)) {
-      return resolvedAccessor(row) as AccessorValue<T, TAccessor>;
+    const form = accessorForm(resolvedAccessor);
+    if (form === "row") {
+      return resolvedAccessor(row, ctx) as AccessorValue<T, TAccessor>;
+    }
+    if (form === "reads") {
+      const view = scope
+        ? (scope.readsView ??= createAccessorView(row, ctx, readsViewHandler))
+        : createAccessorView(row, ctx, readsViewHandler);
+      return resolvedAccessor(view, ctx) as AccessorValue<T, TAccessor>;
     }
     const view = scope
-      ? (scope.view ??= createAccessorView(row, ctx))
-      : createAccessorView(row, ctx);
-    return resolvedAccessor(view) as AccessorValue<T, TAccessor>;
+      ? (scope.view ??= createAccessorView(row, ctx, accessorViewHandler))
+      : createAccessorView(row, ctx, accessorViewHandler);
+    return resolvedAccessor(view, ctx) as AccessorValue<T, TAccessor>;
   }
 
   return getValueAtPath(row, accessor as Path<T>) as AccessorValue<T, TAccessor> | undefined;
 }
 
-const wantsContextByAccessor = new WeakMap<Function, boolean>();
-
 /**
- * A function accessor gets the row itself, so class instances, getters and identity lookups keep
- * working, unless it destructures its parameter (`({ row, ctx }) => …`, `({ amount }) => …`) or
- * declares no single parameter: then it gets the row's fields plus `row` and `ctx`. Decided once
- * per function, since `fn.length` is 1 for both `(row) => …` and `({ row }) => …`.
+ * What a function accessor gets as its first argument:
+ * - `"row"`: the row itself, so class instances, getters, `#private` methods and identity lookups
+ *   keep working. The default.
+ * - `"destructures"`: a view of the row's fields plus `row` and `ctx`, where `row` and `ctx` win
+ *   over fields of the same name (`({ row, ctx }) => …`, `({ amount }) => …`).
+ * - `"reads"`: the same view, but a row's own `row` or `ctx` field wins, so an accessor that read
+ *   such a field before keeps its result (`(c) => c.price * c.ctx.rate`).
  */
-function wantsAccessorContext(accessor: (...args: any[]) => unknown) {
-  let wants = wantsContextByAccessor.get(accessor);
-  if (wants === undefined) {
-    wants = accessor.length !== 1 || destructuresFirstParameter(accessor);
-    wantsContextByAccessor.set(accessor, wants);
+type AccessorForm = "row" | "destructures" | "reads";
+
+const formByAccessor = new WeakMap<Function, AccessorForm>();
+
+// Decided once per function from its source: `fn.length` is 1 for `(row) => …` and `({ row }) => …`.
+function accessorForm(accessor: (...args: any[]) => unknown): AccessorForm {
+  let form = formByAccessor.get(accessor);
+  if (form === undefined) {
+    form = detectAccessorForm(accessor);
+    formByAccessor.set(accessor, form);
   }
-  return wants;
+  return form;
 }
 
-function destructuresFirstParameter(fn: Function) {
+const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
+const LEADING_SPACE_AND_COMMENTS = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*/;
+
+function detectAccessorForm(fn: Function): AccessorForm {
+  // No declared parameter (`(...args) => …`, `() => …`): the view, as in 5.3.0.
+  if (fn.length === 0) return "destructures";
   const source = Function.prototype.toString.call(fn);
-  // `x => …` has no parenthesis before its arrow; every other form opens its parameters with `(`.
+  // Bound and native functions have no readable source.
+  if (/\{\s*\[native code\]\s*\}\s*$/.test(source)) return "destructures";
+
+  const parameter = firstParameter(source);
+  if (parameter === undefined) return "row";
+  if (parameter.destructured) return "destructures";
+  return readsRowOrContext(source.slice(parameter.end), parameter.name) ? "reads" : "row";
+}
+
+/** The first parameter of a function's source: its name, or that it is destructured. */
+function firstParameter(
+  source: string,
+):
+  | { destructured: true; end: number }
+  | { destructured: false; name: string; end: number }
+  | undefined {
   const arrow = source.indexOf("=>");
   const open = source.indexOf("(");
-  if (open < 0 || (arrow >= 0 && arrow < open)) return false;
-  return /^\(\s*(?:\/\*[\s\S]*?\*\/\s*)*[{[]/.test(source.slice(open));
+  // `x => …` and `async x => …` have no parenthesis before their arrow.
+  if (arrow >= 0 && (open < 0 || arrow < open)) {
+    const head = source
+      .slice(0, arrow)
+      .trim()
+      .replace(/^async\s+/, "");
+    const name = IDENTIFIER.exec(head)?.[0];
+    return name === undefined ? undefined : { destructured: false, name, end: arrow };
+  }
+  if (open < 0) return undefined;
+  const afterOpen = source.slice(open + 1);
+  const skipped = LEADING_SPACE_AND_COMMENTS.exec(afterOpen)![0].length;
+  const rest = afterOpen.slice(skipped);
+  if (rest.startsWith("{") || rest.startsWith("[")) {
+    return { destructured: true, end: open + 1 + skipped };
+  }
+  const name = IDENTIFIER.exec(rest)?.[0];
+  if (name === undefined) return undefined;
+  return { destructured: false, name, end: open + 1 + skipped + name.length };
+}
+
+/**
+ * Whether the code after the parameter reads `row` or `ctx` from it: `p.row`, `p?.ctx`,
+ * `p["ctx"]`, or `const { ctx } = p`. A helper the parameter is passed to is not seen;
+ * `(row, ctx) => helper(row, ctx)` needs no detection.
+ */
+function readsRowOrContext(code: string, name: string) {
+  // The parameter itself, not a property or another identifier that contains its name.
+  const parameter = String.raw`(?<![\w$.])${name.replaceAll("$", "\\$")}(?![\w$])`;
+  const member = String.raw`${parameter}\s*(?:\?\.|\.)\s*(?:row|ctx)(?![\w$])`;
+  const indexed = String.raw`${parameter}\s*(?:\?\.)?\[\s*(["'\x60])(?:row|ctx)\1\s*\]`;
+  const destructured = String.raw`\}\s*=\s*${parameter}`;
+  return new RegExp(`${member}|${indexed}|${destructured}`).test(code);
 }
 
 const VIEW_ROW = Symbol("row");
@@ -116,6 +186,26 @@ const accessorViewHandler: ProxyHandler<ViewTarget> = {
   },
 };
 
-function createAccessorView(row: object, ctx: unknown): object {
-  return new Proxy({ [VIEW_ROW]: row, [VIEW_CTX]: ctx }, accessorViewHandler);
+/** Like `accessorViewHandler`, but a row's own `row` or `ctx` field (or getter) wins. */
+const readsViewHandler: ProxyHandler<ViewTarget> = {
+  ...accessorViewHandler,
+  get(target, key) {
+    const row = target[VIEW_ROW];
+    if ((key === "row" || key === "ctx") && !Reflect.has(row, key)) {
+      return key === "row" ? row : target[VIEW_CTX];
+    }
+    return Reflect.get(row, key);
+  },
+  getOwnPropertyDescriptor(target, key) {
+    const row = target[VIEW_ROW];
+    if ((key === "row" || key === "ctx") && Reflect.has(row, key)) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(row, key);
+      if (descriptor) return { ...descriptor, configurable: true };
+    }
+    return accessorViewHandler.getOwnPropertyDescriptor!(target, key);
+  },
+};
+
+function createAccessorView(row: object, ctx: unknown, handler: ProxyHandler<ViewTarget>): object {
+  return new Proxy({ [VIEW_ROW]: row, [VIEW_CTX]: ctx }, handler);
 }
