@@ -24,8 +24,7 @@ async function sheets(
   const stream = createWorkbookStream({ tempStorage: "memory" });
   const handle = await stream.sheet("S").table("t", { schema, ...table });
   await handle.commit({ rows });
-  const read = (bytes: Uint8Array) =>
-    unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
+  const read = (bytes: Uint8Array) => unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
   return {
     buffered: read(buffered.toUint8Array()),
     stream: read(await readStream(stream.toReadableStream())),

@@ -72,7 +72,11 @@ const EXCEL_SIGNIFICANT_DIGITS = 15;
 
 /** Significant digits of decimal text: its mantissa without leading or trailing zeros. */
 function significantDigits(text: string) {
-  const mantissa = text.trim().replace(/^[+-]/, "").replace(/[eE].*$/, "").replace(".", "");
+  const mantissa = text
+    .trim()
+    .replace(/^[+-]/, "")
+    .replace(/[eE].*$/, "")
+    .replace(".", "");
   return mantissa.replace(/^0+/, "").replace(/0+$/, "").length;
 }
 
