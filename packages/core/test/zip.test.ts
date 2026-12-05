@@ -121,11 +121,11 @@ describe("crc32", () => {
     expect(updateCrc32Portable(0, new Uint8Array())).toBe(0);
     for (const update of [updateCrc32, updateCrc32Portable]) {
       expect(update(0, bytes)).toBe(expected);
-      let chunked = 0;
+      let checksum = 0;
       for (let start = 0; start < bytes.length; start += 4_096) {
-        chunked = update(chunked, bytes.subarray(start, start + 4_096));
+        checksum = update(checksum, bytes.subarray(start, start + 4_096));
       }
-      expect(chunked).toBe(expected);
+      expect(checksum).toBe(expected);
     }
   });
 });
