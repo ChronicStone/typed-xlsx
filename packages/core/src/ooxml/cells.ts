@@ -3,7 +3,7 @@ import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstrin
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
-import { isFormulaCell, type CellData } from "../cell-data";
+import { isFormulaCell, type CellData, type FormulaErrorCode } from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
 import { toArgbColor } from "../styles/color";
@@ -122,6 +122,7 @@ export function serializeCell(
       value.formula,
       value.value,
       textOverflow,
+      value.error,
     );
   }
 
@@ -153,10 +154,17 @@ function serializeFormulaCell(
   formula: string,
   rawValue?: PrimitiveCellValue,
   textOverflow?: TextOverflowPolicy,
+  error?: FormulaErrorCode,
 ) {
   const value = toWritableValue(ref, rawValue, textOverflow);
   const children = [xmlElement("f", undefined, formulaText(formula))];
   const formulaAttributes: Record<string, number | string | undefined> = { ...attributes };
+
+  if (error) {
+    formulaAttributes.t = "e";
+    children.push(xmlElement("v", undefined, xmlEscape(error)));
+    return xmlElement("c", formulaAttributes, children);
+  }
 
   if (value === null) {
     return xmlElement("c", formulaAttributes, children);

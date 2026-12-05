@@ -144,7 +144,7 @@ import { buildReportChrome, shiftFormulaCellsInWorksheetXml } from "./internal/r
 import {
   createExcelTotalsRowStats,
   finalizeExcelTotalsRowStats,
-  stepExcelTotalsRowStats,
+  stepExcelTotalsRowCell,
   type ExcelTotalsRowStats,
 } from "./internal/totals-row";
 import {
@@ -165,7 +165,7 @@ import {
   writeFeaturePropertyBagXml,
 } from "../ooxml/feature-property-bag";
 import type { ImageMediaType } from "../image/types";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, type CellData } from "../cell-data";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -1007,7 +1007,7 @@ function updateExcelTotalsRowStats<T extends object>(params: {
     }
 
     params.expandedRow.valuesByColumn[columnIndex]?.forEach((value) => {
-      stepExcelTotalsRowStats(stats, getCellPrimitiveValue(value));
+      stepExcelTotalsRowCell(stats, value);
     });
   });
 }

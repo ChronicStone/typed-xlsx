@@ -1,5 +1,5 @@
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { formulaCell, getCellPrimitiveValue, type CellData, type FormulaError } from "../cell-data";
 import {
   createFormulaFunctionsContext,
   createFormulaRefs,
@@ -284,7 +284,7 @@ export function resolveFormulaCell<T extends object>(params: {
   ctx?: SchemaContext;
   referenceRowsByColumnId?: Map<string, number>;
   rowSeriesBoundsByColumnId?: Map<string, { startRow: number; endRow: number }>;
-  value?: PrimitiveCellValue;
+  value?: PrimitiveCellValue | FormulaError;
 }) {
   if (!params.column.formula) {
     return undefined;

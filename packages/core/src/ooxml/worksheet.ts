@@ -60,7 +60,7 @@ import {
   type PositionedTable,
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
-import { formulaCell, getCellPrimitiveValue, isFormulaCell } from "../cell-data";
+import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
 import { summarizeExcelTotalsRowValues } from "../workbook/internal/totals-row";
 import {
   fromWorksheetCol,
@@ -504,7 +504,7 @@ function writeTableIntoRowMap(
                   rowOffset + reportChrome.bodyRowOffset - 1,
                   columnOffset,
                 ),
-                cell.value.value,
+                formulaCellResult(cell.value),
               )
             : cell.value,
           sharedStrings,
@@ -624,7 +624,7 @@ function writeTableIntoRowMap(
                 summarizeExcelTotalsRowValues(
                   table.planner.rows.map((row) => {
                     const cell = row.cells.find((candidate) => candidate.columnId === column.id);
-                    return getCellPrimitiveValue(cell?.value ?? null);
+                    return cell?.value ?? null;
                   }),
                   totalsRow.function,
                 ),

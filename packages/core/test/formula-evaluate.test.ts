@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createExcelSchema, createWorkbook } from "../src";
+import { createExcelSchema, createWorkbook, createWorkbookStream } from "../src";
 import { evaluateFormulaExpr } from "../src/formula/evaluate";
 import type { FormulaEvaluationContext } from "../src/formula/evaluate";
 import type { FormulaExpr } from "../src/formula/expr";
-import { formulaCell, type CellData } from "../src/cell-data";
+import { formulaCell, FormulaError, type CellData } from "../src/cell-data";
 import type { PrimitiveCellValue } from "../src/schema/builder";
 import { readWorkbookEntry, unzipWorkbookEntries } from "./support/xlsx";
 
@@ -37,8 +37,10 @@ function context(
   };
 }
 
+const DIV_0 = new FormulaError("#DIV/0!");
+
 describe("formula evaluator matches Excel", () => {
-  const cases: Array<[string, FormulaExpr, PrimitiveCellValue[], PrimitiveCellValue]> = [
+  const cases: Array<[string, FormulaExpr, CellData[], PrimitiveCellValue | FormulaError]> = [
     ["ROUND(-2.5, 0)", fn("ROUND", lit(-2.5), lit(0)), [], -3],
     ["ROUND(2.5, 0)", fn("ROUND", lit(2.5), lit(0)), [], 3],
     ["ROUND(1.005, 2)", fn("ROUND", lit(1.005), lit(2)), [], 1.01],
@@ -70,12 +72,36 @@ describe("formula evaluator matches Excel", () => {
     ["SUM(text cell ref) ignores text", fn("SUM", ref("text"), lit(1)), [], 1],
     ["IF(TRUE, 1, 2)", fn("IF", lit(true), lit(1), lit(2)), [], 1],
     ["IF(0, 1, 2)", fn("IF", lit(0), lit(1), lit(2)), [], 2],
-    ["AVERAGE over []", range("AVERAGE"), [], undefined],
-    ["AVERAGE over [text]", range("AVERAGE"), ["a", true], undefined],
+    ["AVERAGE over []", range("AVERAGE"), [], DIV_0],
+    ["AVERAGE over [text]", range("AVERAGE"), ["a", true], DIV_0],
     ['"abc" * 2', bin("*", lit("abc"), lit(2)), [], undefined],
     ['"" * 2', bin("*", lit(""), lit(2)), [], undefined],
-    ["10 / 0", bin("/", lit(10), lit(0)), [], undefined],
-    ["errors propagate: (10 / 0) + 1", bin("+", bin("/", lit(10), lit(0)), lit(1)), [], undefined],
+    ["10 / 0", bin("/", lit(10), lit(0)), [], DIV_0],
+    ["10 / blank", bin("/", lit(10), ref("blank")), [], DIV_0],
+    ['"abc" / 0 is #VALUE! first: left to Excel', bin("/", lit("abc"), lit(0)), [], undefined],
+    ["errors propagate: (10 / 0) + 1", bin("+", bin("/", lit(10), lit(0)), lit(1)), [], DIV_0],
+    ["errors propagate through comparisons", bin("=", bin("/", lit(1), lit(0)), lit(1)), [], DIV_0],
+    ["IF(1/0, 1, 2)", fn("IF", bin("/", lit(1), lit(0)), lit(1), lit(2)), [], DIV_0],
+    [
+      "IF(TRUE, 1, 1/0) only reads its branch",
+      fn("IF", lit(true), lit(1), bin("/", lit(1), lit(0))),
+      [],
+      1,
+    ],
+    ["ROUND(1/0, 2)", fn("ROUND", bin("/", lit(1), lit(0)), lit(2)), [], DIV_0],
+    [
+      'an unknown before an error stays unknown: "a" * 1/0',
+      bin("*", lit("a"), bin("/", lit(1), lit(0))),
+      [],
+      undefined,
+    ],
+    ["AND(FALSE, 1/0)", fn("AND", lit(false), bin("/", lit(1), lit(0))), [], DIV_0],
+    ["SUM(1, 1/0)", fn("SUM", lit(1), bin("/", lit(1), lit(0))), [], DIV_0],
+    ["COUNT(1, 1/0) skips the error", fn("COUNT", lit(1), bin("/", lit(1), lit(0))), [], 1],
+    ["COUNTA(1, 1/0) counts the error", fn("COUNTA", lit(1), bin("/", lit(1), lit(0))), [], 2],
+    ["AVERAGE(blank ref)", fn("AVERAGE", ref("blank")), [], DIV_0],
+    ["SUM over a range with an error", range("SUM"), [1, formulaCell("1/0", DIV_0)], DIV_0],
+    ["COUNT over a range with an error", range("COUNT"), [1, formulaCell("1/0", DIV_0), 2], 2],
     ['SUM(1, "abc") direct args', fn("SUM", lit(1), lit("abc")), [], undefined],
     ['IF("false", 1, 2)', fn("IF", lit("false"), lit(1), lit(2)), [], undefined],
     [
@@ -93,14 +119,18 @@ describe("formula evaluator matches Excel", () => {
 });
 
 describe("formula evaluator: functions beyond the basics", () => {
-  const cases: Array<[string, FormulaExpr, PrimitiveCellValue]> = [
+  const cases: Array<[string, FormulaExpr, PrimitiveCellValue | FormulaError]> = [
     ["IFERROR(4, 0)", fn("IFERROR", lit(4), lit(0)), 4],
+    ["IFERROR(1/0, 0)", fn("IFERROR", bin("/", lit(1), lit(0)), lit(0)), 0],
     [
-      "IFERROR(1/0, 0) is left to Excel",
-      fn("IFERROR", bin("/", lit(1), lit(0)), lit(0)),
+      'IFERROR("a" * 2, 0) is left to Excel',
+      fn("IFERROR", bin("*", lit("a"), lit(2)), lit(0)),
       undefined,
     ],
+    ["IFERROR(ref to #DIV/0!, 0)", fn("IFERROR", ref("divided"), lit(0)), 0],
     ["IFNA(4, 0)", fn("_xlfn.IFNA", lit(4), lit(0)), 4],
+    ["IFNA(1/0, 0) keeps #DIV/0!", fn("_xlfn.IFNA", bin("/", lit(1), lit(0)), lit(0)), DIV_0],
+    ["ISBLANK(1/0)", fn("ISBLANK", bin("/", lit(1), lit(0))), false],
     ["ISBLANK(blank ref)", fn("ISBLANK", ref("blank")), true],
     ["ISBLANK(text ref)", fn("ISBLANK", ref("text")), false],
     ['ISBLANK("") literal', fn("ISBLANK", lit("")), false],
@@ -118,7 +148,13 @@ describe("formula evaluator: functions beyond the basics", () => {
     ["INT(-1.5)", fn("INT", lit(-1.5)), -2],
     ["MOD(-3, 2)", fn("MOD", lit(-3), lit(2)), 1],
     ["MOD(3, -2)", fn("MOD", lit(3), lit(-2)), -1],
-    ["MOD(5, 0)", fn("MOD", lit(5), lit(0)), undefined],
+    ["MOD(5, 0)", fn("MOD", lit(5), lit(0)), DIV_0],
+    [
+      'LEFT("abc", 1/0) after text is left to Excel',
+      fn("LEFT", lit("abc"), bin("/", lit(1), lit(0))),
+      undefined,
+    ],
+    ["POWER(1/0, 2)", fn("POWER", bin("/", lit(1), lit(0)), lit(2)), DIV_0],
     ["MOD(5.5, 2) is left to Excel", fn("MOD", lit(5.5), lit(2)), undefined],
     ["POWER(2, 10)", fn("POWER", lit(2), lit(10)), 1024],
     ["POWER(0, 0)", fn("POWER", lit(0), lit(0)), undefined],
@@ -183,6 +219,7 @@ describe("formula evaluator: functions beyond the basics", () => {
       pending: formulaCell("1/0"),
       cached: formulaCell("1+1", 2),
       emptyResult: formulaCell("A2", null),
+      divided: formulaCell("1/0", DIV_0),
     };
     expect(evaluateFormulaExpr(expr, context([], values))).toEqual(expected);
   });
@@ -265,7 +302,62 @@ describe("formula evaluator in excel-table output", () => {
       cached("H2"),
       cached("I2"),
     ]).toEqual(["-3", "0", "2", "2", "4", "14"]);
-    // second row has no numbers: AVERAGE is #DIV/0! in Excel, so no value is stored
-    expect([cached("F3"), cached("G3"), cached("H3")]).toEqual([undefined, "0", "0"]);
+    // second row has no numbers: AVERAGE is #DIV/0! in Excel, stored as an error cell
+    expect([cached("F3"), cached("G3"), cached("H3")]).toEqual(["#DIV/0!", "0", "0"]);
+    expect(xml).toContain('<c r="F3" s="2" t="e"><f>');
+  });
+});
+
+describe("excel-table totals row over formula cells", () => {
+  type Line = { qty: number; divisor: number };
+  const schema = createExcelSchema<Line>({ mode: "excel-table" })
+    .column("qty", { header: "Qty", accessor: "qty", totalsRow: { function: "sum" } })
+    .column("divisor", { header: "Divisor", accessor: "divisor" })
+    .column("ratio", {
+      header: "Ratio",
+      formula: ({ refs }) => refs.column("qty").div(refs.column("divisor")),
+      totalsRow: { function: "sum" },
+    })
+    .column("double", {
+      header: "Double",
+      formula: ({ refs }) => refs.column("qty").mul(2),
+      totalsRow: { function: "sum" },
+    })
+    .build();
+  const rows = [
+    { qty: 4, divisor: 2 },
+    { qty: 3, divisor: 0 },
+  ];
+
+  const totals = (xml: string) =>
+    [...xml.matchAll(/<c r="([A-Z]+)4"[^>]*><f>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?<\/c>/g)].map(
+      ([, column, value]) => [column, value],
+    );
+
+  it("stores no total when a body cell is an error, in both builders", async () => {
+    const buffered = createWorkbook();
+    buffered.sheet("S").table("t", { schema, rows, totalsRow: true });
+    const bufferedXml = readWorkbookEntry(
+      unzipWorkbookEntries(buffered.toUint8Array()),
+      "xl/worksheets/sheet1.xml",
+    );
+
+    const stream = createWorkbookStream({ tempStorage: "memory" });
+    const table = await stream.sheet("S").table("t", { schema, totalsRow: true });
+    await table.commit({ rows });
+    const streamXml = readWorkbookEntry(
+      unzipWorkbookEntries(
+        new Uint8Array(await new Response(stream.toReadableStream()).arrayBuffer()),
+      ),
+      "xl/worksheets/sheet1.xml",
+    );
+
+    // Ratio's second row is #DIV/0!, so Excel's SUBTOTAL is #DIV/0! too: no value is stored.
+    expect(totals(bufferedXml)).toEqual([
+      ["A", "7"],
+      ["C", undefined],
+      ["D", "14"],
+    ]);
+    expect(totals(streamXml)).toEqual(totals(bufferedXml));
   });
 });
