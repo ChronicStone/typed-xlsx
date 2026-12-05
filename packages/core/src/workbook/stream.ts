@@ -1,5 +1,6 @@
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
+import { staticColumnNumFmt } from "../planner/metrics";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
 import { writeSharedStringsXmlChunks, createSharedStringsCollector } from "../ooxml/shared-strings";
@@ -130,6 +131,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  tableBodyRowCount,
   type PositionedTable,
 } from "./internal/layout";
 import {
@@ -165,7 +167,7 @@ import {
   writeFeaturePropertyBagXml,
 } from "../ooxml/feature-property-bag";
 import type { ImageMediaType } from "../image/types";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import {
   fromWorksheetCol,
   materializeSummaryConditionalFormatting,
@@ -414,10 +416,7 @@ class StreamTableBuilder<
         this.state.columns.map((column) => ({
           id: column.id,
           headerLabel: column.headerLabel,
-          format:
-            typeof column.style === "object" && column.style !== null
-              ? column.style.numFmt
-              : undefined,
+          format: staticColumnNumFmt(column) ?? undefined,
         })),
         this.state.theme,
       ),
@@ -467,7 +466,12 @@ class StreamTableBuilder<
       rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
-    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding);
+    this.bodyStyles = new TableBodyStyles(
+      styles,
+      defaults,
+      cellPadding,
+      columns.map((column) => column.id),
+    );
     const resolvedExcelTable =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
@@ -1645,7 +1649,9 @@ function buildStreamWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.committedPhysicalRows,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -1985,7 +1991,10 @@ function appendTableTrailerRows(
   }
 
   if (positioned.table.excelTable?.totalsRow) {
-    const totalsRowIndex = positioned.rowOffset + positioned.table.committedPhysicalRows + 1;
+    const totalsRowIndex =
+      positioned.rowOffset +
+      tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows) +
+      1;
     appendCells(
       rowMap,
       totalsRowIndex,
@@ -2213,6 +2222,8 @@ function serializeSummaryCell(
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
 ) {
+  // A reducer can return a bigint; one too large for a number is written as text.
+  if (typeof value === "bigint") value = bigintCellValue(value);
   if (typeof value === "string") {
     return serializeInlineStringCell(
       rowNumber - 1,
@@ -2236,7 +2247,10 @@ function serializeSummaryCell(
 }
 
 const tablelessSharedStrings: SharedStringsCollector = {
-  add: () => 0,
+  // Every string is written inline here; an index would point at a string that doesn't exist.
+  add: () => {
+    throw new Error("A string reached the shared-string table while strings are written inline.");
+  },
   count: () => 0,
   references: () => 0,
   values: () => [],

@@ -42,4 +42,6 @@ These are thrown when the file is written, not by the type checker. They name th
 - a sparkline source column excluded by `select`
 - a stream workbook finalized twice
 - text over 32,767 characters in a cell (`Cell A2 has 32,768 characters; …`): shorten it, or set `textOverflow: "truncate"` on the workbook. A native excel table's headers are never cut, even with `truncate`, so an over-long one still throws
+- `Column 'x' needs more than 65,490 cell formats, Excel's limit per workbook…`: a style function returns a new style for most rows (one fill colour per row). Return a few distinct styles (colour bands) or use `conditionalStyle`
+- `The workbook has no sheet…`: add a sheet before writing
 - `Column 'x' of Excel table 't' has a header of N characters; …` (with `textOverflow: "truncate"`): a table header names its column and can't be cut. Use a shorter header, or a report table

@@ -1,3 +1,4 @@
+import { resolveCallFunctionName } from "../formula/functions";
 import {
   DEFAULT_IMAGE_SIZE,
   type ImageColumnOptions,
@@ -105,7 +106,8 @@ export function writeImageFormula(image: ResolvedImageUrlValue) {
     args.push(String(imageFitToFormulaSizing(image.fit)));
   }
 
-  return `IMAGE(${args.join(",")})`;
+  // IMAGE is a newer function: stored as `_xlfn.IMAGE`, or Excel shows #NAME?.
+  return `${resolveCallFunctionName("IMAGE")}(${args.join(",")})`;
 }
 
 function isImageValue(value: ImageSourceValue): value is ImageValue {

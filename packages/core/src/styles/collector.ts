@@ -2,6 +2,7 @@ import { toArgbColor } from "./color";
 import type { BorderSideStyle, BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
+import { CellFormatLimitError, EXCEL_MAX_CELL_FORMATS } from "../workbook/internal/limits";
 
 interface FontEntry {
   key: string;
@@ -291,6 +292,7 @@ export class StylesCollector {
 
     this.assertNotWritten("cell style");
     const index = this.xfs.length;
+    if (index >= EXCEL_MAX_CELL_FORMATS) throw new CellFormatLimitError();
     this.xfs.push({
       key,
       numFmt,
@@ -396,6 +398,12 @@ export class StylesCollector {
         this.numFmtId(xf.numFmt);
       }
     }
+    // A conditional style's number format takes an id from the same table: id 0 is General.
+    for (const dxf of this.dxfs) {
+      if (dxf.style.numFmt) {
+        this.numFmtId(dxf.style.numFmt);
+      }
+    }
 
     this.written = true;
 
@@ -465,7 +473,9 @@ export class StylesCollector {
         xmlElement(
           "dxfs",
           { count: this.dxfs.length },
-          this.dxfs.map((dxf) => serializeDxf(dxf.style)),
+          this.dxfs.map((dxf) =>
+            serializeDxf(dxf.style, dxf.style.numFmt ? this.numFmtId(dxf.style.numFmt) : 0),
+          ),
         ),
         this.tableStyles.length > 0
           ? xmlElement(
@@ -494,11 +504,17 @@ export class StylesCollector {
   }
 }
 
-function serializeDxf(style: DifferentialStyle) {
+function serializeDxf(style: DifferentialStyle, numFmtId: number) {
+  // CT_Dxf order: font, numFmt, fill, alignment, protection, border. Excel repairs the file when
+  // the children are out of order.
   const children = [] as string[];
 
   if (style.font) {
     children.push(serializeFont(style.font));
+  }
+
+  if (style.numFmt) {
+    children.push(xmlSelfClosing("numFmt", { numFmtId, formatCode: style.numFmt }));
   }
 
   if (style.fill) {
@@ -508,16 +524,12 @@ function serializeDxf(style: DifferentialStyle) {
     }
   }
 
-  if (style.border) {
-    children.push(serializeBorder(style.border));
-  }
-
-  if (style.numFmt) {
-    children.push(xmlSelfClosing("numFmt", { numFmtId: 0, formatCode: style.numFmt }));
-  }
-
   if (style.alignment) {
     children.push(serializeAlignment(style as CellStyle));
+  }
+
+  if (style.border) {
+    children.push(serializeBorder(style.border));
   }
 
   return xmlElement("dxf", undefined, children);

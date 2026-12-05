@@ -389,4 +389,4 @@ export async function exportContracts(options: {
 }
 ```
 
-An export with no rows still gets a sheet with headers, so the file never opens empty.
+An export with no rows still gets a sheet with headers, so the file never opens empty. An excel-table with no rows keeps one blank body row, which Excel requires.

@@ -58,6 +58,16 @@ function expectChildOrder(xml: string, order: string[]) {
   ).toBe(true);
 }
 
+// CT_Dxf in ECMA-376: a differential (conditional) style lists its parts in this order.
+const DXF_CHILD_ORDER = ["font", "numFmt", "fill", "alignment", "protection", "border", "extLst"];
+
+/** Checks the children of every `<dxf>` in styles.xml; returns how many were checked. */
+export function expectDxfChildOrder(stylesXml: string) {
+  const dxfs = [...stylesXml.matchAll(/<dxf>.*?<\/dxf>/g)].map((match) => match[0]);
+  for (const dxf of dxfs) expectChildOrder(dxf, DXF_CHILD_ORDER);
+  return dxfs.length;
+}
+
 export function expectWorksheetChildOrder(xml: string) {
   expectChildOrder(xml, WORKSHEET_CHILD_ORDER);
 }

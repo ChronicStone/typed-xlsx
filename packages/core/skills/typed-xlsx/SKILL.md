@@ -102,6 +102,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - A chart or pivot reads a table that expands sub-rows.
 - A sheet would exceed 1,048,576 rows. Split large exports across sheets ([streaming](references/streaming.md)).
 - A sheet would need more than 16,384 columns, a cell holds more than 32,767 characters (unless the workbook sets `textOverflow: "truncate"`, which cuts the text to 32,767 characters ending with `…`; a native excel table's headers are never cut and still throw, as `Column 'x' of Excel table 't' has a header of N characters…`: use a shorter header or a report table), or two excel tables share a name (ignoring case) or a header.
+- A workbook needs more than 65,490 cell formats (a style function returning a new style for most rows), or has no sheet.
 - Two columns of one table share an id (for example a dynamic block generates `status` and a static column is already `status`).
 - A validation title (32) or message (255) is too long. (A dropdown list over 255 characters or with commas in its items is fine: it goes to a hidden `_lists` sheet.)
 - Every sheet is hidden (`visibility`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
@@ -116,7 +117,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - **Formatting in the accessor.** Returning `"$1,200.00"` or `"2026-01-31"` writes text. Return the number or `Date` and set `format` / `style.numFmt`.
 - **Percentages.** Excel's `0%` format multiplies by 100. Store `0.25` for 25%.
 - **`condition` vs `select`.** `condition` is decided by context inside the schema (permissions, feature flags). `select` is decided by the caller per table. Both remove the column entirely.
-- **Widths.** Columns size to their longest value. Long text needs `maxWidth` plus `style: { alignment: { wrapText: true } }`.
+- **Widths.** Columns size to their longest value as displayed: numbers and dates through their number format, CJK characters at double width. Long text needs `maxWidth` plus `style: { alignment: { wrapText: true } }`.
 - **Dynamic column ids** must be unique and stable; derive them from data keys (`month-${n}`, `total-${currency}`), not labels.
 - **Commit order in streams.** Await each `commit()` before the next on the same table. Declare stream pivots before the first commit.
 

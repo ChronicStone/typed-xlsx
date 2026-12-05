@@ -27,7 +27,7 @@ import {
 } from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
-import { formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
+import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
   imageHeightToPoints,
@@ -159,7 +159,14 @@ function defaultColumnHeader(id: string) {
 }
 
 function toCellDataValues(value: unknown): CellData[] {
-  return Array.isArray(value) ? (value as CellData[]) : [value as CellData];
+  if (Array.isArray(value)) {
+    return value.some((item) => typeof item === "bigint")
+      ? value.map((item) => (typeof item === "bigint" ? bigintCellValue(item) : item))
+      : (value as CellData[]);
+  }
+  // A bigint is written as the number or text it becomes, so it is padded, measured and stored
+  // (inline or shared string) as that.
+  return [typeof value === "bigint" ? bigintCellValue(value) : (value as CellData)];
 }
 
 function invokeRowStyle<T extends object>(params: {

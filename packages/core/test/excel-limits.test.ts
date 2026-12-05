@@ -186,3 +186,55 @@ describe("Excel limits", () => {
     expect(sheet).toContain('width="255"');
   });
 });
+
+describe("Excel limits: cell formats and sheets", () => {
+  type HeatRow = { i: number };
+  // One fill colour per row: every row is a new cell format.
+  const heatSchema = createExcelSchema<HeatRow>()
+    .column("label", { header: "Label", accessor: (row) => `row ${row.i}` })
+    .column("heat", {
+      header: "Heat",
+      accessor: "i",
+      style: (row) => ({ fill: { color: { rgb: row.i.toString(16).padStart(6, "0") } } }),
+    })
+    .build();
+  const heatRows = Array.from({ length: 66_000 }, (_, i) => ({ i }));
+  const formatError =
+    /Column 'heat' needs more than 65,490 cell formats, Excel's limit per workbook/;
+
+  it("buffered: names the column that crosses the cell-format limit", () => {
+    const workbook = createWorkbook().sheet("S").table("t", { schema: heatSchema, rows: heatRows });
+    expect(() => workbook.toUint8Array()).toThrow(formatError);
+  }, 60_000);
+
+  it("stream: names the column that crosses the cell-format limit", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { schema: heatSchema });
+    await expect(table.commit({ rows: heatRows })).rejects.toThrow(formatError);
+    await workbook.dispose();
+  }, 60_000);
+
+  it("stays under the limit when styles repeat", () => {
+    const bytes = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: heatSchema, rows: heatRows.slice(0, 1_000) })
+      .toUint8Array();
+    expect(workbookArchiveText(bytes)).toContain('<cellXfs count="');
+  });
+
+  const noSheet = /The workbook has no sheet/;
+
+  it("buffered: refuses a workbook with no sheet", () => {
+    expect(() => createWorkbook().toUint8Array()).toThrow(noSheet);
+  });
+
+  it("stream: refuses a workbook with no sheet", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const read = async () => {
+      for await (const _ of workbook.toReadableStream() as unknown as AsyncIterable<Uint8Array>) {
+        // drain
+      }
+    };
+    await expect(read()).rejects.toThrow(noSheet);
+  });
+});

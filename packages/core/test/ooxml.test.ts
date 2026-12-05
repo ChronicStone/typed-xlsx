@@ -480,7 +480,7 @@ describe("ooxml", () => {
     const worksheetXml = entries.get("xl/worksheets/sheet1.xml");
 
     expect(worksheetXml).toContain(
-      "<f>IMAGE(&quot;https://cdn.example.com/products/acme-anvil.png&quot;,&quot;Acme Anvil&quot;,3,32,40)</f>",
+      "<f>_xlfn.IMAGE(&quot;https://cdn.example.com/products/acme-anvil.png&quot;,&quot;Acme Anvil&quot;,3,32,40)</f>",
     );
     expect(entries.has("xl/drawings/drawing1.xml")).toBe(false);
     expect(entries.has("xl/media/image1.png")).toBe(false);
@@ -1292,8 +1292,8 @@ describe("ooxml", () => {
     expect(tablePart?.xml).toContain('totalsRowFunction="sum"');
     expect(worksheetPart?.xml).toContain('r="A4"');
     expect(sharedStringsPart?.xml).toContain("TOTAL");
-    expect(worksheetPart?.xml).toContain("SUBTOTAL(109,[Amount])");
-    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,[Amount])</f><v>10</v>");
+    expect(worksheetPart?.xml).toContain("SUBTOTAL(109,orders[Amount])");
+    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,orders[Amount])</f><v>10</v>");
   });
 
   it("writes worksheet data validations for buffered worksheets", () => {
@@ -1440,7 +1440,7 @@ describe("ooxml", () => {
     expect(worksheetPart?.xml).toContain(
       "<f>SUM(orders[[#This Row],[AMER Amount]],orders[[#This Row],[APAC Amount]])</f><v>10</v>",
     );
-    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,[Regional Total])</f><v>10</v>");
+    expect(worksheetPart?.xml).toContain("<f>SUBTOTAL(109,orders[Regional Total])</f><v>10</v>");
     expect(tablePart?.xml).toContain(
       "<calculatedColumnFormula>SUM(orders[[#This Row],[AMER Amount]],orders[[#This Row],[APAC Amount]])</calculatedColumnFormula>",
     );

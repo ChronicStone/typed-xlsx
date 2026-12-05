@@ -25,6 +25,7 @@ import {
   type RenderedPivot,
 } from "./pivots";
 import { buildReportChrome } from "./report-chrome";
+import { staticColumnNumFmt } from "../../planner/metrics";
 
 export interface WorkbookObjects {
   charts: ResolvedChart[][];
@@ -120,10 +121,9 @@ class PivotSources {
   }
 }
 
-function staticFormat(style: unknown) {
-  return typeof style === "object" && style !== null
-    ? ((style as { numFmt?: string }).numFmt ?? undefined)
-    : undefined;
+/** A column's number format when it is the same for every cell: `format`, else `style.numFmt`. */
+function staticFormat(column: { format?: unknown; style?: unknown }) {
+  return staticColumnNumFmt(column) ?? undefined;
 }
 
 /** Places a sheet's pivots, filling accumulators from source cells when they are still known. */
@@ -218,7 +218,7 @@ export function resolveBufferedWorkbookObjects(
         columns: table.planner.columns.map((column) => ({
           id: column.id,
           headerLabel: column.headerLabel,
-          format: staticFormat(column.style),
+          format: staticFormat(column),
         })),
         read: (row, column) => pivotValueOf(table.planner.rows[row]!.cells[column]?.value),
         theme: table.theme,
@@ -320,7 +320,7 @@ export function resolveStreamWorkbookObjects<
         columns: table.columns.map((column) => ({
           id: column.id,
           headerLabel: column.headerLabel,
-          format: staticFormat(column.style),
+          format: staticFormat(column),
         })),
       });
     }

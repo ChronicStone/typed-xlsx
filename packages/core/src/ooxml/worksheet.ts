@@ -56,6 +56,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  tableBodyRowCount,
   type PositionedMergeRange,
   type PositionedTable,
 } from "../workbook/internal/layout";
@@ -291,7 +292,9 @@ export function buildWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.planner.rows.length,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.planner.rows.length),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -478,7 +481,12 @@ function writeTableIntoRowMap(
 
   // The style callback still runs per cell; merging defaults and registering the style only run
   // when a column's resolved style changes.
-  const bodyStyles = new TableBodyStyles(styles, table.defaults, table.cellPadding);
+  const bodyStyles = new TableBodyStyles(
+    styles,
+    table.defaults,
+    table.cellPadding,
+    table.planner.columns.map((column) => column.id),
+  );
 
   table.planner.rows.forEach((row, rowIndex) => {
     const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
@@ -601,7 +609,7 @@ function writeTableIntoRowMap(
 
   if (table.excelTable?.totalsRow) {
     const excelTable = table.excelTable;
-    const worksheetRowIndex = rowOffset + 1 + table.planner.rows.length;
+    const worksheetRowIndex = rowOffset + 1 + tableBodyRowCount(table, table.planner.rows.length);
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(
       rowMap,

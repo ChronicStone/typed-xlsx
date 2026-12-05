@@ -17,6 +17,7 @@ import {
   type PaddingSide,
 } from "./padding";
 import type { CellStyle } from "./types";
+import { CellFormatLimitError } from "../workbook/internal/limits";
 
 // Distinct style contents remembered per column; a style function that varies per row stops
 // growing the cache here and falls back to the last style seen.
@@ -36,6 +37,8 @@ export class TableBodyStyles {
     private readonly defaults?: TableStyleDefaults,
     /** How formula columns pad when the file holds no cached result. */
     private readonly paddingPlan?: Pick<TableCellPaddingPlan, "formulaSide">,
+    /** Column ids by index, to name the column in errors. */
+    private readonly columnIds: readonly string[] = [],
   ) {
     this.padding = defaults?.cellPadding ?? DEFAULT_CELL_PADDING;
   }
@@ -69,6 +72,7 @@ export class TableBodyStyles {
       let index = byStyle.get(cell.style);
       if (index === undefined) {
         index = this.addPaddedStyle(
+          columnIndex,
           withTableDefaultBodyStyle(this.defaults, cell.style),
           cell.value,
           formulaSide,
@@ -88,7 +92,7 @@ export class TableBodyStyles {
       const style = cell.hyperlink
         ? withTableDefaultHyperlinkBodyStyle(this.defaults, cell.style, cell.hyperlink.style)
         : withTableDefaultBodyStyle(this.defaults, cell.style);
-      index = this.addPaddedStyle(style, cell.value, formulaSide);
+      index = this.addPaddedStyle(columnIndex, style, cell.value, formulaSide);
       if (byKey.size < MAX_STYLE_KEYS_PER_COLUMN) byKey.set(key, index);
     }
 
@@ -109,11 +113,20 @@ export class TableBodyStyles {
   }
 
   private addPaddedStyle(
+    columnIndex: number,
     style: CellStyle,
     value: CellData | undefined,
     formulaSide: PaddingSide | undefined,
   ) {
-    return this.styles.addStyle(withCellPadding(style, this.padding, value ?? null, formulaSide));
+    try {
+      return this.styles.addStyle(withCellPadding(style, this.padding, value ?? null, formulaSide));
+    } catch (error) {
+      const columnId = this.columnIds[columnIndex];
+      if (error instanceof CellFormatLimitError && !error.columnId && columnId) {
+        throw new CellFormatLimitError(columnId);
+      }
+      throw error;
+    }
   }
 }
 
