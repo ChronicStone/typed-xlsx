@@ -94,6 +94,10 @@ Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Head
 
 A cell holds at most 32,767 characters. By default longer text (a value, header, title or group header) throws, naming the cell. For free text such as survey answers, `createWorkbook({ textOverflow: "truncate" })` (also accepted by `createWorkbookStream`) cuts it to 32,767 characters ending with `…` and writes the file. Text within the limit is untouched. A native excel table's headers are never cut (they name the columns): one over the limit still throws. Truncation loses text: split the value yourself if all of it must survive.
 
+## Stored formula values
+
+`formulaValues` on `createWorkbook` and `createWorkbookStream`: `"all"` (default) stores the computed value next to every formula typed-xlsx can compute for certain (report and excel-table formula columns, totals rows, summary formulas over a column), so file previews and pandas/openpyxl show numbers. `"excel-table"` stores values only in excel-table mode, as before 5.4; use it for large formula-heavy exports read only in Excel. Excel recalculates on open either way. Details in [formulas.md](formulas.md#formula-columns).
+
 ## Several tables on a sheet
 
 Tables stack top to bottom, one empty row apart. With `tablesPerRow`, they fill each row of the layout left to right: KPI blocks, a dashboard of small tables, sections side by side.
