@@ -1,12 +1,7 @@
 import type { TimeZone } from "../time-zone";
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import type { RichText } from "../rich-text";
-import {
-  resolveAccessor,
-  type Accessor,
-  type AccessorContext,
-  type AccessorValue,
-} from "../core/accessor";
+import { resolveAccessor, type Accessor, type AccessorValue } from "../core/accessor";
 import type { Path } from "../core/path";
 import type {
   AllowedKeys,
@@ -75,11 +70,6 @@ type RowBoundContext<T extends object, TExtra extends object> = T & TExtra;
 export interface StructureConditionDefinition<TContext extends SchemaContext = SchemaContext> {
   ({ ctx }: { ctx: TContext }): boolean;
 }
-
-export type RowAccessorContext<
-  T extends object,
-  TContext extends SchemaContext = SchemaContext,
-> = RowBoundContext<T, AccessorContext<T, TContext>>;
 
 export interface RowTransformContext<
   T extends object,
@@ -1281,7 +1271,7 @@ type ExcelTableColumnInputs<
 type AccessorInputOf<T extends object, TAccessor, TContext> = [TAccessor] extends [never]
   ? // Any string rather than every field: the key check validates the field and offers the
     // names, and a union of every field here cost a pass over the row type per column.
-    (string & {}) | ((context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown)
+    (string & {}) | ((row: T, ctx: TContext) => unknown)
   : // Any string too: the key check reports a wrong field, and a literal here would combine with
     // its message into `never`, which collapses the whole definition.
     TAccessor | (string & {});

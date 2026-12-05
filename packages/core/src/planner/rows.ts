@@ -1,5 +1,5 @@
 import { toWallClockValue, type WallClock } from "../time-zone";
-import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
+import { resolveAccessor } from "../core/accessor";
 import type {
   ColumnDefinition,
   DynamicDefinition,
@@ -703,12 +703,11 @@ export function planRows<T extends object>(
 
   rows.forEach((row, logicalRowIndex) => {
     let rowHeight = 1;
-    const accessorScope: AccessorRowScope = {};
     const rawCells = columns.map((column) => {
       const rawValue = column.formula
         ? undefined
         : column.accessor
-          ? resolveAccessor(row, column.accessor as any, context, accessorScope)
+          ? resolveAccessor(row, column.accessor as any, context)
           : undefined;
       const transformed = column.transform
         ? invokeRowTransform({

@@ -8,9 +8,9 @@ line 71 at accessor: "customer" });
 Type '"customer"' is not assignable to type '"'customer' doesn't hold a cell value (string, number, boolean, Date, null or undefined). Fields that do: active, createdAt, customer.country, customer.name, firstName, price, qty, status, tags​"'.
 
 line 74 at accessor: (row) => row.customer });
-Type '(row: Row & AccessorContext<Row, unknown>) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" | ("The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" & ((row: Row & AccessorContext<...>) => { ...; }))'.
-  Type '(row: Row & AccessorContext<Row, unknown>) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" & ((row: Row & AccessorContext<Row, unknown>) => { ...; })'.
-    Type '(row: Row & AccessorContext<Row, unknown>) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​"'.
+Type '(row: Row) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" | ("The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" & ((row: Row) => { ...; }))'.
+  Type '(row: Row) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​" & ((row: Row) => { name: string; country: string; })'.
+    Type '(row: Row) => { name: string; country: string; }' is not assignable to type '"The accessor function must return a cell value (string, number, boolean, Date, null or undefined)​"'.
 
 line 77 at accessor: (row: number) => row.toFixed()
 Type '(row: number) => string' is not assignable to type '"The accessor function receives the row: write (row) => … without a parameter type, or type it as the row type​" | ("The accessor function receives the row: write (row) => … without a parameter type, or type it as the row type​" & ((row: number) => string))'.

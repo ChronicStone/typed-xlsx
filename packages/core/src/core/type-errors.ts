@@ -1,4 +1,3 @@
-import type { AccessorContext } from "./accessor";
 import type { Path, PathValue } from "./path";
 
 /**
@@ -55,10 +54,7 @@ export type PathsWithValue<T, TValue> = {
   [P in Path<T>]: PathValue<T, P> extends TValue ? P : never;
 }[Path<T>];
 
-type AccessorFn<T extends object, TContext, TValue> = (
-  context: T & AccessorContext<T, TContext>,
-  ctx: TContext,
-) => TValue;
+type AccessorFn<T extends object, TContext, TValue> = (row: T, ctx: TContext) => TValue;
 
 /**
  * Fields that fit, falling back to every field. The `& string` rebuilds the union without its alias
@@ -115,9 +111,7 @@ export type ValidateAccessor<
           ([PathsWithValue<T, TValue>] extends [never] ? Path<T> : PathsWithValue<T, TValue>) &
             string
       : TAccessor extends (context: any, ctx: any) => infer TReturn
-        ? [TAccessor] extends [
-            (context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown,
-          ]
+        ? [TAccessor] extends [(row: T, ctx: TContext) => unknown]
           ? [TReturn] extends [TValue]
             ? TAccessor
             : ErrorMessage<`The accessor function must return ${TValueLabel}`>

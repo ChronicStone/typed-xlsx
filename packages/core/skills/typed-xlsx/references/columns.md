@@ -54,7 +54,7 @@ A column has an `accessor` or a `formula`, not both. Options that don't fit the 
 
 `accessor` → `transform` → `defaultValue` → `format` and `style`.
 
-A function accessor receives the row object itself and the context: `(row, ctx) => row.amount * ctx.fxRate`. `({ row, ctx }) => …` and `(c) => c.amount * c.ctx.fxRate` also work: an accessor that destructures its first argument or reads `.row`/`.ctx` from it gets a view of the row's fields plus `row` and `ctx` (detected once per function from its source). Passing the first argument on to a helper that reads `ctx` is not detected; write `(row, ctx) => helper(row, ctx)`.
+A function accessor is always called as `accessor(row, ctx)`: the row object itself and the context (`undefined` without one), `(row, ctx) => row.amount * ctx.fxRate`. Since 6.0 the first argument is never a view with `row` and `ctx` fields: `({ row, ctx }) => …` and `(c) => c.ctx.fxRate` are type errors.
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";

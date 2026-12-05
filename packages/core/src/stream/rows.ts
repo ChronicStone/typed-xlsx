@@ -17,7 +17,7 @@ import {
   writeWorksheetRow,
   type SubRowGroups,
 } from "../ooxml/worksheet-parts";
-import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
+import { resolveAccessor } from "../core/accessor";
 import {
   clampRowHeight,
   estimateRowHeight,
@@ -165,12 +165,11 @@ export function expandCommittedRow<T extends object>(
 ) {
   let height = 1;
   const features = getColumnFeatures(columns);
-  const accessorScope: AccessorRowScope = {};
   const resolvedCellsByColumn = columns.map((column) => {
     const rawValue = column.formula
       ? undefined
       : column.accessor
-        ? resolveAccessor(row, column.accessor, ctx, accessorScope)
+        ? resolveAccessor(row, column.accessor, ctx)
         : undefined;
     const transformed = column.transform
       ? invokeRowTransform({
