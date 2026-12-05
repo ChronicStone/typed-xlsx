@@ -8,6 +8,7 @@
 - [Themes](#themes)
 - [Per-row styles](#per-row-styles)
 - [Conditional styles](#conditional-styles)
+- [Data bars and color scales](#data-bars-and-color-scales)
 - [Table defaults](#table-defaults)
 
 ## Which tool
@@ -19,6 +20,7 @@
 | A fixed look for a column                                        | `style: CellStyle`, `headerStyle`                            |
 | A look decided by the row's data at export time                  | `style: ({ row, ctx }) => CellStyle`                         |
 | A look that follows edits in Excel, or styles a formula's result | `conditionalStyle`                                           |
+| In-cell bars or a heat map on a number column                    | `dataBar`, `colorScale`                                      |
 | Input cells vs locked cells, row height, one table's header      | table `defaults`                                             |
 
 Layers stack from theme to cell; a higher layer overrides only the properties it sets.
@@ -170,6 +172,36 @@ export const attainment = createExcelSchema<Deal>()
 ```
 
 Rules apply in order and overlay the base style. They can't change protection (locked or hidden).
+
+## Data bars and color scales
+
+`dataBar` and `colorScale` write Excel's native data bars and color scales over a column's data rows (not title, header, summary or totals rows), in both builders and both schema modes. TypeScript accepts them only on columns whose cells hold numbers (accessor or `transform` returning `number`, `null` allowed, or a formula column); text, dates and booleans get an error on the key, and badge, checkbox, hyperlink, image and sparkline columns don't take them.
+
+```ts
+import { createExcelSchema } from "typed-xlsx";
+
+type RegionSales = { region: string; revenue: number; margin: number; growth: number };
+
+export const sales = createExcelSchema<RegionSales>()
+  .column("region", { header: "Region", accessor: "region" })
+  // Solid bar, automatic ends, negatives in red on the other side of an axis.
+  .column("revenue", { header: "Revenue", accessor: "revenue", dataBar: {} })
+  .column("margin", {
+    header: "Margin",
+    accessor: "margin",
+    format: "0%",
+    colorScale: { colors: "white-green", min: 0, max: 0.5 },
+  })
+  // Three colors, yellow at 0.
+  .column("growth", { header: "Growth", accessor: "growth", colorScale: { mid: 0 } })
+  .build();
+```
+
+- `dataBar`: `color`, `negativeColor` (`{ rgb }`), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
+- `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three `{ rgb }`), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
+- Order on one column: `conditionalStyle` rules first, then the color scale, then the data bar. A conditional fill wins over the scale; the bar draws over both.
+- Colors that are not set come from theme tokens `dataBar`, `dataBarNegative`, `dataBarAxis`, `colorScaleLow`, `colorScaleMid`, `colorScaleHigh` (Excel's own colors by default).
+- Each dynamic column gets its own rule (no shared scale across a block yet). No icon sets.
 
 ## Table defaults
 
