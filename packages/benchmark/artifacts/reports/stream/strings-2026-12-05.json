@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-05",
+  "runs": 5,
+  "environment": {
+    "node": "v26.12.1",
+    "platform": "Darwin 25.6.0 arm64",
+    "cpu": "Apple M5",
+    "memoryGiB": 32,
+    "loadAverage": [
+      3.45,
+      3.42,
+      2.98
+    ]
+  },
+  "summary": [
+    {
+      "strings": "auto",
+      "medianPeakRssMiB": 254.953125,
+      "minPeakRssMiB": 252.359375,
+      "maxPeakRssMiB": 429.5625,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "medianPeakRssMiB": 213.328125,
+      "minPeakRssMiB": 210.109375,
+      "maxPeakRssMiB": 217.109375,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "medianPeakRssMiB": 817.875,
+      "minPeakRssMiB": 781.734375,
+      "maxPeakRssMiB": 898.734375,
+      "fileMiB": 37.61581516265869
+    }
+  ],
+  "results": [
+    {
+      "strings": "auto",
+      "peakRssMiB": 252.90625,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "peakRssMiB": 213.578125,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "peakRssMiB": 833,
+      "fileMiB": 37.61581516265869
+    },
+    {
+      "strings": "auto",
+      "peakRssMiB": 252.359375,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "peakRssMiB": 211.34375,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "peakRssMiB": 781.734375,
+      "fileMiB": 37.61581516265869
+    },
+    {
+      "strings": "auto",
+      "peakRssMiB": 254.953125,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "peakRssMiB": 217.109375,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "peakRssMiB": 817.875,
+      "fileMiB": 37.61581516265869
+    },
+    {
+      "strings": "auto",
+      "peakRssMiB": 429.5625,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "peakRssMiB": 213.328125,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "peakRssMiB": 817.109375,
+      "fileMiB": 37.61581516265869
+    },
+    {
+      "strings": "auto",
+      "peakRssMiB": 421.90625,
+      "fileMiB": 34.646042823791504
+    },
+    {
+      "strings": "inline",
+      "peakRssMiB": 210.109375,
+      "fileMiB": 34.597838401794434
+    },
+    {
+      "strings": "shared",
+      "peakRssMiB": 898.734375,
+      "fileMiB": 37.61581516265869
+    }
+  ]
+}
