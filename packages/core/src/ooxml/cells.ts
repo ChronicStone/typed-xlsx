@@ -1,5 +1,5 @@
 import { toExcelSerial } from "../excel-date";
-import { formulaText, textElement, xmlElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
+import { formulaText, textElement, xmlEscape, xmlSelfClosing, xstring } from "./xml";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
@@ -116,13 +116,7 @@ export function serializeCell(
   }
 
   if (isFormulaCell(value)) {
-    return serializeFormulaCell(
-      ref,
-      { r: ref, s: styleIndex && styleIndex > 0 ? styleIndex : undefined },
-      value.formula,
-      value.value,
-      textOverflow,
-    );
+    return serializeFormulaCell(opening, ref, value.formula, value.value, textOverflow);
   }
 
   const writable = toWritableValue(ref, value, textOverflow);
@@ -150,40 +144,24 @@ export function serializeCell(
   return `${opening}><v>${toExcelSerialDate(ref, writable)}</v></c>`;
 }
 
+/** `opening` is `<c r=".." s=".."` without its end; the cached value's type follows it. */
 function serializeFormulaCell(
+  opening: string,
   ref: string,
-  attributes: { r: string; s: number | undefined },
   formula: string,
   rawValue?: PrimitiveCellValue,
   textOverflow?: TextOverflowPolicy,
 ) {
   const value = toWritableValue(ref, rawValue, textOverflow);
-  const children = [xmlElement("f", undefined, formulaText(formula))];
-  const formulaAttributes: Record<string, number | string | undefined> = { ...attributes };
+  const f = `<f>${formulaText(formula)}</f>`;
 
-  if (value === null) {
-    return xmlElement("c", formulaAttributes, children);
-  }
-
+  if (value === null) return `${opening}>${f}</c>`;
   if (typeof value === "string") {
-    formulaAttributes.t = "str";
-    children.push(xmlElement("v", undefined, xmlEscape(xstring(value))));
-    return xmlElement("c", formulaAttributes, children);
+    return `${opening} t="str">${f}<v>${xmlEscape(xstring(value))}</v></c>`;
   }
-
-  if (typeof value === "boolean") {
-    formulaAttributes.t = "b";
-    children.push(xmlElement("v", undefined, value ? "1" : "0"));
-    return xmlElement("c", formulaAttributes, children);
-  }
-
-  if (value instanceof Date) {
-    children.push(xmlElement("v", undefined, String(toExcelSerialDate(ref, value))));
-    return xmlElement("c", formulaAttributes, children);
-  }
-
-  children.push(xmlElement("v", undefined, String(value)));
-  return xmlElement("c", formulaAttributes, children);
+  if (typeof value === "boolean") return `${opening} t="b">${f}<v>${value ? "1" : "0"}</v></c>`;
+  if (value instanceof Date) return `${opening}>${f}<v>${toExcelSerialDate(ref, value)}</v></c>`;
+  return `${opening}>${f}<v>${value}</v></c>`;
 }
 
 export function serializeInlineStringCell(
