@@ -25,7 +25,7 @@
 | Option                                       | Type                                                              | Purpose                                                             |
 | -------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `header`                                     | `string \| ({ ctx }) => string`                                   | header text                                                         |
-| `accessor`                                   | path or `(row) => value`                                          | where the value comes from                                          |
+| `accessor`                                   | path or `(row, ctx) => value`                                     | where the value comes from                                          |
 | `transform`                                  | `({ value, row, rowIndex, ctx }) => value`                        | reshape the value                                                   |
 | `defaultValue`                               | cell value                                                        | used when the value is `null` or `undefined`                        |
 | `formula`                                    | `({ refs, fx, row, ctx }) => …`                                   | write an Excel formula instead of a value ([formulas](formulas.md)) |
@@ -49,6 +49,8 @@ A column has an `accessor` or a `formula`, not both. Options that don't fit the 
 ## From row to cell
 
 `accessor` → `transform` → `defaultValue` → `format` and `style`.
+
+A function accessor receives the row object itself and the context: `(row, ctx) => row.amount * ctx.fxRate`. `({ row, ctx }) => …` and `(c) => c.amount * c.ctx.fxRate` also work: an accessor that destructures its first argument or reads `.row`/`.ctx` from it gets a view of the row's fields plus `row` and `ctx` (detected once per function from its source). Passing the first argument on to a helper that reads `ctx` is not detected; write `(row, ctx) => helper(row, ctx)`.
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";
