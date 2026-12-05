@@ -433,11 +433,6 @@ export interface WorkbookStreamOptions {
    */
   strings?: WorkbookStreamStringMode;
   /**
-   * @deprecated Use `strings`: `"balanced"` is `strings: "auto"`, `"low-memory"` is
-   * `strings: "inline"` and `"compact-file"` is `strings: "shared"`. `strings` wins when both are set.
-   */
-  memoryProfile?: WorkbookStreamMemoryProfile;
-  /**
    * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
    * title, a group header, a summary cell or a totals label.
    *
@@ -489,8 +484,6 @@ export interface WorkbookStreamOptions {
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
-/** @deprecated Use {@link WorkbookStreamStringMode} through the `strings` option. */
-export type WorkbookStreamMemoryProfile = "balanced" | "low-memory" | "compact-file";
 
 export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
@@ -1182,16 +1175,10 @@ export function createWorkbookStream(options?: WorkbookStreamOptions): WorkbookS
 }
 
 function resolveStringMode(options: WorkbookStreamOptions): WorkbookStreamStringMode {
-  if (options.strings) {
-    return options.strings;
+  if ("memoryProfile" in options) {
+    throw new Error(
+      'createWorkbookStream(): `memoryProfile` was removed in 6.0. Use `strings`: "balanced" is "auto", "low-memory" is "inline", "compact-file" is "shared".',
+    );
   }
-
-  switch (options.memoryProfile) {
-    case "low-memory":
-      return "inline";
-    case "compact-file":
-      return "shared";
-    default:
-      return "auto";
-  }
+  return options.strings ?? "auto";
 }

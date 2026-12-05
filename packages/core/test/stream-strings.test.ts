@@ -160,17 +160,17 @@ describe('stream strings: "auto"', { timeout: 60_000 }, () => {
   });
 });
 
-describe("stream strings: deprecated memoryProfile", () => {
-  const rows = labels(3);
-  const hasSst = async (options: WorkbookStreamOptions) =>
-    sstCounts(await streamBytes(options, [rows])) !== undefined;
+describe("stream strings: removed memoryProfile", () => {
+  it("throws, naming the strings option, when JavaScript code still passes it", () => {
+    expect(() =>
+      createWorkbookStream({ memoryProfile: "low-memory" } as unknown as WorkbookStreamOptions),
+    ).toThrow(/memoryProfile` was removed in 6\.0\. Use `strings`/);
+  });
 
-  it("maps each profile to a string mode, and strings wins", async () => {
-    expect(await hasSst({ memoryProfile: "low-memory" })).toBe(false);
-    expect(await hasSst({ memoryProfile: "compact-file" })).toBe(true);
-    expect(await hasSst({ memoryProfile: "balanced" })).toBe(true);
-    expect(await hasSst({ memoryProfile: "low-memory", strings: "shared" })).toBe(true);
-    expect(await hasSst({ memoryProfile: "compact-file", strings: "inline" })).toBe(false);
+  it("is not an option in the types", () => {
+    // @ts-expect-error memoryProfile was removed in 6.0.
+    const options: WorkbookStreamOptions = { memoryProfile: "low-memory" };
+    expect(options).toBeDefined();
   });
 });
 

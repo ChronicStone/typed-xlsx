@@ -422,7 +422,7 @@ describe("public stream api", () => {
       const workbook = createWorkbookStream({
         tempStorage: "file",
         tempDirectory: directory,
-        memoryProfile: "low-memory",
+        strings: "inline",
       });
       const table = await workbook.sheet("Rows").table("rows", { schema });
 
@@ -450,7 +450,7 @@ describe("public stream api", () => {
 
     const workbook = createWorkbookStream({
       tempStorage: "memory",
-      memoryProfile: "low-memory",
+      strings: "inline",
     });
     const table = await workbook
       .sheet("Audit", {
