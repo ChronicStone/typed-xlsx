@@ -71,3 +71,9 @@ export async function streamToNode(response: ServerResponse, legacy: NodeJS.Writ
     void bytes;
   }
 }
+
+// `await using` type-checks where Symbol.asyncDispose is declared (here by @types/node).
+export async function disposeOnScopeExit() {
+  await using workbook = createWorkbookStream();
+  await workbook.sheet("S").table("orders", { schema: orders, context: { currency: "EUR" } });
+}
