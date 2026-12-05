@@ -433,8 +433,8 @@ export function resolveColumnCellValues<T extends object>(params: {
 }
 
 /**
- * `dataBar` and `colorScale` shade a cell by its number. The types reject other values for a path
- * accessor; a `transform` or function accessor is checked here, as its cells are planned.
+ * `dataBar` and `colorScale` shade a cell by its number. The types reject other values from an
+ * accessor or formula; a `transform` is checked here, as its cells are planned.
  */
 function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
   if (value === null || value === undefined || typeof value === "number") return;

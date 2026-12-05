@@ -63,6 +63,12 @@ createExcelSchema<Row>().column("label", {
   colorScale: {},
 });
 
+createExcelSchema<Row>().column("regionName", {
+  accessor: (row) => row.region,
+  // @error dataBar: 'dataBar' needs a numeric column, and this column's cells hold text
+  dataBar: {},
+});
+
 createExcelSchema<Row>().column("due", {
   accessor: "due",
   // @error colorScale: 'colorScale' needs a numeric column, and this column's cells hold dates
