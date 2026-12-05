@@ -227,3 +227,43 @@ describe("stored formula values: column order", () => {
     }
   });
 });
+
+describe("stored values of numeric text", () => {
+  type Code = { code: string };
+  const codeSchema = createExcelSchema<Code>()
+    .column("code", { accessor: "code" })
+    .column("plus", { formula: ({ refs }) => refs.column("code").add(0) })
+    .build();
+  // Excel reads text as a number to 15 significant digits, so longer text has no certain value.
+  const codes = ["123456789012345", "12345678901234567", "0.000000000000012345", "1.5e3"];
+
+  it.each(["buffered", "stream"] as const)(
+    "stores only what Excel reads exactly (%s)",
+    async (writer) => {
+      let xml: string;
+      if (writer === "buffered") {
+        const workbook = createWorkbook();
+        workbook
+          .sheet("S")
+          .table("t", { schema: codeSchema, rows: codes.map((code) => ({ code })) });
+        xml = readWorkbookEntry(
+          unzipWorkbookEntries(workbook.toUint8Array()),
+          "xl/worksheets/sheet1.xml",
+        );
+      } else {
+        const workbook = createWorkbookStream({ tempStorage: "memory" });
+        const table = await workbook.sheet("S").table("t", { schema: codeSchema });
+        await table.commit({ rows: codes.map((code) => ({ code })) });
+        const bytes = new Uint8Array(await new Response(workbook.toReadableStream()).arrayBuffer());
+        xml = readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/worksheets/sheet1.xml");
+      }
+      const cells = formulaCells(xml);
+      expect(["B2", "B3", "B4", "B5"].map((ref) => cells.get(ref)?.v)).toEqual([
+        "123456789012345",
+        undefined,
+        "1.2345e-14",
+        "1500",
+      ]);
+    },
+  );
+});

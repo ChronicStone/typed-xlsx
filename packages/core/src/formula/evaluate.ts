@@ -67,6 +67,15 @@ type AggregateName = FormulaScopeAggregateName;
 
 const DECIMAL_TEXT = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
 
+/** Excel reads text as a number to 15 significant digits; JavaScript keeps up to 17. */
+const EXCEL_SIGNIFICANT_DIGITS = 15;
+
+/** Significant digits of decimal text: its mantissa without leading or trailing zeros. */
+function significantDigits(text: string) {
+  const mantissa = text.trim().replace(/^[+-]/, "").replace(/[eE].*$/, "").replace(".", "");
+  return mantissa.replace(/^0+/, "").replace(/0+$/, "").length;
+}
+
 /**
  * Computes the value Excel would show for a formula: a value, a `FormulaError` Excel is certain to
  * show (`#DIV/0!`), or `undefined` when it is not known to match Excel.
@@ -856,7 +865,7 @@ function toNumber(value: Evaluated): number | Unknown {
     return toExcelSerial(value);
   }
 
-  if (!DECIMAL_TEXT.test(value)) {
+  if (!DECIMAL_TEXT.test(value) || significantDigits(value) > EXCEL_SIGNIFICANT_DIGITS) {
     return UNKNOWN;
   }
 
