@@ -166,6 +166,37 @@ describe("timeZone", () => {
     }
   });
 
+  it("computes stored formula values from the shifted Date, as Excel would", async () => {
+    // 2026-03-31 23:30 UTC is 2026-04-01 01:30 in Paris (CEST): the month changes with the zone.
+    const lateMarch = new Date(Date.UTC(2026, 2, 31, 23, 30));
+    const withFormulas = createExcelSchema<{ at: Date }>()
+      .column("at", {
+        accessor: "at",
+        format: "yyyy-mm-dd hh:mm",
+        summary: (s) => [s.formula("max")],
+      })
+      .column("monthEnd", { formula: ({ refs, fx }) => fx.eoMonth(refs.column("at"), 0) })
+      .column("nextDay", { formula: ({ refs }) => refs.column("at").add(1) })
+      .build();
+    const stored = (xml: string) =>
+      Object.fromEntries(
+        [...xml.matchAll(/<c r="([A-Z]+\d+)"[^>]*><f>[^<]*<\/f><v>([^<]*)<\/v><\/c>/g)].map(
+          ([, ref, value]) => [ref, Number(value)],
+        ),
+      );
+    const options = { timeZone: "Europe/Paris" } as const;
+    const buffered = bufferedSheet([{ at: lateMarch }], options, withFormulas);
+    const streamed = await streamSheet([{ at: lateMarch }], options, withFormulas);
+    const wallClock = serialOf(2026, 4, 1, 1, 30);
+    for (const xml of [buffered, streamed]) {
+      expect(serials(xml)[0]).toBeCloseTo(wallClock, 9);
+      const values = stored(xml);
+      expect(values.B2).toBe(serialOf(2026, 4, 30));
+      expect(values.C2).toBeCloseTo(wallClock + 1, 9);
+      expect(values.A3).toBeCloseTo(wallClock, 9);
+    }
+  });
+
   it("shifts a summary cell's Date result", () => {
     const withLatest = createExcelSchema<{ at: Date }>()
       .column("at", {

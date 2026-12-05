@@ -22,6 +22,30 @@ describe('"typed-xlsx/core"', () => {
     expect(fromCore).toEqual(fromFull);
   });
 
+  it("writes data bars and color scales, with their extension, like the full build", () => {
+    const visual = core
+      .createExcelSchema<Sale>()
+      .column("month", { accessor: "month" })
+      .column("revenue", { accessor: "revenue", dataBar: {}, colorScale: {} })
+      .build();
+    const fromCore = core
+      .createWorkbook()
+      .sheet("S")
+      .table("t", { schema: visual, rows })
+      .toUint8Array();
+    const fromFull = createFullWorkbook()
+      .sheet("S")
+      .table("t", { schema: visual, rows })
+      .toUint8Array();
+    expect(fromCore).toEqual(fromFull);
+    const sheet = unzipWorkbookEntries(fromCore).get("xl/worksheets/sheet1.xml")!;
+    expect(sheet).toContain("<dataBar");
+    expect(sheet).toContain("<colorScale>");
+    // The Excel 2010 data bar sits in the worksheet's extLst, without any sparkline.
+    expect(sheet).toMatch(/<extLst><ext [^>]*><x14:conditionalFormattings>/);
+    expect(sheet).not.toContain("sparklineGroup");
+  });
+
   it("explains that charts and pivot tables need the full build", () => {
     const sheet = core.createWorkbook().sheet("S").table("t", { schema, rows }) as any;
     const message =
