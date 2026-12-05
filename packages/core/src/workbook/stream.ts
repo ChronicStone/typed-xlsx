@@ -1,5 +1,6 @@
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
+import { staticColumnNumFmt } from "../planner/metrics";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
 import { writeSharedStringsXmlChunks, createSharedStringsCollector } from "../ooxml/shared-strings";
@@ -415,10 +416,7 @@ class StreamTableBuilder<
         this.state.columns.map((column) => ({
           id: column.id,
           headerLabel: column.headerLabel,
-          format:
-            typeof column.style === "object" && column.style !== null
-              ? column.style.numFmt
-              : undefined,
+          format: staticColumnNumFmt(column) ?? undefined,
         })),
         this.state.theme,
       ),
