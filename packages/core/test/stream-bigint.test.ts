@@ -16,7 +16,11 @@ const schema = createExcelSchema<Row>()
     header: "Id",
     accessor: (row) => row.id as never,
     summary: (summary) => [
-      summary.cell({ init: () => big, step: (max: bigint) => max, finalize: (max) => max as never }),
+      summary.cell({
+        init: () => big,
+        step: (max: bigint) => max,
+        finalize: (max) => max as never,
+      }),
     ],
   })
   .build();

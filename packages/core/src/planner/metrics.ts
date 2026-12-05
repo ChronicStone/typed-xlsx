@@ -27,14 +27,14 @@ export function measurePrimitiveValue(value: PrimitiveCellValue | bigint, numFmt
   return 0;
 }
 
-/** Text that only holds characters below U+1100 is one column per UTF-16 unit. */
-const NARROW_TEXT = /^[\u0000-ჿ]*$/;
+/** A character from U+1100 on (or a surrogate) may be wide; text without one is all narrow. */
+const MAYBE_WIDE = /[\u1100-\uffff]/;
 
 /** Display width of text: its widest line, with East Asian wide characters counted twice. */
 export function measureText(value: string) {
   let widest = 0;
   for (const line of value.split("\n")) {
-    const width = NARROW_TEXT.test(line) ? line.length : measureWideText(line);
+    const width = MAYBE_WIDE.test(line) ? measureWideText(line) : line.length;
     if (width > widest) widest = width;
   }
   return widest;

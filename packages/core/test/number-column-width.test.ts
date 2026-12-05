@@ -61,7 +61,12 @@ describe("number column width", () => {
 
   type Row = { eur: number; ratio: number; avg: number; city: string };
   const rows: Row[] = [
-    { eur: 123456789, ratio: 0.5, avg: 0.1 + 0.2, city: "東京都渋谷区神宮前一丁目二番地三号ビル五階" },
+    {
+      eur: 123456789,
+      ratio: 0.5,
+      avg: 0.1 + 0.2,
+      city: "東京都渋谷区神宮前一丁目二番地三号ビル五階",
+    },
     { eur: 98765432, ratio: 0.25, avg: 1 / 3, city: "大阪府大阪市北区梅田三丁目一番三号" },
   ];
   const schema = createExcelSchema<Row>()
