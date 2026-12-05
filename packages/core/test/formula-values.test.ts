@@ -40,7 +40,10 @@ const schema = createExcelSchema<Line>()
     formula: ({ refs }) => refs.column("price").div(refs.column("qty")),
     summary: (s) => [s.formula("sum"), s.formula("count"), s.formula("average")],
   })
-  .column("big", { header: "Big", formula: ({ refs }) => refs.column("qty").gt(2) })
+  .column("big", {
+    header: "Big",
+    formula: ({ refs, fx }) => fx.if(refs.column("qty").gt(2), true, false),
+  })
   .column("name", { header: "Name", formula: ({ refs, fx }) => fx.upper(refs.column("label")) })
   .column("next", {
     header: "Next",
@@ -183,12 +186,13 @@ describe("stored formula values: builders and edge cases", () => {
 
 describe("stored formula values: column order", () => {
   type Order = { qty: number; price: number };
-  // The formula sits left of the column it reads, which is planned after it.
+  // The formula sits left of the column it reads, which is planned after it. Types only offer
+  // columns declared before, so this takes a cast (or plain JavaScript, or a column set).
   const leftOfInput = createExcelSchema<Order>()
     .column("qty", { header: "Qty", accessor: "qty" })
     .column("total", {
       header: "Total",
-      formula: ({ refs }) => refs.column("qty").mul(refs.column("price")),
+      formula: ({ refs }) => refs.column("qty").mul(refs.column("price" as "qty")),
     })
     .column("price", { header: "Price", accessor: "price" })
     .build();
@@ -196,7 +200,7 @@ describe("stored formula values: column order", () => {
     .column("qty", { header: "Qty", accessor: "qty" })
     .column("total", {
       header: "Total",
-      formula: ({ refs }) => refs.column("qty").mul(refs.column("price")),
+      formula: ({ refs }) => refs.column("qty").mul(refs.column("price" as "qty")),
     })
     .column("price", { header: "Price", accessor: "price" })
     .build();
