@@ -35,7 +35,9 @@ export function stepExcelTotalsRowCell(stats: ExcelTotalsRowStats, cell: CellDat
       stats.unknown = true;
       return;
     }
-    stepExcelTotalsRowStats(stats, cell.value);
+    // A formula is never empty to SUBTOTAL(103, …), even when it shows "".
+    if (cell.value === "") stats.nonEmptyCount += 1;
+    else stepExcelTotalsRowStats(stats, cell.value);
     return;
   }
   stepExcelTotalsRowStats(stats, getCellPrimitiveValue(cell));

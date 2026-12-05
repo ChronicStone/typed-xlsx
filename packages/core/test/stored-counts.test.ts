@@ -60,4 +60,25 @@ describe("stored counts over formula cells", () => {
     }
   });
 
+  it('counts formula cells that show "" in an Excel table "count" total', async () => {
+    const schema = createExcelSchema<Row>({ mode: "excel-table" })
+      .column("name", { accessor: "name" })
+      .column("flag", {
+        formula: ({ refs, fx }) => fx.if(refs.column("name").eq("b"), "", "x"),
+        totalsRow: { function: "count" },
+      })
+      .column("link", {
+        type: "hyperlink",
+        accessor: (row) => row.label,
+        target: (row) => `https://e.com/${row.i}`,
+        as: "formula",
+        totalsRow: { function: "count" },
+      })
+      .build();
+    for (const [writer, xml] of Object.entries(
+      await sheets(schema, { name: "Tc", totalsRow: true }),
+    )) {
+      expect([writer, storedValue(xml, "B5"), storedValue(xml, "C5")]).toEqual([writer, "3", "3"]);
+    }
+  });
 });
