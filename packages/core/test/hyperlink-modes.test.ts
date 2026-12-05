@@ -252,9 +252,24 @@ describe('hyperlinks with as: "formula"', () => {
       .build();
     const xml = await formulaSheet(schema, [{ qty: 2, price: 3, name: "Ada" }]);
     expect(formulaCells(xml).map(([, ref, formula, cached]) => [ref, formula, cached])).toEqual([
-      ["C2", "HYPERLINK(&quot;https://example.com/total&quot;,(A2*B2))", undefined],
+      // The wrapped formula's stored value: HYPERLINK() shows its second argument.
+      ["C2", "HYPERLINK(&quot;https://example.com/total&quot;,(A2*B2))", "6"],
       ["D2", "HYPERLINK(&quot;https://example.com/name&quot;,&quot;Ada&quot;)", "Ada"],
     ]);
+  });
+
+  it("keeps a wrapped formula's stored error", async () => {
+    type Line = { qty: number; price: number };
+    const schema = createExcelSchema<Line>()
+      .column("qty", { accessor: "qty" })
+      .column("price", { accessor: "price" })
+      .column("unit", {
+        formula: ({ refs }) => refs.column("qty").div(refs.column("price")),
+        hyperlink: { target: "https://example.com/unit", as: "formula" },
+      })
+      .build();
+    const xml = await formulaSheet(schema, [{ qty: 2, price: 0 }]);
+    expect(cell(xml, "C2")).toMatch(/ t="e"><f>HYPERLINK\([^<]*\)<\/f><v>#DIV\/0!<\/v><\/c>$/);
   });
 
   it("works in a native Excel table", async () => {

@@ -1,4 +1,10 @@
-import { formulaCell, isFormulaCell, type CellData } from "../../cell-data";
+import {
+  formulaCell,
+  formulaCellResult,
+  isFormulaCell,
+  type CellData,
+  type FormulaError,
+} from "../../cell-data";
 import { toExcelSerial } from "../../excel-date";
 import type { PlannedHyperlink } from "../../planner/rows";
 import { isRichText } from "../../rich-text";
@@ -90,10 +96,12 @@ function toFormulaNumber(value: number) {
  */
 export function hyperlinkFormulaCell(target: string, value: CellData, columnId: string) {
   let display: string;
-  let cached: PrimitiveCellValue;
+  let cached: PrimitiveCellValue | FormulaError;
   if (isFormulaCell(value)) {
     display = value.formula;
-    cached = value.value;
+    // HYPERLINK() shows its second argument, so it keeps the wrapped formula's stored result,
+    // an error such as #DIV/0! included.
+    cached = formulaCellResult(value);
   } else if (isRichText(value)) {
     display = formulaStringLiteral(value.text);
     cached = value.text;
