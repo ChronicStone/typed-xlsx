@@ -356,7 +356,7 @@ export async function exportContracts(options: {
   context: Context;
   path: string;
 }) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const workbook = createWorkbookStream({ strings: "inline" });
   const sheetName = options.context.t("contracts.sheetName");
   const openPart = (part: number) =>
     workbook

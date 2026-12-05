@@ -34,7 +34,7 @@ const orders = createExcelSchema<Order>()
   .build();
 
 export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const workbook = createWorkbookStream({ strings: "inline" });
   try {
     const table = await workbook
       .sheet("Orders", { freezePane: { rows: 1 } })
@@ -91,14 +91,14 @@ Set response headers before streaming. If the export can fail midway, write to a
 
 ## Memory options
 
-| Option          | Values                                                   | Effect                                                                        |
-| --------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `tempStorage`   | `"file"` (default), `"memory"`                           | where serialized rows wait; use `"memory"` only without a writable filesystem |
-| `tempDirectory` | path                                                     | where the spool goes with `"file"`                                            |
-| `memoryProfile` | `"balanced"` (default), `"low-memory"`, `"compact-file"` | `"low-memory"` writes strings inline: less memory, larger file                |
-| `strings`       | `"shared"`, `"inline"`, `"auto"`                         | overrides `memoryProfile`                                                     |
+| Option          | Values                                     | Effect                                                                                                                                                                                   |
+| --------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tempStorage`   | `"file"` (default), `"memory"`             | where serialized rows wait; use `"memory"` only without a writable filesystem                                                                                                            |
+| `tempDirectory` | path                                       | where the spool goes with `"file"`                                                                                                                                                       |
+| `strings`       | `"auto"` (default), `"inline"`, `"shared"` | `"auto"` shares up to 65,536 distinct strings or 4M characters, then writes new text inline; `"inline"` keeps no table; `"shared"` shares everything, memory grows with distinct strings |
+| `memoryProfile` | deprecated                                 | use `strings`: `"balanced"` = `"auto"`, `"low-memory"` = `"inline"`, `"compact-file"` = `"shared"`                                                                                       |
 
-Measured: 200k rows × 11 columns peak at 274 MiB with inline strings, 415 MiB with shared strings. Sub-row merges, hyperlinks, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. Cell notes don't: they go to their own spool. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
+Measured: 1M rows × 6 columns with four unique strings per row peak at 256 MiB with the default `"auto"`, 220 MiB with `"inline"`, 917 MiB with `"shared"`. Sub-row merges, images and `column.rows()` summaries keep metadata for the whole export, so memory grows with them. Hyperlinks are capped: a sheet keeps at most 65,530; later ones become `HYPERLINK()` formulas that keep nothing (see [columns](columns.md#hyperlinks)). Cell notes don't: they go to their own spool. On very wide schemas, set fixed `width`s so widths aren't measured from every cell.
 
 ## Splitting across sheets
 
@@ -116,7 +116,7 @@ const events = createExcelSchema<Event>()
   .build();
 
 export async function exportEvents(pages: AsyncIterable<Event[]>, maxRowsPerSheet = 500_000) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const workbook = createWorkbookStream({ strings: "inline" });
   // A function that opens a part gives the handle its exact type.
   const openPart = (part: number) =>
     workbook

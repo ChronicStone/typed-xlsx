@@ -211,6 +211,8 @@ export const tickets = createExcelSchema<Ticket>()
 
 The cell keeps its value; `hyperlink` adds the link. Return `null` for rows without one. Internal links use `#'Sheet name'!A1`.
 
+Excel reads at most 65,530 hyperlinks per sheet. `as` on the link object or on a `type: "hyperlink"` column decides what happens: `"auto"` (default) writes worksheet hyperlinks up to that count, then `HYPERLINK("<target>", <value>)` formula cells (no tooltip, rich text as plain text); `"link"` throws past the limit; `"formula"` always writes the formula and cannot have a `tooltip`. For one link per row on a large sheet, use `as: "formula"`.
+
 ```ts
 import { createExcelSchema } from "typed-xlsx";
 
