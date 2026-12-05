@@ -120,7 +120,7 @@ export function salesAnalysis(rows: Sale[]) {
 
 | Option                                              | Effect                                                                                                                                                          |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rows`                                              | fields down the left, outermost first; a date can be `{ field, by: "year" \| "quarter" \| "month" \| [...] }`                                                   |
+| `rows`                                              | fields down the left, outermost first; a date can be `{ field, by: "year" \| "quarter" \| "month" \| [...] }` (TypeScript 5.9+)                                 |
 | `columns`                                           | one field across the top                                                                                                                                        |
 | `values`                                            | `{ column: aggregate }`; `sum`, `average`, `min`, `max` need numbers, `count` works on anything. Use a list for several, an object for `name`, `format`, `show` |
 | `show`                                              | `"percentOfTotal" \| "percentOfRow" \| "percentOfColumn"` (row/column need a column field)                                                                      |

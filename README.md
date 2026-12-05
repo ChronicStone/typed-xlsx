@@ -39,7 +39,7 @@ npm install typed-xlsx
 
 No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. In a browser or a Worker without Node's zlib, use `await workbook.toBlob()`: it compresses with the Web `CompressionStream` and gives the same file size as Node, where `toUint8Array()` would store the parts uncompressed. See [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
 
-Requires Node.js 20.19+ or 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later. The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it on those Node versions.
+Requires Node.js 20.19+ or 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later (pivot date fields such as `{ field: "orderedAt", by: "year" }` need 5.9 or later). The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it on those Node versions.
 
 ## Basic export
 
