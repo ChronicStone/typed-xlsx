@@ -208,13 +208,13 @@ describe("stored formula values: column order", () => {
   it.each([
     ["report", leftOfInput],
     ["excel-table", tableSchema],
-  ])("never stores a value computed from a column not planned yet (%s)", async (_mode, schema) => {
+  ])("never stores a value computed from a column not planned yet (%s)", async (_mode, ordered) => {
     const buffered = createWorkbook();
     buffered
       .sheet("S")
-      .table("t", { schema: schema as typeof leftOfInput, rows: [{ qty: 3, price: 2 }] });
+      .table("t", { schema: ordered as typeof leftOfInput, rows: [{ qty: 3, price: 2 }] });
     const stream = createWorkbookStream({ tempStorage: "memory" });
-    const table = await stream.sheet("S").table("t", { schema: schema as typeof leftOfInput });
+    const table = await stream.sheet("S").table("t", { schema: ordered as typeof leftOfInput });
     await table.commit({ rows: [{ qty: 3, price: 2 }] });
     for (const bytes of [
       buffered.toUint8Array(),
