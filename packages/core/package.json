@@ -28,7 +28,7 @@
     "xlsx",
     "xlsx-writer"
   ],
-  "homepage": "https://typed-xlsx.vercel.app/",
+  "homepage": "https://typed-xlsx.chronicstone.dev/",
   "bugs": "https://github.com/ChronicStone/typed-xlsx/issues",
   "license": "MIT",
   "author": "ChronicStone <cthao.pro@gmail.com>",

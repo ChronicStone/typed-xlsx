@@ -145,4 +145,4 @@ In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, n
 - [recipes.md](references/recipes.md): complete reports to adapt
 - [errors.md](references/errors.md): reading type errors
 
-Full documentation: https://typed-xlsx.vercel.app/llms-full.txt
+Full documentation: https://typed-xlsx.chronicstone.dev/llms-full.txt
