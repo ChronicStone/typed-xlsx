@@ -202,6 +202,14 @@ export function layoutBlockGrid(
     inLine += 1;
     if (column >= width && index < block.kpis.length - 1) newLine();
   });
+  // A line the next tile did not fit on would end with empty columns: its last tile takes them,
+  // so every full line reads edge to edge. The last line keeps its tiles at their own width.
+  const lastLine = tiles.at(-1)?.line ?? 0;
+  tiles.forEach((tile, index) => {
+    const next = tiles[index + 1];
+    if (tile.line === lastLine || next?.line === tile.line) return;
+    tile.span = width - tile.col;
+  });
 
   const totalWidth = () => spanWidth(0, width);
   // A block that only uses its own columns is made wide enough for its title, up to a point.

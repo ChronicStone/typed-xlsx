@@ -287,6 +287,25 @@ describe("sheet blocks: layout", () => {
     expect(sheet.cells.get("D6")?.value).toBe("11000");
   });
 
+  it("stretches the last tile of a line the next tile did not fit on", () => {
+    const sheet = readSheet(
+      createWorkbook()
+        .sheet("S")
+        .block("kpis", () => ({
+          width: 3,
+          kpisPerRow: 2,
+          kpis: [
+            { label: "One", value: 1 },
+            { label: "Two", value: 2 },
+            { label: "Three", value: 3 },
+          ],
+        }))
+        .toUint8Array(),
+    );
+    // The first line's second tile runs to the block's third column; the last line keeps its width.
+    expect(sheet.merges).toEqual(["B1:C1", "B2:C2"]);
+  });
+
   it("honours kpisPerRow and a block's own width", () => {
     const sheet = readSheet(
       createWorkbook()

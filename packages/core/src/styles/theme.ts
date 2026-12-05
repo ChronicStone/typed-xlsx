@@ -174,7 +174,7 @@ const DEFAULT_THICK_BORDER_STYLE: BorderStyle = {
   left: { style: "medium", color: { rgb: "000000" } },
 };
 
-const DEFAULT_THEME_TOKENS: SpreadsheetThemeTokens = {
+export const DEFAULT_THEME_TOKENS: SpreadsheetThemeTokens = {
   colors: {
     titleFill: "0F172A",
     titleText: "F8FAFC",
@@ -340,7 +340,7 @@ function createDefaultSlots(tokens: SpreadsheetThemeTokens): TableSlots {
 }
 
 /** Block slots: dark title text on the sheet, and KPI tiles in the colours of the table header. */
-function createBlockSlots(
+export function createBlockSlots(
   tokens: SpreadsheetThemeTokens,
 ): Record<SpreadsheetBlockSlotName, CellStyle> {
   // White sides between tiles that touch, so each KPI reads as its own tile.
