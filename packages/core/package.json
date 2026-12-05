@@ -46,6 +46,13 @@
   "sideEffects": false,
   "main": "./build/index.js",
   "types": "./build/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "core": [
+        "./build/core.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "import": {

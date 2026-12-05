@@ -49,6 +49,7 @@ try {
   copyFileSync(join(fixtureDir, "smoke-browser.ts"), join(workdir, "smoke-browser.ts"));
   copyFileSync(join(fixtureDir, "smoke-cjs.cts"), join(workdir, "smoke-cjs.cts"));
   copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
+  copyFileSync(join(fixtureDir, "smoke-node10.ts"), join(workdir, "smoke-node10.ts"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
@@ -127,6 +128,31 @@ try {
       "--types",
       "node",
       "smoke-cjs.cts",
+    ],
+    workdir,
+  );
+
+  // TypeScript 6 deprecates node10 resolution, so it is checked with the last 5.x, which still
+  // resolves it like many older projects do.
+  run(
+    "tsc on smoke-node10.ts with moduleResolution node10 (typescript@5.9)",
+    npx,
+    [
+      "-y",
+      "-p",
+      "typescript@5.9",
+      "tsc",
+      "--noEmit",
+      "--strict",
+      "--module",
+      "commonjs",
+      "--moduleResolution",
+      "node10",
+      "--target",
+      "es2022",
+      "--types",
+      "node",
+      "smoke-node10.ts",
     ],
     workdir,
   );
