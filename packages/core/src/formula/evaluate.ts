@@ -1,4 +1,10 @@
-import { FormulaError, getCellPrimitiveValue, isFormulaCell, type CellData } from "../cell-data";
+import {
+  FormulaError,
+  formulaCell,
+  getCellPrimitiveValue,
+  isFormulaCell,
+  type CellData,
+} from "../cell-data";
 import { toExcelSerial } from "../excel-date";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateName } from "./expr";
@@ -71,6 +77,25 @@ export function evaluateFormulaExpr(
 ): PrimitiveCellValue | FormulaError {
   const result = evaluate(expr, context);
   return result === UNKNOWN ? undefined : result;
+}
+
+/** A formula cell with no stored value: whatever reads it is unknown. */
+const UNKNOWN_CELL = formulaCell("");
+
+/**
+ * Evaluates a summary formula whose column ranges (`SUM(A2:A101)`) all cover the summarized
+ * column, folded into `stats`. Any single-cell reference is left to Excel.
+ */
+export function evaluateSummaryFormulaExpr(
+  expr: FormulaExpr<string, string>,
+  stats: FormulaRangeStats,
+): PrimitiveCellValue | FormulaError {
+  return evaluateFormulaExpr(expr, {
+    getColumnValue: () => UNKNOWN_CELL,
+    getColumnSeries: () => [UNKNOWN_CELL],
+    getScopeValues: () => [UNKNOWN_CELL],
+    getColumnRangeStats: () => stats,
+  });
 }
 
 function evaluate(expr: FormulaExpr<string, string>, context: FormulaEvaluationContext): Evaluated {

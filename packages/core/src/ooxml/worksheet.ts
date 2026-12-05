@@ -61,6 +61,11 @@ import {
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
 import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
 import { summarizeExcelTotalsRowValues } from "../workbook/internal/totals-row";
 import {
   fromWorksheetCol,
@@ -523,6 +528,19 @@ function writeTableIntoRowMap(
   });
 
   const summaryRows = groupSummaryRows(table.summaries);
+  // Body cells of a summarized column, folded once for every summary formula over it.
+  const rangeStatsByColumn = new Map<number, FormulaRangeStats>();
+  const columnRangeStats = (columnIndex: number) => () => {
+    let stats = rangeStatsByColumn.get(columnIndex);
+    if (!stats) {
+      stats = createFormulaRangeStats();
+      for (const row of table.planner.rows) {
+        stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+      }
+      rangeStatsByColumn.set(columnIndex, stats);
+    }
+    return stats;
+  };
   summaryRows.forEach((summaryRow, summaryRowIndex) => {
     const worksheetRowIndex =
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
@@ -545,6 +563,7 @@ function writeTableIntoRowMap(
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
               owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
               formulaContext: {
                 startRow: rowOffset + reportChrome.bodyRowOffset,
                 endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,

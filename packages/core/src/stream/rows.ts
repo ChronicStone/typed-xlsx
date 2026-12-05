@@ -143,6 +143,7 @@ export function expandCommittedRow<T extends object>(
   excelTableName?: string,
   ctx?: SchemaContext,
   textOverflow?: TextOverflowPolicy,
+  storeFormulaValues = formulaMode === "excel-table",
 ) {
   let height = 1;
   const accessorScope: AccessorRowScope = {};
@@ -188,13 +189,13 @@ export function expandCommittedRow<T extends object>(
     height = Math.max(height, values.length);
     return { image, imageUrl, values };
   });
-  // Records that fill one row use compiled formulas. The series maps then only serve Excel table
-  // formulas, whose cached value is evaluated from the row's values, and formulas that did not
-  // compile, which are serialized row by row.
+  // Records that fill one row use compiled formulas. The series maps then only serve stored
+  // formula values, evaluated from the row's values, and formulas that did not compile, which are
+  // serialized row by row.
   const singleRow = height === 1;
   const tracksSeries =
     !singleRow ||
-    formulaMode === "excel-table" ||
+    storeFormulaValues ||
     !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName);
   const seriesModeByColumnId = new Map<string, RowSeriesMode>();
   const valuesByColumnId = new Map<string, CellData[]>();
@@ -220,7 +221,7 @@ export function expandCommittedRow<T extends object>(
         [
           formulaCell(
             singleRowFormula(startingPhysicalRowIndex),
-            formulaMode === "excel-table"
+            storeFormulaValues
               ? evaluateFormulaExpr(
                   expr,
                   createFormulaEvaluationContext({
@@ -276,18 +277,17 @@ export function expandCommittedRow<T extends object>(
                 subRowIndex,
               ),
               rowSeriesBoundsByColumnId,
-              value:
-                formulaMode === "excel-table"
-                  ? evaluateFormulaExpr(
-                      expr,
-                      createFormulaEvaluationContext({
-                        columns,
-                        valuesByColumnId,
-                        seriesModeByColumnId,
-                        subRowIndex,
-                      }),
-                    )
-                  : undefined,
+              value: storeFormulaValues
+                ? evaluateFormulaExpr(
+                    expr,
+                    createFormulaEvaluationContext({
+                      columns,
+                      valuesByColumnId,
+                      seriesModeByColumnId,
+                      subRowIndex,
+                    }),
+                  )
+                : undefined,
             }),
           )
         : [
@@ -305,18 +305,17 @@ export function expandCommittedRow<T extends object>(
                 0,
               ),
               rowSeriesBoundsByColumnId,
-              value:
-                formulaMode === "excel-table"
-                  ? evaluateFormulaExpr(
-                      expr,
-                      createFormulaEvaluationContext({
-                        columns,
-                        valuesByColumnId,
-                        seriesModeByColumnId,
-                        subRowIndex: 0,
-                      }),
-                    )
-                  : undefined,
+              value: storeFormulaValues
+                ? evaluateFormulaExpr(
+                    expr,
+                    createFormulaEvaluationContext({
+                      columns,
+                      valuesByColumnId,
+                      seriesModeByColumnId,
+                      subRowIndex: 0,
+                    }),
+                  )
+                : undefined,
             }),
           ],
       textOverflow,

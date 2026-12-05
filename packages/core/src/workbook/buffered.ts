@@ -1,3 +1,4 @@
+import { storesFormulaValues, type WorkbookFormulaValues } from "./internal/formula-values";
 import { planRows, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
@@ -109,6 +110,7 @@ function planTable<
   table: BufferedTableInput<T, TColumnId, TSchemaContext>,
   textOverflow: TextOverflowPolicy | undefined,
   rightToLeft?: boolean,
+  formulaValues?: WorkbookFormulaValues,
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
@@ -131,6 +133,7 @@ function planTable<
   const excelTableName = isBufferedExcelTableInput(table)
     ? resolveExcelTableName(table.name, id)
     : undefined;
+  const storeFormulaValues = storesFormulaValues(formulaValues, table.schema.kind);
   const planner = planRows(
     {
       kind: table.schema.kind,
@@ -139,6 +142,7 @@ function planTable<
       excelTableName,
       textOverflow,
       paddingWidths: cellPadding.widths,
+      storeFormulaValues,
     },
     table.rows,
   );
@@ -212,6 +216,7 @@ function planTable<
     cellPadding,
     theme: table.theme ?? table.schema.theme,
     summaries,
+    storeFormulaValues,
     hyperlinks: collectPlannerHyperlinks(planner),
     images: collectPlannerImages(planner),
     notes: collectPlannerNotes(planner),
@@ -254,6 +259,7 @@ class BufferedSheetBuilder {
   constructor(
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
+    private readonly formulaValues?: WorkbookFormulaValues,
   ) {}
 
   options(options: SheetSetupInput) {
@@ -290,7 +296,13 @@ class BufferedSheetBuilder {
 
   build(): BufferedSheetPlan {
     const tables = this.tables.map((table) =>
-      planTable(table.id, table.input, this.textOverflow, this.view?.rightToLeft),
+      planTable(
+        table.id,
+        table.input,
+        this.textOverflow,
+        this.view?.rightToLeft,
+        this.formulaValues,
+      ),
     );
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
 
@@ -312,10 +324,12 @@ export class BufferedWorkbookBuilder {
   private readonly sheets: BufferedSheetBuilder[] = [];
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
+  private readonly formulaValues: WorkbookFormulaValues | undefined;
 
   static create(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
+    formulaValues?: WorkbookFormulaValues;
   }) {
     return new BufferedWorkbookBuilder(options);
   }
@@ -323,13 +337,15 @@ export class BufferedWorkbookBuilder {
   constructor(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
+    formulaValues?: WorkbookFormulaValues;
   }) {
     this.protection = resolveWorkbookProtection(options?.protection);
     this.textOverflow = options?.textOverflow;
+    this.formulaValues = options?.formulaValues;
   }
 
   sheet(name: string) {
-    const builder = new BufferedSheetBuilder(name, this.textOverflow);
+    const builder = new BufferedSheetBuilder(name, this.textOverflow, this.formulaValues);
     this.sheets.push(builder);
     return builder;
   }

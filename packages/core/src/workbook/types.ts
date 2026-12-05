@@ -405,6 +405,8 @@ export interface BufferedTablePlan<T extends object> {
   cellPadding?: TableCellPaddingPlan;
   theme?: SpreadsheetTheme;
   summaries: PlannedSummaryCell[];
+  /** Summary formulas store their computed value (`formulaValues: "all"`). */
+  storeFormulaValues?: boolean;
   conditionalFormatting?: WorksheetConditionalFormattingBlock[];
   dataValidations?: WorksheetDataValidation[];
   hyperlinks?: WorksheetHyperlink[];

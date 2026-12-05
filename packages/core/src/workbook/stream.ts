@@ -1,4 +1,10 @@
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
+import { storesFormulaValues, type WorkbookFormulaValues } from "./internal/formula-values";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
@@ -212,6 +218,10 @@ interface StreamTableState<
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
   totalsRowStatsByColumnId: Map<string, ExcelTotalsRowStats>;
+  /** Formula cells store their computed value. */
+  storeFormulaValues: boolean;
+  /** Body cells of each column a summary formula reads, folded, when summary values are stored. */
+  summaryRangeStatsByColumnId: Map<string, FormulaRangeStats>;
   subRowGroups?: SubRowGroups;
 }
 
@@ -237,6 +247,8 @@ interface StreamTableFinalization {
   committedLogicalRows: number;
   committedPhysicalRows: number;
   logicalRows?: LogicalRowStarts;
+  /** Set when summary formulas store their value: each summarized column's cells, folded. */
+  summaryRangeStatsByColumnId: Map<string, FormulaRangeStats>;
   merges: PlannedMergeRange[];
   summaries: PlannedSummaryCell[];
   hyperlinks: import("./types").WorksheetHyperlink[];
@@ -450,6 +462,7 @@ class StreamTableBuilder<
       notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
       /** The table sits on a right-to-left sheet. */
       rightToLeft?: boolean;
+      formulaValues?: WorkbookFormulaValues;
     },
   ) {
     this.notes = options?.notes;
@@ -495,6 +508,7 @@ class StreamTableBuilder<
       }
     }
     const summaryBindings = createSummaryBindings(columns);
+    const storeFormulaValues = storesFormulaValues(options?.formulaValues, schema.kind);
     this.state = {
       tableId,
       theme: options?.theme ?? schema.theme,
@@ -525,6 +539,16 @@ class StreamTableBuilder<
           ? columns.flatMap((column) =>
               column.totalsRow?.function
                 ? [[column.id, createExcelTotalsRowStats(column.totalsRow.function)] as const]
+                : [],
+            )
+          : [],
+      ),
+      storeFormulaValues,
+      summaryRangeStatsByColumnId: new Map(
+        storeFormulaValues
+          ? summaryBindings.flatMap((binding) =>
+              binding.definition.formula
+                ? [[binding.columnId, createFormulaRangeStats()] as const]
                 : [],
             )
           : [],
@@ -584,6 +608,7 @@ class StreamTableBuilder<
           this.state.excelTable?.name,
           this.state.context,
           this.textOverflow,
+          this.state.storeFormulaValues,
         );
         assertRowCount(
           this.sheetName,
@@ -613,6 +638,15 @@ class StreamTableBuilder<
             expandedRow: expanded,
             statsByColumnId: this.state.totalsRowStatsByColumnId,
           });
+        if (this.state.summaryRangeStatsByColumnId.size > 0) {
+          this.state.columns.forEach((column, columnIndex) => {
+            const stats = this.state.summaryRangeStatsByColumnId.get(column.id);
+            if (!stats) return;
+            for (const value of expanded.valuesByColumn[columnIndex] ?? []) {
+              stepFormulaRangeStats(stats, value);
+            }
+          });
+        }
 
         if (expanded.height > 1) {
           expanded.valuesByColumn.forEach((values, columnIndex) => {
@@ -820,6 +854,10 @@ class StreamTableBuilder<
         copy: { ...stats },
         values: stats.values?.length,
       })),
+      summaryRangeStats: [...state.summaryRangeStatsByColumnId.values()].map((stats) => ({
+        stats,
+        copy: { ...stats },
+      })),
       sharedStrings: this.sharedStrings.checkpoint(),
       // Planning a row registers its cell styles; a batch that fails keeps none of them.
       styles: this.styles.checkpoint(),
@@ -852,6 +890,7 @@ class StreamTableBuilder<
       Object.assign(stats, copy);
       if (stats.values && values !== undefined) stats.values.length = values;
     }
+    for (const { stats, copy } of checkpoint.summaryRangeStats) Object.assign(stats, copy);
     this.sharedStrings.rollback(checkpoint.sharedStrings);
     this.styles.rollback(checkpoint.styles);
     this.bodyStyles.forgetStylesFrom(checkpoint.styles.xfs);
@@ -922,6 +961,7 @@ class StreamTableBuilder<
       })),
       committedLogicalRows: this.state.committedLogicalRows,
       committedPhysicalRows: this.state.committedPhysicalRows,
+      summaryRangeStatsByColumnId: this.state.summaryRangeStatsByColumnId,
       logicalRows: this.state.logicalRows,
       merges: [...this.state.merges],
       summaries,
@@ -1064,6 +1104,7 @@ class StreamSheetBuilder {
     private readonly state?: SheetVisibility,
     private readonly print?: SheetPrintOptions,
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
+    private readonly formulaValues?: WorkbookFormulaValues,
   ) {}
 
   async table<
@@ -1117,6 +1158,7 @@ class StreamSheetBuilder {
           authors: this.noteAuthors,
           createSpool: () => this.spoolFactory.create(`${this.name}:${id}:notes`),
         },
+        formulaValues: this.formulaValues,
       },
     );
     builder.bindToSheet(this.name);
@@ -1213,6 +1255,7 @@ export class StreamWorkbookBuilder {
     sink?: StreamWorkbookSink,
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
+    private readonly formulaValues?: WorkbookFormulaValues,
   ) {
     this.stringMode = stringMode;
     this.textOverflow = textOverflow;
@@ -1228,6 +1271,7 @@ export class StreamWorkbookBuilder {
     protection?: WorkbookProtectionInput;
     stringMode?: "inline" | "shared";
     textOverflow?: TextOverflowPolicy;
+    formulaValues?: WorkbookFormulaValues;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
@@ -1235,6 +1279,7 @@ export class StreamWorkbookBuilder {
       params.sink,
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
+      params.formulaValues,
     );
   }
 
@@ -1258,6 +1303,7 @@ export class StreamWorkbookBuilder {
       setup.state,
       setup.print,
       this.noteAuthors,
+      this.formulaValues,
     );
     this.sheets.push(builder);
     return builder;
@@ -1941,6 +1987,9 @@ function appendTableTrailerRows(
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
               owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
+                ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
+                : undefined,
               formulaContext: {
                 startRow: positioned.rowOffset + chrome.bodyRowOffset,
                 endRow:
