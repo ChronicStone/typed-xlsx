@@ -137,6 +137,8 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 HTTP content type: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
 
+Password to open: `await encryptWorkbook(bytes, { password })` from `typed-xlsx/encrypt` encrypts the finished file (AES-256 Agile Encryption); see [workbook.md](references/workbook.md#password-to-open-encryption). Sheet `protection` is not encryption.
+
 In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, not `toUint8Array()`: without `node:zlib` the sync output stores every part uncompressed (about 9x larger), while `toBlob()` compresses with `CompressionStream`. `toBuffer()` and `writeToFile()` need Node.
 
 ## References
@@ -145,7 +147,7 @@ In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, n
 - [data-shapes.md](references/data-shapes.md): nested objects, arrays, one-to-many, wide and pivoted data, lookups, unions, money, i18n
 - [formulas.md](references/formulas.md): formula DSL, row model, summary rows, totals rows
 - [styling.md](references/styling.md): themes, cell styles, number formats, dynamic and conditional styles
-- [workbook.md](references/workbook.md): sheets, tables, layout, selection, excel tables, protection
+- [workbook.md](references/workbook.md): sheets, tables, layout, selection, excel tables, protection, encryption
 - [charts-and-pivots.md](references/charts-and-pivots.md): native charts and pivot tables
 - [streaming.md](references/streaming.md): large exports, sheet splitting, outputs, memory
 - [architecture.md](references/architecture.md): structuring reports in an application

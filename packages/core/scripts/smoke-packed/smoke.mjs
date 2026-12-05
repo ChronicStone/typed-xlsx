@@ -61,3 +61,11 @@ if (!chartError.includes('Import createWorkbook from "typed-xlsx"')) {
   throw new Error(`typed-xlsx/core: chart() did not explain the full import (${chartError})`);
 }
 console.log("ok  typed-xlsx/core: chart() explains the full import");
+
+// typed-xlsx/encrypt: Web Crypto only, so this also runs under Bun and Deno.
+const { encryptWorkbook } = await import("typed-xlsx/encrypt");
+const encrypted = await encryptWorkbook(buffered.toUint8Array(), { password: "smoke" });
+if (encrypted[0] !== 0xd0 || encrypted[1] !== 0xcf || encrypted.length % 512 !== 0) {
+  throw new Error("typed-xlsx/encrypt: output is not a compound file");
+}
+console.log(`ok  encryptWorkbook() from "typed-xlsx/encrypt": ${encrypted.length} bytes`);

@@ -50,6 +50,9 @@
     "*": {
       "core": [
         "./build/core.d.ts"
+      ],
+      "encrypt": [
+        "./build/encrypt.d.ts"
       ]
     }
   },
@@ -80,6 +83,20 @@
       "default": {
         "types": "./build/core.d.ts",
         "default": "./build/core.js"
+      }
+    },
+    "./encrypt": {
+      "import": {
+        "types": "./build/encrypt.d.ts",
+        "default": "./build/encrypt.js"
+      },
+      "require": {
+        "types": "./build/encrypt.d.cts",
+        "default": "./build/encrypt.js"
+      },
+      "default": {
+        "types": "./build/encrypt.d.ts",
+        "default": "./build/encrypt.js"
       }
     },
     "./package.json": "./package.json"

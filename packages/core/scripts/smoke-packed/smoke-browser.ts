@@ -46,3 +46,12 @@ export async function coreDownload(options: WorkbookOptions) {
   void sheet.chart;
   return await sheet.toBlob();
 }
+
+// typed-xlsx/encrypt: Web Crypto only, typed without @types/node.
+import { encryptWorkbook } from "typed-xlsx/encrypt";
+
+export async function encryptedDownload(options: WorkbookOptions) {
+  const blob = await coreDownload(options);
+  const bytes: Uint8Array = await encryptWorkbook(blob, { password: "s3cret" });
+  return new Blob([bytes as Uint8Array<ArrayBuffer>]);
+}
