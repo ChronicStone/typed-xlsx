@@ -101,6 +101,25 @@ describe("hyperlinks past Excel's per-sheet limit", { timeout: 60_000 }, () => {
     }
   });
 
+  it("spends the last links row by row when a record spans sub-rows, in both writers", async () => {
+    // Two link columns, two sub-rows each: 4 links per record. 16,382 records use 65,528 links,
+    // so the last record has 2 left: the two on its first row, not column A's two.
+    const schema = createExcelSchema<Row>()
+      .column("a", { type: "hyperlink", accessor: (row) => [row.id, -row.id], target: "url" })
+      .column("b", { type: "hyperlink", accessor: (row) => [row.id, -row.id], target: "url" })
+      .build() as unknown as ReturnType<typeof linkSchema>;
+    const both = await writeBoth(schema, [rowsOf(16_383)]);
+    const lastRow = 1 + 16_383 * 2;
+    for (const [writer, entries] of Object.entries(both)) {
+      const xml = sheet(entries);
+      expect(recordCount(xml), writer).toBe(LIMIT);
+      expect(
+        formulaCells(xml).map((match) => match[1]),
+        writer,
+      ).toEqual([`A${lastRow}`, `B${lastRow}`]);
+    }
+  });
+
   it('throws at the 65,531st link with as: "link", naming the sheet and column', async () => {
     const schema = linkSchema("link");
     const rows = rowsOf(LIMIT + 1);

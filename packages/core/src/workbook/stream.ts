@@ -861,8 +861,13 @@ class StreamTableBuilder<
    * written, or as a `HYPERLINK()` formula in its cell, which keeps nothing.
    */
   private routeHyperlinks(expanded: ReturnType<typeof expandCommittedRow<T>>) {
-    expanded.hyperlinksByColumn?.forEach((links, columnIndex) => {
-      links.forEach((hyperlink, subRowIndex) => {
+    const linksByColumn = expanded.hyperlinksByColumn;
+    if (!linksByColumn) return;
+    // Row by row, as the buffered writer goes, so both turn the same links into formulas once the
+    // sheet runs out of link records.
+    for (let subRowIndex = 0; subRowIndex < expanded.height; subRowIndex += 1) {
+      linksByColumn.forEach((links, columnIndex) => {
+        const hyperlink = links?.[subRowIndex];
         if (!hyperlink) return;
         const column = this.state.columns[columnIndex]!;
         if (routeHyperlink(this.hyperlinkBudget, hyperlink, this.sheetName, column.id) === "link") {
@@ -881,7 +886,7 @@ class StreamTableBuilder<
         values[subRowIndex] = hyperlinkFormulaCell(hyperlink.target, value, column.id);
         expanded.valuesByColumn[columnIndex] = values;
       });
-    });
+    }
   }
 
   /** Captures what a batch changes, so a batch that throws can be undone. Cost is per column, not per row. */
