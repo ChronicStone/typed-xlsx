@@ -32,8 +32,8 @@ export const fulfillmentExportSchema = createExcelSchema<FulfillmentRow>()
     style: { alignment: { horizontal: "right" } },
     conditionalStyle: (conditional) =>
       conditional.when(({ refs }) => refs.column("backlogUnits").gte(25), {
-        fill: { color: { rgb: "FEF3C7" } },
-        font: { color: { rgb: "92400E" }, bold: true },
+        fill: { color: "FEF3C7" },
+        font: { color: "92400E", bold: true },
       }),
     summary: (summary) => [summary.formula("sum"), summary.empty()],
   })

@@ -1,5 +1,6 @@
 import type { BorderStyle, CellStyle } from "./types";
 import { deepMerge } from "./merge";
+import { colorHex } from "./color";
 import type { TableStyleDefault, TableStyleDefaults, TableStylePreset } from "../workbook/types";
 import type { SpreadsheetTheme } from "./theme";
 import type { CellData } from "../cell-data";
@@ -221,7 +222,7 @@ export function withTableDefaultGroupHeaderFillerStyle(
   return deepMerge<CellStyle>(groupHeaderStyle, {
     fill: {
       color: {
-        rgb: lightenRgb(groupHeaderStyle.fill?.color?.rgb ?? "DBEAFE", 0.16),
+        rgb: lightenRgb(colorHex(groupHeaderStyle.fill?.color) ?? "DBEAFE", 0.16),
       },
     },
   });

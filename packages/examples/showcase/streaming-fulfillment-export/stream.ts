@@ -15,10 +15,10 @@ export async function buildStreamingFulfillmentExportWorkbook() {
     .table("fulfillment", {
       schema: fulfillmentExportSchema,
       defaults: {
-        header: { preset: "header.inverse", style: { fill: { color: { rgb: "155E75" } } } },
-        summary: { preset: "summary.subtle", style: { fill: { color: { rgb: "CCFBF1" } } } },
+        header: { preset: "header.inverse", style: { fill: { color: "155E75" } } },
+        summary: { preset: "summary.subtle", style: { fill: { color: "CCFBF1" } } },
         cells: {
-          locked: { style: { fill: { color: { rgb: "F0FDFA" } } } },
+          locked: { style: { fill: { color: "F0FDFA" } } },
         },
       },
     });

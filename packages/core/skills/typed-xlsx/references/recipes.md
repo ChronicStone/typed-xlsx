@@ -219,9 +219,9 @@ const plan = createExcelSchema<Plan>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("uplift").lt(0), {
-          font: { color: { rgb: "B42318" }, bold: true },
+          font: { color: "B42318", bold: true },
         })
-        .when(({ refs }) => refs.column("uplift").gte(0.2), { fill: { color: { rgb: "DCFCE7" } } }),
+        .when(({ refs }) => refs.column("uplift").gte(0.2), { fill: { color: "DCFCE7" } }),
     summary: (s) => [s.formula("average")],
   })
   .build();

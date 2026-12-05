@@ -14,11 +14,11 @@ export function buildProductMediaCatalogWorkbook() {
       rows: createProductMediaRows(),
       schema: productMediaCatalogSchema,
       defaults: {
-        title: { style: { fill: { color: { rgb: "E0F2FE" } } } },
-        header: { preset: "header.inverse", style: { fill: { color: { rgb: "0F172A" } } } },
+        title: { style: { fill: { color: "E0F2FE" } } },
+        header: { preset: "header.inverse", style: { fill: { color: "0F172A" } } },
         cells: {
           base: { style: { alignment: { vertical: "center" } } },
-          hyperlink: { style: { font: { color: { rgb: "0563C1" }, underline: true } } },
+          hyperlink: { style: { font: { color: "0563C1", underline: true } } },
         },
       },
     });

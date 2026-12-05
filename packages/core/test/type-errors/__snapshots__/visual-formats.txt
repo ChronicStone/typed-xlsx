@@ -12,3 +12,9 @@ Type '{}' is not assignable to type '"'dataBar' needs a numeric column, and this
 
 line 88 at dataBar: {},
 Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, hidden, maxWidth, mediaType, minWidth, note, padding, size, source, style, timeZone, width​"'.
+
+line 97 at color: "green" } },
+Type '"green"' is not assignable to type '"\"green\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" | ("\"green\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" & RgbColor)'.
+
+line 102 at color: "#16A34" },
+Type '"#16A34"' is not assignable to type '"\"#16A34\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" | ("\"#16A34\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" & RgbColor)'.

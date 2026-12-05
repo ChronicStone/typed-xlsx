@@ -269,7 +269,7 @@ export interface SheetViewOptions {
   showGridLines?: boolean;
   /** Zoom in percent, from 10 to 400. @defaultValue 100 */
   zoom?: number;
-  /** Color of the sheet's tab, as hex: `{ rgb: "1F6FEB" }`. */
+  /** Color of the sheet's tab, as hex: `"1F6FEB"`. */
   tabColor?: ColorStyle;
 }
 

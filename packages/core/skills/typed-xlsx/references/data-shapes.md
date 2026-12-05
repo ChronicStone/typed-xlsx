@@ -83,9 +83,9 @@ export const tickets = createExcelSchema<Ticket>()
     type: "badge",
     accessor: "status",
     variants: {
-      open: { label: "Open", style: { fill: { color: { rgb: "DBEAFE" } } } },
-      blocked: { label: "Blocked", style: { fill: { color: { rgb: "FEE2E2" } } } },
-      done: { label: "Done", style: { fill: { color: { rgb: "DCFCE7" } } } },
+      open: { label: "Open", style: { fill: { color: "DBEAFE" } } },
+      blocked: { label: "Blocked", style: { fill: { color: "FEE2E2" } } },
+      done: { label: "Done", style: { fill: { color: "DCFCE7" } } },
     },
   })
   .build();

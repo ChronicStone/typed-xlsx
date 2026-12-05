@@ -385,13 +385,13 @@ describe("public buffered api", () => {
       },
     });
 
-    expect(theme.slot("header").fill?.color?.rgb).toBe("112233");
-    expect(extended.slot("header").fill?.color?.rgb).toBe("112233");
-    expect(extended.slot("header").font?.color?.rgb).toBe("FFFFFF");
+    expect(theme.slot("header").fill?.color).toEqual({ rgb: "112233" });
+    expect(extended.slot("header").fill?.color).toEqual({ rgb: "112233" });
+    expect(extended.slot("header").font?.color).toEqual({ rgb: "FFFFFF" });
     expect(
       extended.slot("header", { alignment: { horizontal: "left" } }).alignment?.horizontal,
     ).toBe("left");
-    expect(spreadsheetThemes.classic.slot("groupHeader").fill?.color?.rgb).toBeDefined();
+    expect(spreadsheetThemes.classic.slot("groupHeader").fill?.color).toBeDefined();
   });
 
   it("applies schema theme, then table theme, then explicit defaults", () => {

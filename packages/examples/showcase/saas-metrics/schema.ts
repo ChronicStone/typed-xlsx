@@ -3,7 +3,7 @@ import type { AccountRow, BridgeRow, Plan, PlanRow } from "./data";
 
 const money = { numFmt: '"$"#,##0' };
 const signed = { numFmt: '"$"#,##0;[Red]-"$"#,##0' };
-const red = { font: { color: { rgb: "B42318" } } };
+const red = { font: { color: "B42318" } };
 
 /** Closing MRR, net new and NRR are Excel formulas: edit a movement and the bridge follows. */
 export const bridgeSchema = createExcelSchema<BridgeRow>()
@@ -52,12 +52,12 @@ export const bridgeSchema = createExcelSchema<BridgeRow>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("growth").gte(0.05), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         })
         .when(({ refs }) => refs.column("growth").lt(0.04), {
-          fill: { color: { rgb: "FEF3C7" } },
-          font: { color: { rgb: "92400E" } },
+          fill: { color: "FEF3C7" },
+          font: { color: "92400E" },
         }),
   })
   .column("nrr", {
@@ -81,11 +81,11 @@ export const bridgeSchema = createExcelSchema<BridgeRow>()
   .build();
 
 const planVariants = {
-  Starter: { style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "334155" } } } },
-  Growth: { style: { fill: { color: { rgb: "DBEAFE" } }, font: { color: { rgb: "1E40AF" } } } },
-  Scale: { style: { fill: { color: { rgb: "E0E7FF" } }, font: { color: { rgb: "3730A3" } } } },
+  Starter: { style: { fill: { color: "F1F5F9" }, font: { color: "334155" } } },
+  Growth: { style: { fill: { color: "DBEAFE" }, font: { color: "1E40AF" } } },
+  Scale: { style: { fill: { color: "E0E7FF" }, font: { color: "3730A3" } } },
   Enterprise: {
-    style: { fill: { color: { rgb: "1E1B4B" } }, font: { color: { rgb: "FFFFFF" }, bold: true } },
+    style: { fill: { color: "1E1B4B" }, font: { color: "FFFFFF", bold: true } },
   },
 } satisfies Record<Plan, unknown>;
 
@@ -125,13 +125,13 @@ export const planSchema = createExcelSchema<PlanRow, { months: string[] }>()
 
 const healthVariants = {
   Healthy: {
-    style: { fill: { color: { rgb: "DCFCE7" } }, font: { color: { rgb: "166534" }, bold: true } },
+    style: { fill: { color: "DCFCE7" }, font: { color: "166534", bold: true } },
   },
   Watch: {
-    style: { fill: { color: { rgb: "FEF3C7" } }, font: { color: { rgb: "92400E" }, bold: true } },
+    style: { fill: { color: "FEF3C7" }, font: { color: "92400E", bold: true } },
   },
   "At risk": {
-    style: { fill: { color: { rgb: "FEE2E2" } }, font: { color: { rgb: "991B1B" }, bold: true } },
+    style: { fill: { color: "FEE2E2" }, font: { color: "991B1B", bold: true } },
   },
 } as const;
 
@@ -173,7 +173,7 @@ export const accountSchema = createExcelSchema<AccountRow>()
     style: { numFmt: "0%" },
     conditionalStyle: (c) =>
       c.when(({ refs }) => refs.column("usage").lt(0.5), {
-        font: { color: { rgb: "B42318" }, bold: true },
+        font: { color: "B42318", bold: true },
       }),
   })
   .column("health", {

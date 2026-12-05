@@ -8,7 +8,7 @@ import type {
 } from "../types";
 import { resolveSheetProtection } from "../types";
 import { buildReportChrome } from "./report-chrome";
-import { toArgbColor } from "../../styles/color";
+import { colorHex, toArgbColor } from "../../styles/color";
 import type { LayoutTableLike, PositionedTable } from "./layout";
 
 /** Options both builders take in `.sheet(name, options)`. */
@@ -57,7 +57,7 @@ function assertSheetView(sheetName: string, view: SheetViewOptions) {
   }
   if (view.tabColor !== undefined) {
     try {
-      toArgbColor(view.tabColor.rgb);
+      toArgbColor(colorHex(view.tabColor));
     } catch (error) {
       throw new Error(`Sheet '${sheetName}' has an invalid tabColor. ${(error as Error).message}`, {
         cause: error,

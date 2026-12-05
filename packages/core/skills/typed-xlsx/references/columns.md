@@ -190,20 +190,20 @@ export const tickets = createExcelSchema<Ticket>()
       blocked: {
         label: "Blocked",
         style: {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         },
       },
       done: {
         label: "Done",
         style: {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         },
       },
     },
     defaultVariant: {
-      style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "475569" } } },
+      style: { fill: { color: "F1F5F9" }, font: { color: "475569" } },
     },
   })
   .build();
@@ -304,10 +304,7 @@ export const invoices = createExcelSchema<Invoice>()
     accessor: "dueInDays",
     transform: ({ value }) =>
       value < 0
-        ? richText([
-            { text: "Overdue", font: { bold: true, color: { rgb: "B91C1C" } } },
-            ` ${-value} days`,
-          ])
+        ? richText([{ text: "Overdue", font: { bold: true, color: "B91C1C" } }, ` ${-value} days`])
         : "On time",
   })
   .build();

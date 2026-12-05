@@ -2,8 +2,8 @@ import { createExcelSchema } from "typed-xlsx";
 import type { ProductMediaRow } from "./data";
 
 const headerStyle = {
-  fill: { color: { rgb: "0F172A" } },
-  font: { color: { rgb: "FFFFFF" }, bold: true },
+  fill: { color: "0F172A" },
+  font: { color: "FFFFFF", bold: true },
   alignment: { vertical: "center" },
 } as const;
 
@@ -57,20 +57,20 @@ export const productMediaCatalogSchema = createExcelSchema<ProductMediaRow>()
     variants: {
       Live: {
         style: {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         },
       },
       "Low stock": {
         style: {
-          fill: { color: { rgb: "FEF3C7" } },
-          font: { color: { rgb: "92400E" }, bold: true },
+          fill: { color: "FEF3C7" },
+          font: { color: "92400E", bold: true },
         },
       },
       Launch: {
         style: {
-          fill: { color: { rgb: "DBEAFE" } },
-          font: { color: { rgb: "1D4ED8" }, bold: true },
+          fill: { color: "DBEAFE" },
+          font: { color: "1D4ED8", bold: true },
         },
       },
     },

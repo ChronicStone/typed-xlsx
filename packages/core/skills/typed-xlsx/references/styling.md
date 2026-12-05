@@ -27,15 +27,15 @@ Layers stack from theme to cell; a higher layer overrides only the properties it
 
 ## CellStyle
 
-Every field is optional. Colors are `{ rgb: "RRGGBB" }` (no `#`).
+Every field is optional. Colors are hex strings: `"RRGGBB"` or `"#RRGGBB"`. `{ rgb: "RRGGBB" }` still works in 6.x but is deprecated.
 
 ```ts
 import type { CellStyle } from "typed-xlsx";
 
 export const highlight: CellStyle = {
-  font: { bold: true, color: { rgb: "991B1B" }, size: 11, name: "Calibri", italic: false },
-  fill: { color: { rgb: "FEE2E2" } },
-  border: { bottom: { style: "thin", color: { rgb: "CBD5E1" } } },
+  font: { bold: true, color: "991B1B", size: 11, name: "Calibri", italic: false },
+  fill: { color: "FEE2E2" },
+  border: { bottom: { style: "thin", color: "CBD5E1" } },
   alignment: { horizontal: "right", vertical: "center", wrapText: false, indent: 0 },
   numFmt: "#,##0.00",
   protection: { locked: true, hidden: false },
@@ -81,7 +81,7 @@ export const brand = defineSpreadsheetTheme({
 
 export const watchlist = spreadsheetThemes.slate.extend({
   slots: {
-    title: { fill: { color: { rgb: "450A0A" } }, font: { color: { rgb: "FFFFFF" }, bold: true } },
+    title: { fill: { color: "450A0A" }, font: { color: "FFFFFF", bold: true } },
   },
 });
 
@@ -125,10 +125,10 @@ type Account = { name: string; margin: number; depth: number };
 
 const band = (margin: number): CellStyle =>
   margin < 0.1
-    ? { fill: { color: { rgb: "FEE2E2" } }, font: { color: { rgb: "991B1B" } } }
+    ? { fill: { color: "FEE2E2" }, font: { color: "991B1B" } }
     : margin < 0.3
-      ? { fill: { color: { rgb: "FEF3C7" } }, font: { color: { rgb: "92400E" } } }
-      : { fill: { color: { rgb: "DCFCE7" } }, font: { color: { rgb: "166534" } } };
+      ? { fill: { color: "FEF3C7" }, font: { color: "92400E" } }
+      : { fill: { color: "DCFCE7" }, font: { color: "166534" } };
 
 export const margins = createExcelSchema<Account>()
   .column("name", {
@@ -162,10 +162,10 @@ export const attainment = createExcelSchema<Deal>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("attainment").lt(0.5), {
-          fill: { color: { rgb: "FEE2E2" } },
+          fill: { color: "FEE2E2" },
         })
         .when(({ refs }) => refs.column("attainment").gte(1), {
-          fill: { color: { rgb: "DCFCE7" } },
+          fill: { color: "DCFCE7" },
         }),
   })
   .build();
@@ -197,7 +197,7 @@ export const sales = createExcelSchema<RegionSales>()
   .build();
 ```
 
-- `dataBar`: `color`, `negativeColor` (`{ rgb }`), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
+- `dataBar`: `color`, `negativeColor` (hex strings), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
 - `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three `{ rgb }`), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
 - Order on one column: `conditionalStyle` rules first, then the color scale, then the data bar. A conditional fill wins over the scale; the bar draws over both.
 - Colors that are not set come from theme tokens `dataBar`, `dataBarNegative`, `dataBarAxis`, `colorScaleLow`, `colorScaleMid`, `colorScaleHigh` (Excel's own colors by default).

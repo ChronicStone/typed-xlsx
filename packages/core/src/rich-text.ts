@@ -41,7 +41,7 @@ class BrandedRichText implements RichText {
  * Text with several fonts in one cell. A plain string is a run in the cell's own font.
  *
  * @example
- * richText([{ text: "Overdue", font: { bold: true, color: { rgb: "B91C1C" } } }, " since 3 days"])
+ * richText([{ text: "Overdue", font: { bold: true, color: "B91C1C" } }, " since 3 days"])
  */
 export function richText(runs: ReadonlyArray<string | RichTextRun>): RichText {
   return new BrandedRichText(

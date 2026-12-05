@@ -1,6 +1,17 @@
-export interface ColorStyle {
+/**
+ * A hex color: `"16A34A"` or `"#16A34A"`. Eight digits put the alpha channel first (`"FF16A34A"`).
+ * In a column's `style`, `headerStyle`, `dataBar` and `colorScale`, a literal that is not hex is a
+ * type error; anywhere else it throws when the file is built.
+ */
+export type HexColor = string;
+
+/** @deprecated Write the hex string itself, `"16A34A"`. `{ rgb }` still works in 6.x. */
+export interface RgbColor {
   rgb: string;
 }
+
+/** A color in a cell style, a data bar, a color scale or a tab: a {@link HexColor}. */
+export type ColorStyle = HexColor | RgbColor;
 
 export interface FontStyle {
   name?: string;

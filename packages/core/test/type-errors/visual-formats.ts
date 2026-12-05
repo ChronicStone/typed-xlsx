@@ -87,3 +87,18 @@ createExcelSchema<Row>().column("photo", {
   // @error dataBar: 'dataBar' is not an option of embedded image columns
   dataBar: {},
 });
+
+// ── Colors are hex ───────────────────────────────────────────────────────────
+
+createExcelSchema<Row>()
+  .column("revenue", {
+    accessor: "revenue",
+    // @error color: is not a hex color. Use six hex digits
+    style: { fill: { color: "green" } },
+  })
+  .column("growth", {
+    accessor: "growth",
+    // @error color: is not a hex color
+    dataBar: { color: "#16A34" },
+  })
+  .build();

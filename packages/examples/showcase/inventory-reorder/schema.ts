@@ -1,7 +1,7 @@
 import { createExcelSchema } from "typed-xlsx";
 import { SUPPLIERS, type StockItem } from "./data";
 
-const input = { protection: { locked: false }, fill: { color: { rgb: "FFFBEB" } } } as const;
+const input = { protection: { locked: false }, fill: { color: "FFFBEB" } } as const;
 
 /**
  * Sales history and stock are baked in. Weeks of cover, the reorder flag and the order value are
@@ -26,14 +26,14 @@ export const stockSchema = createExcelSchema<StockItem, { weeks: string[] }>()
     width: 11,
     variants: {
       Lighting: {
-        style: { fill: { color: { rgb: "FEF3C7" } }, font: { color: { rgb: "92400E" } } },
+        style: { fill: { color: "FEF3C7" }, font: { color: "92400E" } },
       },
-      Power: { style: { fill: { color: { rgb: "DBEAFE" } }, font: { color: { rgb: "1E40AF" } } } },
+      Power: { style: { fill: { color: "DBEAFE" }, font: { color: "1E40AF" } } },
       Sensors: {
-        style: { fill: { color: { rgb: "CCFBF1" } }, font: { color: { rgb: "115E59" } } },
+        style: { fill: { color: "CCFBF1" }, font: { color: "115E59" } },
       },
       Mounting: {
-        style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "334155" } } },
+        style: { fill: { color: "F1F5F9" }, font: { color: "334155" } },
       },
     },
   })
@@ -80,12 +80,12 @@ export const stockSchema = createExcelSchema<StockItem, { weeks: string[] }>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("cover").lt(2), {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         })
         .when(({ refs }) => refs.column("cover").lt(4), {
-          fill: { color: { rgb: "FEF3C7" } },
-          font: { color: { rgb: "92400E" } },
+          fill: { color: "FEF3C7" },
+          font: { color: "92400E" },
         }),
   })
   .column("leadTimeDays", {
@@ -135,12 +135,12 @@ export const stockSchema = createExcelSchema<StockItem, { weeks: string[] }>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("status").eq("Reorder"), {
-          fill: { color: { rgb: "B91C1C" } },
-          font: { color: { rgb: "FFFFFF" }, bold: true },
+          fill: { color: "B91C1C" },
+          font: { color: "FFFFFF", bold: true },
         })
         .when(({ refs }) => refs.column("status").eq("Ordered"), {
-          fill: { color: { rgb: "DBEAFE" } },
-          font: { color: { rgb: "1E40AF" }, bold: true },
+          fill: { color: "DBEAFE" },
+          font: { color: "1E40AF", bold: true },
         }),
   })
   .build();

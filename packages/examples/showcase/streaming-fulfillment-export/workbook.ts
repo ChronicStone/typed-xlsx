@@ -13,10 +13,10 @@ export function buildStreamingFulfillmentPreviewWorkbook() {
       rows: createFulfillmentRows(4),
       schema: fulfillmentExportSchema,
       defaults: {
-        header: { preset: "header.inverse", style: { fill: { color: { rgb: "164E63" } } } },
-        summary: { preset: "summary.subtle", style: { fill: { color: { rgb: "CFFAFE" } } } },
+        header: { preset: "header.inverse", style: { fill: { color: "164E63" } } },
+        summary: { preset: "summary.subtle", style: { fill: { color: "CFFAFE" } } },
         cells: {
-          locked: { style: { fill: { color: { rgb: "ECFEFF" } } } },
+          locked: { style: { fill: { color: "ECFEFF" } } },
         },
       },
     });

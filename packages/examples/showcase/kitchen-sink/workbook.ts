@@ -35,22 +35,22 @@ import {
 const reportDefaults = {
   title: {
     style: {
-      fill: { color: { rgb: "E0F2FE" } },
-      font: { bold: true, color: { rgb: "0F172A" } },
+      fill: { color: "E0F2FE" },
+      font: { bold: true, color: "0F172A" },
       alignment: { horizontal: "center", vertical: "center" },
     },
   },
   header: {
     preset: "header.inverse",
-    style: { fill: { color: { rgb: "0F172A" } } },
+    style: { fill: { color: "0F172A" } },
   },
   summary: {
     preset: "summary.subtle",
-    style: { fill: { color: { rgb: "E2E8F0" } } },
+    style: { fill: { color: "E2E8F0" } },
   },
   cells: {
     base: { style: { alignment: { vertical: "center" } } },
-    hyperlink: { style: { font: { color: { rgb: "0563C1" }, underline: true } } },
+    hyperlink: { style: { font: { color: "0563C1", underline: true } } },
   },
 } as const;
 

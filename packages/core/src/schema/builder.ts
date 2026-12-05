@@ -5,6 +5,7 @@ import { resolveAccessor, type Accessor, type AccessorValue } from "../core/acce
 import type { Path } from "../core/path";
 import type {
   AllowedKeys,
+  CheckColors,
   ErrorMessage,
   JoinUnion,
   OptionKeys,
@@ -897,7 +898,9 @@ type ValidateColumnKeys<TDef, TKeys, TOptions, TAccessorChecks> = {
             // and the error lands on `accessor` even when TypeScript can't tell which shape
             // to explain it with (a definition without `type`).
             TAccessorChecks[ColumnKindOf<TDef> & keyof TAccessorChecks]
-          : unknown
+          : K extends "style" | "headerStyle" | "dataBar" | "colorScale"
+            ? CheckColors<TDef[K]>
+            : unknown
         : ErrorMessage<`'${K & string}' is not an option of ${ColumnKindLabel<ColumnKindOf<TDef>>}columns. Options: ${JoinUnion<TOptions[ColumnKindOf<TDef> & keyof TOptions]>}`>
       : unknown;
 };

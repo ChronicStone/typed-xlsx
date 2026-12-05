@@ -139,12 +139,12 @@ export const dealDeskQuoteSchema = createExcelSchema<QuoteReview>()
     conditionalStyle: (conditional) =>
       conditional
         .when(({ refs }) => refs.column("marginPct").lt(0.18), {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         })
         .when(({ refs }) => refs.column("discountRate").lt(0.08), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         }),
   })
   .column("quoteAvgLineMargin", {
@@ -187,12 +187,12 @@ export const dealDeskQuoteSchema = createExcelSchema<QuoteReview>()
     conditionalStyle: (conditional) =>
       conditional
         .when(({ refs }) => refs.column("approvalFlag").eq("REVIEW"), {
-          fill: { color: { rgb: "FFEDD5" } },
-          font: { color: { rgb: "9A3412" }, bold: true },
+          fill: { color: "FFEDD5" },
+          font: { color: "9A3412", bold: true },
         })
         .when(({ refs }) => refs.column("approvalFlag").eq("CLEAR"), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         }),
   })
   .column("notes", {
@@ -259,16 +259,16 @@ export const dealDeskApprovalSchema = createExcelSchema<QuoteReview>()
           ({ refs }) =>
             refs.column("discountRate").gte(0.18).or(refs.column("stage").eq("Negotiation")),
           {
-            fill: { color: { rgb: "FFEDD5" } },
-            font: { color: { rgb: "9A3412" }, bold: true },
+            fill: { color: "FFEDD5" },
+            font: { color: "9A3412", bold: true },
           },
         )
         .when(
           ({ refs }) =>
             refs.column("discountRate").lt(0.18).and(refs.column("stage").eq("Negotiation").not()),
           {
-            fill: { color: { rgb: "DCFCE7" } },
-            font: { color: { rgb: "166534" }, bold: true },
+            fill: { color: "DCFCE7" },
+            font: { color: "166534", bold: true },
           },
         ),
   })

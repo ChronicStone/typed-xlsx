@@ -102,9 +102,9 @@ const invoices = createExcelSchema<Invoice>()
     type: "badge",
     accessor: "status",
     variants: {
-      paid: { style: { fill: { color: { rgb: "DCFCE7" } } } },
-      due: { style: { fill: { color: { rgb: "FEF3C7" } } } },
-      late: { style: { fill: { color: { rgb: "FEE2E2" } } } },
+      paid: { style: { fill: { color: "DCFCE7" } } },
+      due: { style: { fill: { color: "FEF3C7" } } },
+      late: { style: { fill: { color: "FEE2E2" } } },
     },
   })
   .build();

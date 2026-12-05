@@ -129,3 +129,76 @@ export type ValidateKeys<TInput, TAllowed extends PropertyKey, TLabel extends st
     ? unknown
     : ErrorMessage<`'${K & string}' is not ${TLabel}. Options: ${JoinUnion<TAllowed>}`>;
 };
+
+type HexDigit =
+  | "0"
+  | "1"
+  | "2"
+  | "3"
+  | "4"
+  | "5"
+  | "6"
+  | "7"
+  | "8"
+  | "9"
+  | "a"
+  | "b"
+  | "c"
+  | "d"
+  | "e"
+  | "f"
+  | "A"
+  | "B"
+  | "C"
+  | "D"
+  | "E"
+  | "F";
+
+/** Whether `S` is made of hex digits only, and how many: one character at a time, up to nine. */
+type HexDigitCount<S extends string, TCount extends unknown[] = []> = TCount["length"] extends 9
+  ? 9
+  : S extends `${infer TFirst}${infer TRest}`
+    ? TFirst extends HexDigit
+      ? HexDigitCount<TRest, [...TCount, unknown]>
+      : -1
+    : TCount["length"];
+
+type IsHexColor<S extends string> = (
+  S extends `#${infer THex}` ? HexDigitCount<THex> : HexDigitCount<S>
+) extends 6 | 8
+  ? true
+  : false;
+
+/**
+ * A color literal checked as hex: six digits (`"16A34A"`, `"#16A34A"`) or eight with the alpha
+ * first. A `string` that isn't a literal can't be checked here; it is checked when the file is built.
+ */
+export type CheckHexColor<S> = S extends string
+  ? string extends S
+    ? S
+    : IsHexColor<S> extends true
+      ? S
+      : ErrorMessage<`"${S}" is not a hex color. Use six hex digits such as "16A34A" or "#16A34A"`>
+  : S extends { readonly rgb: infer TRgb }
+    ? { readonly rgb: CheckHexColor<TRgb> }
+    : S;
+
+/**
+ * Checks every color literal of a style-like value: keys named `color`, `negativeColor` and
+ * `axisColor`, and a `colors` tuple. Functions (dynamic styles) are left to the runtime check.
+ */
+export type CheckColors<T> = [T] extends [ColorChecked<T>] ? unknown : ColorChecked<T>;
+
+type ColorChecked<T> = T extends (...args: any[]) => any
+  ? T
+  : T extends object
+    ? {
+        [K in keyof T]: K extends "color" | "negativeColor" | "axisColor"
+          ? CheckHexColor<T[K]>
+          : K extends "colors"
+            ? T[K] extends readonly unknown[]
+              ? { [I in keyof T[K]]: CheckHexColor<T[K][I]> }
+              : T[K]
+            : ColorChecked<T[K]>;
+      }
+    : T;

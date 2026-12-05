@@ -1,4 +1,4 @@
-import { toArgbColor } from "./color";
+import { colorHex, toArgbColor } from "./color";
 import type { ColorStyle } from "./types";
 
 /**
@@ -174,7 +174,7 @@ export function resolveVisualFormats(
           ]
         : typeof scale.colors === "string"
           ? PRESETS[scale.colors]
-          : scale.colors.map((color) => color.rgb);
+          : scale.colors.map((color) => colorHex(color));
     const argb = colors.map(toArgbColor);
     const low: ColorScaleStop =
       scale.min === undefined
@@ -204,10 +204,10 @@ export function resolveVisualFormats(
       ...(bar.min === undefined ? {} : { min: bar.min }),
       ...(bar.max === undefined ? {} : { max: bar.max }),
       color: toArgbColor(
-        bar.color?.rgb ?? defaults?.dataBar?.color ?? EXCEL_VISUAL_FORMAT_COLORS.dataBar,
+        colorHex(bar.color) ?? defaults?.dataBar?.color ?? EXCEL_VISUAL_FORMAT_COLORS.dataBar,
       ),
       negativeColor: toArgbColor(
-        bar.negativeColor?.rgb ??
+        colorHex(bar.negativeColor) ??
           defaults?.dataBar?.negativeColor ??
           EXCEL_VISUAL_FORMAT_COLORS.dataBarNegative,
       ),
