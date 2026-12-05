@@ -172,7 +172,9 @@ function toCellDataValues(value: unknown, wallClock: WallClock | undefined): Cel
   // (inline or shared string) as that. Dates shift once, where they become cells: widths, pivots,
   // charts, totals and stored formula values read these.
   return values.map((item) =>
-    typeof item === "bigint" ? bigintCellValue(item) : toWallClockValue(item as CellData, wallClock),
+    typeof item === "bigint"
+      ? bigintCellValue(item)
+      : toWallClockValue(item as CellData, wallClock),
   );
 }
 

@@ -33,8 +33,8 @@
 | `style`                                      | `CellStyle \| ({ row, rowIndex, subRowIndex, ctx }) => CellStyle` | body cell style ([styling](styling.md))                                    |
 | `headerStyle`                                | `CellStyle`                                                       | header cell style                                                          |
 | `conditionalStyle`                           | builder                                                           | native conditional formats                                                 |
-| `dataBar`                                    | `{ color, negativeColor, min, max, gradient, barOnly }`           | in-cell bars, number columns only ([styling](styling.md))           |
-| `colorScale`                                 | `{ colors, min, mid, max }`                                       | heat-map fill, number columns only ([styling](styling.md))          |
+| `dataBar`                                    | `{ color, negativeColor, min, max, gradient, barOnly }`           | in-cell bars, number columns only ([styling](styling.md))                  |
+| `colorScale`                                 | `{ colors, min, mid, max }`                                       | heat-map fill, number columns only ([styling](styling.md))                 |
 | `summary`                                    | `(s) => [...]`                                                    | summary rows, report mode                                                  |
 | `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                               |
 | `validation`                                 | builder                                                           | native data validation                                                     |
