@@ -130,6 +130,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  tableBodyRowCount,
   type PositionedTable,
 } from "./internal/layout";
 import {
@@ -1645,7 +1646,9 @@ function buildStreamWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.committedPhysicalRows,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -1985,7 +1988,10 @@ function appendTableTrailerRows(
   }
 
   if (positioned.table.excelTable?.totalsRow) {
-    const totalsRowIndex = positioned.rowOffset + positioned.table.committedPhysicalRows + 1;
+    const totalsRowIndex =
+      positioned.rowOffset +
+      tableBodyRowCount(positioned.table, positioned.table.committedPhysicalRows) +
+      1;
     appendCells(
       rowMap,
       totalsRowIndex,

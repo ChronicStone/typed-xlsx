@@ -37,6 +37,14 @@ export interface PositionedMergeRange {
   endCol: number;
 }
 
+/**
+ * Body rows a table takes on the sheet. An Excel table needs at least one body row: with no
+ * rows it keeps one blank row, or Excel repairs the file and LibreOffice drops the table.
+ */
+export function tableBodyRowCount(table: { excelTable?: unknown }, rowCount: number) {
+  return table.excelTable && rowCount === 0 ? 1 : rowCount;
+}
+
 export function getTableHeight(table: LayoutTableLike) {
   const reportChrome = table.excelTable
     ? undefined
@@ -48,7 +56,7 @@ export function getTableHeight(table: LayoutTableLike) {
 
   return (
     (reportChrome?.headerHeight ?? 1) +
-    table.planner.rows.length +
+    tableBodyRowCount(table, table.planner.rows.length) +
     groupSummaryRows(table.summaries).length +
     (table.excelTable?.totalsRow ? 1 : 0)
   );

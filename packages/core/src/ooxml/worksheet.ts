@@ -56,6 +56,7 @@ import {
   assertSubRowGroupsOwnTheirRows,
   layoutTables,
   positionTableMerges,
+  tableBodyRowCount,
   type PositionedMergeRange,
   type PositionedTable,
 } from "../workbook/internal/layout";
@@ -291,7 +292,9 @@ export function buildWorksheetTableParts(
         displayName: positioned.table.excelTable.name,
         reference: {
           startRow: positioned.rowOffset,
-          endRow: positioned.rowOffset + positioned.table.planner.rows.length,
+          endRow:
+            positioned.rowOffset +
+            tableBodyRowCount(positioned.table, positioned.table.planner.rows.length),
           startCol: positioned.columnOffset,
           endCol: positioned.columnOffset + positioned.width - 1,
         },
@@ -601,7 +604,7 @@ function writeTableIntoRowMap(
 
   if (table.excelTable?.totalsRow) {
     const excelTable = table.excelTable;
-    const worksheetRowIndex = rowOffset + 1 + table.planner.rows.length;
+    const worksheetRowIndex = rowOffset + 1 + tableBodyRowCount(table, table.planner.rows.length);
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     writeCells(
       rowMap,
