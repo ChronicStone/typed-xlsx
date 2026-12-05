@@ -1,6 +1,7 @@
-// Compiled like a browser project: lib.dom, no @types/node, skipLibCheck. Before TypeScript 6,
+// Compiled like a browser project: lib.dom, no @types/node and skipLibCheck off, so the bundled
+// declarations must not mention Buffer or NodeJS types. Before TypeScript 6,
 // lib.dom's ReadableStream is not AsyncIterable, so commitPages needs its own overload for it.
-import { createExcelSchema, createWorkbookStream } from "typed-xlsx";
+import { createExcelSchema, createWorkbook, createWorkbookStream } from "typed-xlsx";
 
 type Order = { id: string; qty: number };
 
@@ -22,4 +23,11 @@ export async function exportRows(rows: ReadableStream<Order>) {
   await table.commitPages(rows, { batchSize: 1_000 });
   // @ts-expect-error a stream of single rows needs batchSize
   await table.commitPages(rows);
+}
+
+export function nodeFacingSignaturesStillCompile() {
+  const workbook = createWorkbook();
+  // Without @types/node, toBuffer() is typed as a Uint8Array.
+  const bytes: Uint8Array = workbook.toBuffer();
+  return bytes;
 }

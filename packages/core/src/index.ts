@@ -25,6 +25,7 @@ export {
   type WorkbookTableStream,
   type WorkbookSheetStream,
 } from "./api";
+export type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
 export type {
   ChartAreaOptions,
   ChartAxes,

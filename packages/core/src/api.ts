@@ -37,6 +37,7 @@ import {
   WebWritableWorkbookSink,
   WorkbookByteStream,
 } from "./workbook/internal/stream-sinks";
+import type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
 import type { SpreadsheetTheme } from "./styles/theme";
 import type {
   ChartBookAddSheet,
@@ -227,7 +228,8 @@ export interface Workbook {
    * uncompressed, several times larger. Use {@link toBlob} there.
    */
   toUint8Array(): Uint8Array;
-  toBuffer(): Buffer;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
    * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
@@ -313,7 +315,8 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
    * uncompressed, several times larger. Use {@link toBlob} there.
    */
   toUint8Array(): Uint8Array;
-  toBuffer(): Buffer;
+  /** The file as a Node `Buffer`. Throws where `Buffer` does not exist (browsers, Workers). */
+  toBuffer(): NodeBufferLike;
   /**
    * Builds the file and resolves with a `Blob` of type
    * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Compresses with
@@ -525,9 +528,9 @@ export interface WorkbookStream {
   dispose(): Promise<void>;
   writeToFile(filePath: string): Promise<void>;
   pipeTo(stream: WritableStream<Uint8Array>): Promise<void>;
-  pipeToNode(stream: NodeJS.WritableStream): Promise<void>;
+  pipeToNode(stream: NodeWritableLike): Promise<void>;
   toReadableStream(): ReadableStream<Uint8Array>;
-  toNodeReadable(): NodeJS.ReadableStream;
+  toNodeReadable(): NodeReadableLike;
 }
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -760,7 +763,7 @@ class PublicWorkbook implements Workbook {
       );
     }
 
-    return Buffer.from(this.toUint8Array());
+    return Buffer.from(this.toUint8Array()) as NodeBufferLike;
   }
 
   async toBlob() {
@@ -857,7 +860,7 @@ class PublicWorkbookStream implements WorkbookStream {
     await this.finalizeWith(new WebWritableWorkbookSink(stream));
   }
 
-  async pipeToNode(stream: NodeJS.WritableStream) {
+  async pipeToNode(stream: NodeWritableLike) {
     await this.finalizeWith(new NodeWritableWorkbookSink(stream));
   }
 

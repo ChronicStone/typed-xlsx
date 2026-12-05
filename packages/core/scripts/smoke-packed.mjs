@@ -53,7 +53,8 @@ try {
       compilerOptions: {
         noEmit: true,
         strict: true,
-        skipLibCheck: true,
+        // Checks build/index.d.ts itself: it must not need @types/node.
+        skipLibCheck: false,
         module: "esnext",
         moduleResolution: "bundler",
         target: "es2022",
@@ -73,7 +74,7 @@ try {
       "--no-fund",
       tarball,
       `typescript@${typescript}`,
-      // build/index.d.ts mentions Buffer and NodeJS types, so consumers need @types/node.
+      // For smoke.ts, which checks that Node values fit the Node-facing signatures.
       "@types/node@20",
     ],
     workdir,
