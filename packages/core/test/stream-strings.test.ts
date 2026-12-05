@@ -87,7 +87,8 @@ describe("shared strings collector limits", () => {
   });
 });
 
-describe('stream strings: "auto"', () => {
+// Filling the table takes 65,536 rows.
+describe('stream strings: "auto"', { timeout: 60_000 }, () => {
   it('is the default and writes the same file as "shared" under the limits', async () => {
     const rows: Row[] = [
       { label: "Ada", amount: 1 },

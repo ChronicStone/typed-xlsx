@@ -55,7 +55,8 @@ const formulaCells = (xml: string) =>
 const cell = (xml: string, ref: string) =>
   new RegExp(`<c r="${ref}"[^>]*?(?:/>|>.*?</c>)`).exec(xml)?.[0];
 
-describe("hyperlinks past Excel's per-sheet limit", () => {
+// Each case writes 65,000+ rows in both builders.
+describe("hyperlinks past Excel's per-sheet limit", { timeout: 60_000 }, () => {
   it("writes 65,530 links as records and nothing else", async () => {
     for (const [writer, entries] of Object.entries(
       await writeBoth(linkSchema(), [rowsOf(LIMIT)]),
