@@ -34,17 +34,13 @@ const orders = createExcelSchema<Order>()
   .build();
 
 export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) {
-  const workbook = createWorkbookStream({ memoryProfile: "low-memory" });
-  try {
-    const table = await workbook
-      .sheet("Orders", { freezePane: { rows: 1 } })
-      .table("orders", { schema: orders });
-    await table.commitPages(pages);
-    await workbook.writeToFile(path);
-  } catch (error) {
-    await workbook.dispose();
-    throw error;
-  }
+  // Leaving the scope before an output method starts (a commit threw) removes the temp spool.
+  await using workbook = createWorkbookStream({ memoryProfile: "low-memory" });
+  const table = await workbook
+    .sheet("Orders", { freezePane: { rows: 1 } })
+    .table("orders", { schema: orders });
+  await table.commitPages(pages);
+  await workbook.writeToFile(path);
 }
 ```
 
@@ -54,7 +50,7 @@ export async function exportOrders(pages: AsyncIterable<Order[]>, path: string) 
 - Await each `commit()` before the next on the same table. Tables on different sheets can be filled concurrently.
 - Commit the pages your source returns; 1,000 to 10,000 rows each is a good range.
 - Summary rows, totals rows, charts and pivots are written at the end. `summary.cell()` reducers run across all commits.
-- Call exactly one output method. `dispose()` cleans the temporary spool when you abandon a workbook.
+- Call exactly one output method. Declare the workbook with `await using` (TypeScript 5.2+, `Symbol.asyncDispose` in `lib`): leaving the scope before an output starts removes the temporary spool; once an output has started, it cleans up itself, so `return new Response(workbook.toReadableStream())` inside the scope is safe. Without `await using`, call `await workbook.dispose()` in a `catch` (never in a `finally` around a returned stream).
 
 ## Outputs: file, HTTP, S3
 

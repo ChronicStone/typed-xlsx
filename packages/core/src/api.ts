@@ -523,8 +523,26 @@ export interface WorkbookSheetStream {
   ): PivotChartSource<TShape["pie"]>;
 }
 
-export interface WorkbookStream {
+/**
+ * `[Symbol.asyncDispose]()` when the TypeScript lib declares `Symbol.asyncDispose` (`lib: ["esnext"]`,
+ * `esnext.disposable` or `@types/node`), so `await using` type-checks; nothing otherwise.
+ */
+export type WorkbookStreamAsyncDisposable = typeof Symbol extends {
+  readonly asyncDispose: infer TKey extends symbol;
+}
+  ? { [K in TKey]: () => Promise<void> }
+  : object;
+
+/**
+ * A streaming workbook. With `await using workbook = createWorkbookStream()`, leaving the scope
+ * before an output method has started (a commit threw, the request was aborted) removes the
+ * temporary spool files, like `dispose()`. Once an output method has started, the output cleans up
+ * when it finishes or fails, so returning `new Response(workbook.toReadableStream())` from inside
+ * the scope is safe.
+ */
+export interface WorkbookStream extends WorkbookStreamAsyncDisposable {
   sheet(name: string, options?: WorkbookStreamSheetOptions): WorkbookSheetStream;
+  /** Closes the tables and removes the temporary spool files. Safe to call more than once. */
   dispose(): Promise<void>;
   writeToFile(filePath: string): Promise<void>;
   pipeTo(stream: WritableStream<Uint8Array>): Promise<void>;
@@ -825,11 +843,26 @@ class WorkbookSheetStreamAdapter implements WorkbookSheetStream {
   }
 }
 
+// Read at call time: runtimes without explicit resource management have no such symbol.
+function asyncDisposeSymbol() {
+  return (Symbol as { asyncDispose?: symbol }).asyncDispose;
+}
+
 class PublicWorkbookStream implements WorkbookStream {
   private readonly workbook: StreamWorkbookBuilder;
   private outputStarted = false;
+  // Assigned in the constructor, only where the runtime has Symbol.asyncDispose.
+  declare [Symbol.asyncDispose]: () => Promise<void>;
 
   constructor(options: WorkbookStreamOptions = {}) {
+    const disposeSymbol = asyncDisposeSymbol();
+    if (disposeSymbol) {
+      Object.defineProperty(this, disposeSymbol, {
+        value: () => this.disposeUnlessOutputStarted(),
+        configurable: true,
+      });
+    }
+
     const spoolFactory =
       options.tempStorage === "memory"
         ? new MemorySpoolFactory()
@@ -849,6 +882,12 @@ class PublicWorkbookStream implements WorkbookStream {
   }
 
   async dispose() {
+    await this.workbook.dispose();
+  }
+
+  // An output that has started owns cleanup: it releases the spool when it finishes or fails.
+  private async disposeUnlessOutputStarted() {
+    if (this.outputStarted) return;
     await this.workbook.dispose();
   }
 

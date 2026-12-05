@@ -12,6 +12,7 @@ export {
   type WorkbookReportRenderOptions,
   type WorkbookTableOptions,
   type WorkbookStream,
+  type WorkbookStreamAsyncDisposable,
   type WorkbookStreamStringMode,
   type WorkbookTextOverflow,
   type WorkbookStreamMemoryProfile,
