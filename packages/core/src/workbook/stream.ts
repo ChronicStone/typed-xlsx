@@ -432,7 +432,6 @@ class StreamTableBuilder<
     spool: StreamSheetSpool,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
-    private readonly stringMode: "inline" | "shared",
     private readonly textOverflow: TextOverflowPolicy | undefined,
     context?: TSchemaContext,
     selection?: TableSelection<TColumnId>,
@@ -640,7 +639,6 @@ class StreamTableBuilder<
           expandedRow: expanded,
           startingRowIndex: headerRows + this.state.committedPhysicalRows,
           sharedStrings: this.sharedStrings,
-          stringMode: this.stringMode,
           textOverflow: this.textOverflow,
           styleIndexesByRow: expanded.stylesByRow.map((rowStyles, subRowIndex) =>
             rowStyles.map((style, columnIndex) =>
@@ -1055,7 +1053,6 @@ class StreamSheetBuilder {
     private readonly spoolFactory: StreamSpoolFactory,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
-    private readonly stringMode: "inline" | "shared",
     private readonly textOverflow: TextOverflowPolicy | undefined,
     private readonly layout?: SheetLayoutOptions,
     private readonly view?: SheetViewOptions,
@@ -1086,7 +1083,6 @@ class StreamSheetBuilder {
       spool,
       this.sharedStrings,
       this.styles,
-      this.stringMode,
       this.textOverflow,
       "context" in params ? params.context : undefined,
       params.select,
@@ -1203,21 +1199,18 @@ export class StreamWorkbookBuilder {
   private finished = false;
   private disposed = false;
   private disposePromise: Promise<void> | undefined;
-  private readonly stringMode: "inline" | "shared";
   private readonly protection: StreamWorkbookProtection | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
-    stringMode: "inline" | "shared",
+    stringMode: StreamStringMode,
     sink?: StreamWorkbookSink,
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
   ) {
-    this.stringMode = stringMode;
     this.textOverflow = textOverflow;
-    this.sharedStrings =
-      stringMode === "shared" ? createSharedStringsCollector() : createDisabledSharedStrings();
+    this.sharedStrings = createStreamSharedStrings(stringMode);
     this.sink = sink;
     this.protection = protection;
   }
@@ -1226,12 +1219,12 @@ export class StreamWorkbookBuilder {
     spoolFactory: StreamSpoolFactory;
     sink?: StreamWorkbookSink;
     protection?: WorkbookProtectionInput;
-    stringMode?: "inline" | "shared";
+    stringMode?: StreamStringMode;
     textOverflow?: TextOverflowPolicy;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
-      params.stringMode ?? "shared",
+      params.stringMode ?? "auto",
       params.sink,
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
@@ -1249,7 +1242,6 @@ export class StreamWorkbookBuilder {
       this.spoolFactory,
       this.sharedStrings,
       this.styles,
-      this.stringMode,
       this.textOverflow,
       setup.layout,
       setup.view,
@@ -2213,17 +2205,7 @@ function serializeSummaryCell(
   styleIndex?: number,
   textOverflow?: TextOverflowPolicy,
 ) {
-  if (typeof value === "string") {
-    return serializeInlineStringCell(
-      rowNumber - 1,
-      columnIndex,
-      value,
-      styleIndex,
-      undefined,
-      textOverflow,
-    );
-  }
-
+  // Summary text is written inline: the empty table below takes no strings.
   return serializeCell(
     rowNumber - 1,
     columnIndex,
@@ -2235,17 +2217,33 @@ function serializeSummaryCell(
   );
 }
 
+/** Takes no strings, so every cell serialized with it writes its text inline. */
 const tablelessSharedStrings: SharedStringsCollector = {
-  add: () => 0,
+  add: () => -1,
   count: () => 0,
   references: () => 0,
   values: () => [],
-  checkpoint: () => ({ values: 0, references: 0 }),
+  checkpoint: () => ({ values: 0, references: 0, characters: 0 }),
   rollback: () => {},
 };
 
-function createDisabledSharedStrings(): SharedStringsCollector {
-  return tablelessSharedStrings;
+export type StreamStringMode = "auto" | "inline" | "shared";
+
+/** Bounds of the `"auto"` table: past either, new strings are written inline. */
+export const AUTO_SHARED_STRINGS_LIMITS = {
+  maxUnique: 65_536,
+  maxChars: 4 * 1024 * 1024,
+} as const;
+
+function createStreamSharedStrings(mode: StreamStringMode): SharedStringsCollector {
+  switch (mode) {
+    case "inline":
+      return tablelessSharedStrings;
+    case "shared":
+      return createSharedStringsCollector();
+    default:
+      return createSharedStringsCollector(AUTO_SHARED_STRINGS_LIMITS);
+  }
 }
 
 function getSummaryStyleIndex(table: StreamTableFinalization, target: PlannedSummaryCell) {

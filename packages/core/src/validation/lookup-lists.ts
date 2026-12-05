@@ -12,12 +12,13 @@ export const LOOKUP_LIST_SHEET_NAME = "_lists";
 
 type ListValues = ReadonlyArray<string | number>;
 
+// Only numbers reach it; text is written inline, which `-1` would also do.
 const noSharedStrings: SharedStringsCollector = {
-  add: () => 0,
+  add: () => -1,
   count: () => 0,
   references: () => 0,
   values: () => [],
-  checkpoint: () => ({ values: 0, references: 0 }),
+  checkpoint: () => ({ values: 0, references: 0, characters: 0 }),
   rollback: () => {},
 };
 

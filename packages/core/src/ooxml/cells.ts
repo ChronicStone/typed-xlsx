@@ -133,6 +133,9 @@ export function serializeCell(
 
   if (typeof writable === "string") {
     const index = sharedStrings.add(writable);
+    // -1: the shared-strings table takes no more strings (or none at all), so the text goes inline.
+    if (index < 0)
+      return `<c r="${ref}" t="inlineStr"${style}><is>${textElement(writable)}</is></c>`;
     return `${opening} t="s"><v>${index}</v></c>`;
   }
 

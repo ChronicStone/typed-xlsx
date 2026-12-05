@@ -331,7 +331,23 @@ export interface WorkbookStreamOptions {
   protection?: WorkbookProtectionInput;
   tempStorage?: "file" | "memory";
   tempDirectory?: string;
+  /**
+   * How cell text is stored.
+   *
+   * - `"auto"` (default) shares repeated text through `sharedStrings.xml` until the table holds
+   *   65,536 distinct strings or 4,194,304 characters; after that, new text is written inline in
+   *   the cell while text already in the table stays shared. Memory stays bounded.
+   * - `"shared"` shares every distinct string. Smallest file when values repeat, but memory grows
+   *   with the number of distinct strings.
+   * - `"inline"` writes all text in the cells. No table is kept in memory.
+   *
+   * @defaultValue "auto"
+   */
   strings?: WorkbookStreamStringMode;
+  /**
+   * @deprecated Use `strings`: `"balanced"` is `strings: "auto"`, `"low-memory"` is
+   * `strings: "inline"` and `"compact-file"` is `strings: "shared"`. `strings` wins when both are set.
+   */
   memoryProfile?: WorkbookStreamMemoryProfile;
   /**
    * What to do with text longer than Excel's 32,767-character cell limit: a cell value, a header, a
@@ -348,6 +364,7 @@ export interface WorkbookStreamOptions {
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
+/** @deprecated Use {@link WorkbookStreamStringMode} through the `strings` option. */
 export type WorkbookStreamMemoryProfile = "balanced" | "low-memory" | "compact-file";
 
 export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetViewOptions {
@@ -982,8 +999,8 @@ export function createWorkbookStream(options?: WorkbookStreamOptions): WorkbookS
   return new PublicWorkbookStream(options);
 }
 
-function resolveStringMode(options: WorkbookStreamOptions): "inline" | "shared" {
-  if (options.strings && options.strings !== "auto") {
+function resolveStringMode(options: WorkbookStreamOptions): WorkbookStreamStringMode {
+  if (options.strings) {
     return options.strings;
   }
 
@@ -993,6 +1010,6 @@ function resolveStringMode(options: WorkbookStreamOptions): "inline" | "shared" 
     case "compact-file":
       return "shared";
     default:
-      return "shared";
+      return "auto";
   }
 }

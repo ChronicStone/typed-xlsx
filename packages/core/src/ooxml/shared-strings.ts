@@ -1,7 +1,10 @@
 import { textElement, xmlDocument, xmlElement } from "./xml";
 
 export interface SharedStringsCollector {
-  /** Records one cell that references `value` and returns the value's index. */
+  /**
+   * Records one cell that references `value` and returns the value's index, or `-1` when the table
+   * is full and `value` is not in it yet. The caller then writes the string inline.
+   */
   add(value: string): number;
   /** Number of distinct strings (`uniqueCount`). */
   count(): number;
@@ -17,22 +20,44 @@ export interface SharedStringsCollector {
 export interface SharedStringsCheckpoint {
   values: number;
   references: number;
+  characters: number;
 }
 
-export function createSharedStringsCollector(): SharedStringsCollector {
+export interface SharedStringsLimits {
+  /** Most distinct strings the table holds. */
+  maxUnique?: number;
+  /** Most characters, summed over the distinct strings, the table holds. */
+  maxChars?: number;
+}
+
+/**
+ * The table of distinct strings. With limits, it stops taking new strings once either is reached,
+ * so memory stays bounded; strings already in it keep being shared.
+ */
+export function createSharedStringsCollector(
+  limits: SharedStringsLimits = {},
+): SharedStringsCollector {
+  const maxUnique = limits.maxUnique ?? Number.POSITIVE_INFINITY;
+  const maxChars = limits.maxChars ?? Number.POSITIVE_INFINITY;
   const index = new Map<string, number>();
   const values: string[] = [];
   let references = 0;
+  let characters = 0;
 
   return {
     add(value: string) {
-      references += 1;
       const existing = index.get(value);
-      if (existing !== undefined) return existing;
+      if (existing !== undefined) {
+        references += 1;
+        return existing;
+      }
+      if (values.length >= maxUnique || characters + value.length > maxChars) return -1;
 
       const next = values.length;
       values.push(value);
       index.set(value, next);
+      characters += value.length;
+      references += 1;
       return next;
     },
     count() {
@@ -45,7 +70,7 @@ export function createSharedStringsCollector(): SharedStringsCollector {
       return [...values];
     },
     checkpoint() {
-      return { values: values.length, references };
+      return { values: values.length, references, characters };
     },
     rollback(checkpoint) {
       for (let next = checkpoint.values; next < values.length; next += 1) {
@@ -53,6 +78,7 @@ export function createSharedStringsCollector(): SharedStringsCollector {
       }
       values.length = checkpoint.values;
       references = checkpoint.references;
+      characters = checkpoint.characters;
     },
   };
 }

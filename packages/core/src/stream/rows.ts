@@ -11,7 +11,7 @@ import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
-import { serializeCell, serializeInlineStringCell } from "../ooxml/cells";
+import { serializeCell } from "../ooxml/cells";
 import { xmlElement } from "../ooxml/xml";
 import {
   resolveSubRowOutline,
@@ -397,7 +397,6 @@ export function appendExpandedRowXml<T extends object>(params: {
   startingRowIndex: number;
   columnOffset?: number;
   sharedStrings: SharedStringsCollector;
-  stringMode?: "inline" | "shared";
   textOverflow?: TextOverflowPolicy;
   styleIndexesByRow?: number[][];
   rowHeight?: number;
@@ -410,14 +409,13 @@ export function appendExpandedRowXml<T extends object>(params: {
   for (let subRowIndex = 0; subRowIndex < params.expandedRow.height; subRowIndex += 1) {
     const physicalRowIndex = params.startingRowIndex + subRowIndex;
     const cells = params.columns.map((column, columnIndex) =>
-      serializeExpandedCell(
+      serializeCell(
         physicalRowIndex,
         (params.columnOffset ?? 0) + columnIndex,
         params.expandedRow.valuesByColumn[columnIndex]?.[subRowIndex] ?? null,
-        params.expandedRow.hyperlinksByColumn[columnIndex]?.[subRowIndex],
         params.sharedStrings,
-        params.stringMode ?? "shared",
         params.styleIndexesByRow?.[subRowIndex]?.[columnIndex],
+        params.expandedRow.hyperlinksByColumn[columnIndex]?.[subRowIndex],
         params.textOverflow,
         params.fontOfStyle,
       ),
@@ -443,33 +441,6 @@ export function appendExpandedRowXml<T extends object>(params: {
   }
 
   return fragments.join("");
-}
-
-function serializeExpandedCell(
-  row: number,
-  column: number,
-  value: CellData,
-  hyperlink: PlannedHyperlink | undefined,
-  sharedStrings: SharedStringsCollector,
-  stringMode: "inline" | "shared",
-  styleIndex?: number,
-  textOverflow?: TextOverflowPolicy,
-  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
-) {
-  if (typeof value === "string" && stringMode === "inline") {
-    return serializeInlineStringCell(row, column, value, styleIndex, hyperlink, textOverflow);
-  }
-
-  return serializeCell(
-    row,
-    column,
-    value,
-    sharedStrings,
-    styleIndex,
-    hyperlink,
-    textOverflow,
-    fontOfStyle,
-  );
 }
 
 export function updateColumnWidthStats<T extends object>(params: {
