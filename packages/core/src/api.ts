@@ -1,3 +1,4 @@
+import type { WorkbookFormulaValues } from "./workbook/internal/formula-values";
 import type { ValidateKeys } from "./core/type-errors";
 import type {
   ExcelTableSchemaDefinition,
@@ -63,6 +64,7 @@ import {
 
 /** How the writer treats text longer than Excel's per-cell limit. See `textOverflow`. */
 export type WorkbookTextOverflow = TextOverflowPolicy;
+export type { WorkbookFormulaValues };
 
 export interface WorkbookOptions {
   protection?: WorkbookProtectionInput;
@@ -78,6 +80,21 @@ export interface WorkbookOptions {
    * @defaultValue "error"
    */
   textOverflow?: WorkbookTextOverflow;
+  /**
+   * Which formula cells also store the value computed at export time, for readers that do not
+   * recalculate: file previews (Quick Look, mail and drive previews) and value readers (pandas,
+   * openpyxl with `data_only=True`). Excel recalculates every formula on open either way.
+   *
+   * - `"all"` (default): report and Excel table formula columns, totals rows, and summary
+   *   formulas over a column (`s.formula("sum")`, `column.cells().sum()`).
+   * - `"excel-table"`: only Excel table formula columns and totals rows, as before 5.4.
+   *
+   * A formula whose result is not certain (`fx.call`, `TEXT`, `TODAY`, text Excel may read as a
+   * date…) never stores a value, whatever this option says.
+   *
+   * @defaultValue "all"
+   */
+  formulaValues?: WorkbookFormulaValues;
 }
 type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
 type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
@@ -361,6 +378,21 @@ export interface WorkbookStreamOptions {
    * @defaultValue "error"
    */
   textOverflow?: WorkbookTextOverflow;
+  /**
+   * Which formula cells also store the value computed at export time, for readers that do not
+   * recalculate: file previews (Quick Look, mail and drive previews) and value readers (pandas,
+   * openpyxl with `data_only=True`). Excel recalculates every formula on open either way.
+   *
+   * - `"all"` (default): report and Excel table formula columns, totals rows, and summary
+   *   formulas over a column (`s.formula("sum")`, `column.cells().sum()`).
+   * - `"excel-table"`: only Excel table formula columns and totals rows, as before 5.4.
+   *
+   * A formula whose result is not certain (`fx.call`, `TEXT`, `TODAY`, text Excel may read as a
+   * date…) never stores a value, whatever this option says.
+   *
+   * @defaultValue "all"
+   */
+  formulaValues?: WorkbookFormulaValues;
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
@@ -750,6 +782,7 @@ class PublicWorkbook implements Workbook {
     this.workbook = BufferedWorkbookBuilder.create({
       protection: options.protection,
       textOverflow: options.textOverflow,
+      formulaValues: options.formulaValues,
     });
   }
 
@@ -855,6 +888,7 @@ class PublicWorkbookStream implements WorkbookStream {
       stringMode,
       protection: options.protection,
       textOverflow: options.textOverflow,
+      formulaValues: options.formulaValues,
     });
   }
 

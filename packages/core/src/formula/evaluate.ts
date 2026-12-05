@@ -1,4 +1,10 @@
-import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../cell-data";
+import {
+  FormulaError,
+  formulaCell,
+  getCellPrimitiveValue,
+  isFormulaCell,
+  type CellData,
+} from "../cell-data";
 import { toExcelSerial } from "../excel-date";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateName } from "./expr";
@@ -11,32 +17,85 @@ export interface FormulaEvaluationContext {
   getColumnValue(columnId: string): CellData;
   getColumnSeries(columnId: string): CellData[];
   getScopeValues(scopeId: string): CellData[];
+  /** A column range already folded into stats (summary formulas); read instead of the series. */
+  getColumnRangeStats?(columnId: string): FormulaRangeStats;
 }
 
 /**
- * Marks a result Excel would compute differently or as an error (`#DIV/0!`,
- * `#VALUE!`), or one this evaluator cannot compute with certainty. It
- * propagates through every operation, and the public entry point turns it into
- * "no cached value" so Excel computes the cell when the file is opened.
+ * Marks a result this evaluator cannot compute with certainty: Excel might compute another value
+ * or an error it does not model (`#VALUE!` from text Excel may read as a date, locale-dependent
+ * text…). It propagates through every operation, and the public entry point turns it into "no
+ * cached value" so Excel computes the cell when the file is opened.
  */
 const UNKNOWN = Symbol("unknown");
 type Unknown = typeof UNKNOWN;
-type Evaluated = PrimitiveCellValue | Unknown;
+/** An error the evaluator is certain of. Like in Excel, it propagates through operations. */
+type Evaluated = PrimitiveCellValue | FormulaError | Unknown;
+
+const DIV_0 = new FormulaError("#DIV/0!");
+
+function isError(value: Evaluated): value is FormulaError {
+  return value instanceof FormulaError;
+}
+
+/**
+ * The first unknown or error among values evaluated in order, as Excel reports the first error
+ * of a function's arguments. An unknown before an error wins: it may be an error itself.
+ */
+function firstProblem(values: readonly Evaluated[]): Unknown | FormulaError | undefined {
+  for (const value of values) {
+    if (value === UNKNOWN || isError(value)) return value;
+  }
+  return undefined;
+}
+
+/**
+ * `firstProblem` for a function's arguments. Text before an error may itself fail to convert
+ * (`POWER("a", 1/0)`), and which error Excel reports then is not certain.
+ */
+function firstArgumentProblem(values: readonly Evaluated[]): Unknown | FormulaError | undefined {
+  let sawText = false;
+  for (const value of values) {
+    if (value === UNKNOWN) return UNKNOWN;
+    if (isError(value)) return sawText ? UNKNOWN : value;
+    sawText ||= typeof value === "string";
+  }
+  return undefined;
+}
 
 type AggregateName = FormulaScopeAggregateName;
 
 const DECIMAL_TEXT = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
 
 /**
- * Computes the value Excel would show for a formula, or `undefined` when it is
- * not known to match Excel (errors, unsupported coercions).
+ * Computes the value Excel would show for a formula: a value, a `FormulaError` Excel is certain to
+ * show (`#DIV/0!`), or `undefined` when it is not known to match Excel.
  */
 export function evaluateFormulaExpr(
   expr: FormulaExpr<string, string>,
   context: FormulaEvaluationContext,
-): PrimitiveCellValue {
+): PrimitiveCellValue | FormulaError {
   const result = evaluate(expr, context);
   return result === UNKNOWN ? undefined : result;
+}
+
+/** A formula cell with no stored value: whatever reads it is unknown. */
+const UNKNOWN_CELL = formulaCell("");
+
+/**
+ * Evaluates a summary formula whose column ranges (`SUM(A2:A101)`) all cover the summarized
+ * column, folded into `stats`. Any single-cell reference is left to Excel.
+ */
+export function evaluateSummaryFormulaExpr(
+  expr: FormulaExpr<string, string>,
+  stats: FormulaRangeStats,
+): PrimitiveCellValue | FormulaError {
+  return evaluateFormulaExpr(expr, {
+    getColumnValue: () => UNKNOWN_CELL,
+    getColumnSeries: () => [UNKNOWN_CELL],
+    getScopeValues: () => [UNKNOWN_CELL],
+    getColumnRangeStats: () => stats,
+  });
 }
 
 function evaluate(expr: FormulaExpr<string, string>, context: FormulaEvaluationContext): Evaluated {
@@ -53,11 +112,11 @@ function evaluate(expr: FormulaExpr<string, string>, context: FormulaEvaluationC
   }
 
   if (expr.kind === "collection-aggregate") {
-    return aggregateRange(expr.aggregate, context.getColumnSeries(expr.target.columnId));
+    return reduceFormulaRange(expr.aggregate, columnRangeStats(context, expr.target.columnId));
   }
 
   if (expr.kind === "scope-aggregate") {
-    return aggregateRange(expr.aggregate, context.getScopeValues(expr.scopeId));
+    return reduceFormulaRange(expr.aggregate, foldRange(context.getScopeValues(expr.scopeId)));
   }
 
   if (expr.kind === "function") {
@@ -78,11 +137,22 @@ function evaluateFunction(
     }
 
     const test = toCondition(evaluate(condition, context));
-    if (test === UNKNOWN) {
-      return UNKNOWN;
+    if (test === UNKNOWN || isError(test)) {
+      return test;
     }
 
     return evaluate(test ? whenTrue : whenFalse, context);
+  }
+
+  if (expr.name === "IFERROR" || expr.name === "_xlfn.IFNA") {
+    const [valueExpr, fallbackExpr] = expr.args;
+    if (!valueExpr || !fallbackExpr || expr.args.length !== 2) {
+      return UNKNOWN;
+    }
+
+    // The only error modelled is #DIV/0!, which IFNA lets through.
+    const value = evaluate(valueExpr, context);
+    return expr.name === "IFERROR" && isError(value) ? evaluate(fallbackExpr, context) : value;
   }
 
   if (expr.name === "ROUND") {
@@ -91,19 +161,22 @@ function evaluateFunction(
       return UNKNOWN;
     }
 
-    const value = toNumber(evaluate(valueExpr, context));
-    const decimals = decimalsExpr ? toNumber(evaluate(decimalsExpr, context)) : 0;
+    const args: Evaluated[] = [
+      evaluate(valueExpr, context),
+      decimalsExpr ? evaluate(decimalsExpr, context) : 0,
+    ];
+    const problem = firstArgumentProblem(args);
+    if (problem !== undefined) {
+      return problem;
+    }
+
+    const value = toNumber(args[0]!);
+    const decimals = toNumber(args[1]!);
     if (value === UNKNOWN || decimals === UNKNOWN) {
       return UNKNOWN;
     }
 
     return roundHalfAwayFromZero(value, decimals);
-  }
-
-  if (expr.name === "ABS") {
-    const [valueExpr] = expr.args;
-    const value = valueExpr ? toNumber(evaluate(valueExpr, context)) : UNKNOWN;
-    return value === UNKNOWN ? UNKNOWN : Math.abs(value);
   }
 
   if (expr.name === "AND" || expr.name === "OR") {
@@ -112,8 +185,9 @@ function evaluateFunction(
     }
 
     const conditions = expr.args.map((arg) => toCondition(evaluate(arg, context)));
-    if (conditions.includes(UNKNOWN)) {
-      return UNKNOWN;
+    const problem = firstProblem(conditions);
+    if (problem !== undefined) {
+      return problem;
     }
 
     return expr.name === "AND" ? conditions.every(Boolean) : conditions.some(Boolean);
@@ -122,7 +196,7 @@ function evaluateFunction(
   if (expr.name === "NOT") {
     const [valueExpr] = expr.args;
     const condition = valueExpr ? toCondition(evaluate(valueExpr, context)) : UNKNOWN;
-    return condition === UNKNOWN ? UNKNOWN : !condition;
+    return condition === UNKNOWN || isError(condition) ? condition : !condition;
   }
 
   if (isAggregateName(expr.name)) {
@@ -140,8 +214,14 @@ function evaluateFunction(
   }
 
   const args = expr.args.map((arg) => evaluate(arg, context));
-  if (args.includes(UNKNOWN)) {
-    return UNKNOWN;
+  if (expr.name === "ISBLANK" && isError(args[0]!)) {
+    // An error is a value, not an empty cell.
+    return false;
+  }
+
+  const problem = firstArgumentProblem(args);
+  if (problem !== undefined) {
+    return problem;
   }
 
   return scalar.run(args as PrimitiveCellValue[], expr.args);
@@ -165,9 +245,13 @@ interface ScalarFunction {
  * text, number-to-text conversions of non-integers, dates before 1900-03-01, …).
  */
 const SCALAR_FUNCTIONS: Record<string, ScalarFunction | undefined> = {
-  // Every known value here is a non-error, so the fallback is never used.
-  IFERROR: { arity: 2, run: ([value]) => value },
-  "_xlfn.IFNA": { arity: 2, run: ([value]) => value },
+  ABS: {
+    arity: 1,
+    run: ([value]) => {
+      const number = toNumber(value);
+      return number === UNKNOWN ? UNKNOWN : Math.abs(number);
+    },
+  },
   ISBLANK: {
     arity: 1,
     run: ([value], [expr]) => {
@@ -194,8 +278,9 @@ const SCALAR_FUNCTIONS: Record<string, ScalarFunction | undefined> = {
     run: ([value, divisor]) => {
       const number = toNumber(value);
       const by = toNumber(divisor);
+      if (number === UNKNOWN || by === UNKNOWN) return UNKNOWN;
+      if (by === 0) return DIV_0;
       // Excel's MOD on fractions carries floating-point noise of its own: only integers are certain.
-      if (number === UNKNOWN || by === UNKNOWN || by === 0) return UNKNOWN;
       if (!Number.isSafeInteger(number) || !Number.isSafeInteger(by)) return UNKNOWN;
       return number - by * Math.floor(number / by);
     },
@@ -371,6 +456,7 @@ function mapAsciiText(value: PrimitiveCellValue, map: (text: string) => string):
  */
 function cellValue(value: CellData): Evaluated {
   if (isFormulaCell(value)) {
+    if (value.error) return new FormulaError(value.error);
     return value.value === undefined || value.value === null ? UNKNOWN : value.value;
   }
 
@@ -383,12 +469,20 @@ function evaluateBinary(
   left: Evaluated,
   right: Evaluated,
 ): Evaluated {
-  if (left === UNKNOWN || right === UNKNOWN) {
-    return UNKNOWN;
+  // Arithmetic converts each operand in turn, and text that does not convert is an error of its
+  // own: an operand that does not convert for certain hides any error to its right.
+  const arithmetic = op === "+" || op === "-" || op === "*" || op === "/";
+  const problem = firstProblem(
+    arithmetic && left !== UNKNOWN && !isError(left) && toNumber(left) === UNKNOWN
+      ? [UNKNOWN]
+      : [left, right],
+  );
+  if (problem !== undefined) {
+    return problem;
   }
 
   if (op === "=" || op === "<>" || op === ">" || op === ">=" || op === "<" || op === "<=") {
-    const order = compareValues(left, right);
+    const order = compareValues(left as PrimitiveCellValue, right as PrimitiveCellValue);
     if (order === UNKNOWN) {
       return UNKNOWN;
     }
@@ -408,7 +502,7 @@ function evaluateBinary(
   }
 
   if (op === "/" && rightNumber === 0) {
-    return UNKNOWN;
+    return DIV_0;
   }
 
   const result =
@@ -449,28 +543,86 @@ function roundHalfAwayFromZero(value: number, decimals: number): Evaluated {
 }
 
 /**
- * Aggregate over a cell range or column group. Excel ignores text, booleans and
- * blanks there; only numbers (and dates) count.
+ * A cell range folded into what Excel's range aggregates read. Excel ignores text, booleans and
+ * blanks in a range; only numbers (and dates) count. Folding cell by cell lets a summary formula
+ * over a whole column keep five numbers instead of every cell.
  */
-function aggregateRange(aggregate: AggregateName, cells: CellData[]): Evaluated {
-  const values = cells.map(cellValue);
-  if (values.includes(UNKNOWN)) {
-    return UNKNOWN;
+export interface FormulaRangeStats {
+  /** A cell's value is not known: every aggregate of the range is unknown. */
+  unknown: boolean;
+  /** The first error in the range, which SUM, AVERAGE, MIN and MAX return. */
+  error: FormulaError | undefined;
+  count: number;
+  sum: number;
+  min: number | undefined;
+  max: number | undefined;
+  nonEmpty: number;
+  /** Empty text may be written as an empty cell or as a text cell, so COUNTA is not certain. */
+  emptyText: boolean;
+}
+
+export function createFormulaRangeStats(): FormulaRangeStats {
+  return {
+    unknown: false,
+    error: undefined,
+    count: 0,
+    sum: 0,
+    min: undefined,
+    max: undefined,
+    nonEmpty: 0,
+    emptyText: false,
+  };
+}
+
+export function stepFormulaRangeStats(stats: FormulaRangeStats, cell: CellData) {
+  if (stats.unknown) return;
+  const value = cellValue(cell);
+  if (value === UNKNOWN) {
+    stats.unknown = true;
+    return;
   }
 
-  if (aggregate === "COUNTA") {
-    return countNonEmpty(values as PrimitiveCellValue[]);
+  if (isError(value)) {
+    stats.error ??= value;
+    stats.nonEmpty += 1;
+    return;
   }
 
-  const numbers: number[] = [];
-  for (const value of values as PrimitiveCellValue[]) {
-    const number = rangeNumber(value);
-    if (number !== undefined) {
-      numbers.push(number);
-    }
+  if (value === "") {
+    stats.emptyText = true;
+    return;
   }
 
-  return reduceNumbers(aggregate, numbers);
+  if (value === null || value === undefined) return;
+  stats.nonEmpty += 1;
+  const number = rangeNumber(value);
+  if (number === undefined) return;
+  stats.count += 1;
+  stats.sum += number;
+  stats.min = stats.min === undefined || number < stats.min ? number : stats.min;
+  stats.max = stats.max === undefined || number > stats.max ? number : stats.max;
+}
+
+function foldRange(cells: CellData[]): FormulaRangeStats {
+  const stats = createFormulaRangeStats();
+  for (const cell of cells) stepFormulaRangeStats(stats, cell);
+  return stats;
+}
+
+function columnRangeStats(context: FormulaEvaluationContext, columnId: string) {
+  return context.getColumnRangeStats?.(columnId) ?? foldRange(context.getColumnSeries(columnId));
+}
+
+/** Excel's range aggregate: COUNT skips errors, COUNTA counts them, the others return the first. */
+export function reduceFormulaRange(
+  aggregate: AggregateName,
+  stats: FormulaRangeStats,
+): PrimitiveCellValue | FormulaError | Unknown {
+  if (stats.unknown) return UNKNOWN;
+  if (aggregate === "COUNTA") return stats.emptyText ? UNKNOWN : stats.nonEmpty;
+  if (aggregate === "COUNT") return stats.count;
+  if (stats.error) return stats.error;
+  return reduceNumbers(aggregate, stats);
 }
 
 /**
@@ -483,40 +635,51 @@ function aggregateArguments(
   args: FormulaExpr<string, string>[],
   context: FormulaEvaluationContext,
 ): Evaluated {
-  if (aggregate === "COUNTA") {
-    let count = 0;
-    for (const arg of args) {
-      const value = evaluate(arg, context);
-      if (value === UNKNOWN) {
-        return UNKNOWN;
-      }
-
-      // A cell reference counts like a range cell; any other argument is a value, so it counts.
-      const counted = arg.kind === "ref" ? countNonEmpty([value]) : 1;
-      if (counted === UNKNOWN) {
-        return UNKNOWN;
-      }
-      count += counted;
-    }
-    return count;
-  }
-
-  const numbers: number[] = [];
+  const stats = createFormulaRangeStats();
   for (const arg of args) {
+    if (arg.kind === "series") {
+      // A range argument (`A2:A9`): range rules, folded with the other arguments.
+      const range = columnRangeStats(context, arg.columnId);
+      if (range.unknown) return UNKNOWN;
+      if (range.error && aggregate !== "COUNT" && aggregate !== "COUNTA") return range.error;
+      stats.emptyText ||= range.emptyText;
+      stats.nonEmpty += range.nonEmpty;
+      if (range.count > 0) {
+        stats.count += range.count;
+        stats.sum += range.sum;
+        stats.min = Math.min(stats.min ?? range.min!, range.min!);
+        stats.max = Math.max(stats.max ?? range.max!, range.max!);
+      }
+      continue;
+    }
+
     const value = evaluate(arg, context);
     if (value === UNKNOWN) {
       return UNKNOWN;
     }
 
-    if (value === null || value === undefined) {
-      continue;
+    if (isError(value)) {
+      if (aggregate === "COUNT") continue;
+      if (aggregate === "COUNTA") {
+        stats.nonEmpty += 1;
+        continue;
+      }
+      return value;
     }
 
     if (arg.kind === "ref") {
-      const number = rangeNumber(value);
-      if (number !== undefined) {
-        numbers.push(number);
-      }
+      // A cell reference counts like a range cell.
+      stepFormulaRangeStats(stats, value);
+      continue;
+    }
+
+    // Any other argument is a value, so COUNTA counts it.
+    if (aggregate === "COUNTA") {
+      stats.nonEmpty += 1;
+      continue;
+    }
+
+    if (value === null || value === undefined) {
       continue;
     }
 
@@ -527,44 +690,38 @@ function aggregateArguments(
       }
       return UNKNOWN;
     }
-    numbers.push(number);
+    stats.count += 1;
+    stats.sum += number;
+    stats.min = stats.min === undefined || number < stats.min ? number : stats.min;
+    stats.max = stats.max === undefined || number > stats.max ? number : stats.max;
   }
 
-  return reduceNumbers(aggregate, numbers);
+  if (aggregate === "COUNTA") return stats.emptyText ? UNKNOWN : stats.nonEmpty;
+  return reduceNumbers(aggregate, stats);
 }
 
-/** COUNTA over cells: empty cells do not count; empty text might be written as either. */
-function countNonEmpty(values: PrimitiveCellValue[]): number | Unknown {
-  let count = 0;
-  for (const value of values) {
-    if (value === "") {
-      return UNKNOWN;
-    }
-    if (value !== null && value !== undefined) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-function reduceNumbers(aggregate: Exclude<AggregateName, "COUNTA">, numbers: number[]): Evaluated {
+function reduceNumbers(
+  aggregate: Exclude<AggregateName, "COUNTA">,
+  stats: Pick<FormulaRangeStats, "count" | "sum" | "min" | "max">,
+): Evaluated {
   if (aggregate === "COUNT") {
-    return numbers.length;
+    return stats.count;
   }
 
-  if (aggregate === "AVERAGE" && numbers.length === 0) {
-    return UNKNOWN;
+  if (aggregate === "AVERAGE" && stats.count === 0) {
+    return DIV_0;
   }
 
-  let result = 0;
-  if (aggregate === "SUM" || aggregate === "AVERAGE") {
-    for (const number of numbers) {
-      result += number;
-    }
-    result = aggregate === "AVERAGE" ? result / numbers.length : result;
-  } else if (numbers.length > 0) {
-    result = aggregate === "MIN" ? Math.min(...numbers) : Math.max(...numbers);
-  }
+  const result =
+    aggregate === "SUM"
+      ? stats.sum
+      : aggregate === "AVERAGE"
+        ? stats.sum / stats.count
+        : stats.count === 0
+          ? 0
+          : aggregate === "MIN"
+            ? stats.min!
+            : stats.max!;
 
   return Number.isFinite(result) ? result : UNKNOWN;
 }
@@ -643,9 +800,9 @@ function normalize(value: PrimitiveCellValue) {
 }
 
 /** Condition of IF/AND/OR/NOT: booleans and numbers only; text is not converted. */
-function toCondition(value: Evaluated): boolean | Unknown {
-  if (value === UNKNOWN) {
-    return UNKNOWN;
+function toCondition(value: Evaluated): boolean | FormulaError | Unknown {
+  if (value === UNKNOWN || isError(value)) {
+    return value;
   }
 
   if (typeof value === "boolean") {
@@ -664,9 +821,12 @@ function toCondition(value: Evaluated): boolean | Unknown {
   return number !== 0;
 }
 
-/** Arithmetic conversion: blank is 0, booleans 1/0, numeric text its number, other text an error. */
+/**
+ * Arithmetic conversion: blank is 0, booleans 1/0, numeric text its number. Other text is an
+ * error in Excel, or a date it parses: unknown either way.
+ */
 function toNumber(value: Evaluated): number | Unknown {
-  if (value === UNKNOWN) {
+  if (value === UNKNOWN || isError(value)) {
     return UNKNOWN;
   }
 

@@ -19,6 +19,11 @@ import {
   type ConditionalStyleInput,
   type ConditionalStyleRule,
 } from "../styles/conditional-types";
+import {
+  assertVisualFormatOptions,
+  type ColorScaleOptions,
+  type DataBarOptions,
+} from "../styles/visual-formats";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle, withCellControl } from "../styles/internal";
@@ -405,6 +410,16 @@ export interface ColumnDefinition<
   hyperlink?: HyperlinkInput<T, TContext>;
   image?: ImageColumnDefinition<T, TContext>;
   conditionalStyle?: ConditionalStyleInput<TReference, TGroupId | TDynamicId>;
+  /**
+   * A bar in each body cell, sized by the cell's value (Excel's data bars). Numeric columns only.
+   * Summary and totals rows are not covered.
+   */
+  dataBar?: DataBarOptions;
+  /**
+   * A fill that shades each body cell by its value, from the lowest to the highest (Excel's color
+   * scales). Numeric columns only. Summary and totals rows are not covered.
+   */
+  colorScale?: ColorScaleOptions;
   validation?: ValidationInput<TReference, TGroupId | TDynamicId, SchemaTextContext<TContext>>;
   sparkline?: SparklineInput<TPrevColumnId, TGroupId, TDynamicId>;
   headerStyle?: CellStyle;
@@ -520,7 +535,9 @@ type BaseImageColumnInput<
 > = Omit<
   ColumnDefinition<T, TContext, TAccessor, TPrevColumnId, TGroupId, TDynamicId, TReference>,
   | "accessor"
+  | "colorScale"
   | "conditionalStyle"
+  | "dataBar"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -540,7 +557,9 @@ type BaseImageColumnInput<
   alt?: ImageAltInput<T, TContext>;
   size?: ImageSize;
   fit?: ImageFit;
+  colorScale?: never;
   conditionalStyle?: never;
+  dataBar?: never;
   defaultValue?: never;
   expansion?: never;
   formula?: never;
@@ -947,7 +966,7 @@ type ReportColumnInputs<
   };
   sparkline: Omit<
     SparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "transform" | "formula"
+    "accessor" | "transform" | "formula" | "dataBar" | "colorScale"
   >;
   badge: Omit<
     AccessorColumnInput<
@@ -962,7 +981,7 @@ type ReportColumnInputs<
       CellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "transform"
+    "formula" | "transform" | "dataBar" | "colorScale"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -976,7 +995,7 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform"
+    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1025,7 +1044,7 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink"
+    "transform" | "formula" | "hyperlink" | "dataBar" | "colorScale"
   > & {
     // Typed from `TAccessor` itself, like the value shape's `transform`.
     transform?: (
@@ -1078,7 +1097,9 @@ type FormulaColumnOmittedKeys =
  * check reports them, as it treats embedded and URL images as two kinds.
  */
 type ImageColumnRejectedKeys =
+  | "colorScale"
   | "conditionalStyle"
+  | "dataBar"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -1154,7 +1175,7 @@ type ExcelTableColumnInputs<
   };
   sparkline: Omit<
     ExcelTableSparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "defaultValue" | "formula" | "summary" | "transform"
+    "accessor" | "defaultValue" | "formula" | "summary" | "transform" | "dataBar" | "colorScale"
   >;
   badge: Omit<
     ExcelTableAccessorColumnInput<
@@ -1169,7 +1190,7 @@ type ExcelTableColumnInputs<
       PrimitiveCellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "summary" | "transform"
+    "formula" | "summary" | "transform" | "dataBar" | "colorScale"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -1183,7 +1204,7 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform"
+    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1232,7 +1253,7 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink" | "summary"
+    "transform" | "formula" | "hyperlink" | "summary" | "dataBar" | "colorScale"
   > & {
     transform?: (
       context: RowTransformContext<T, AccessorValue<T, TAccessor>, TContext>,
@@ -1382,6 +1403,31 @@ type ExcelTableColumnOptions<T extends object, TContext extends SchemaContext> =
     unknown
   >
 >;
+
+/** What a non-numeric cell value is, in words, for `NumericVisualCheck`'s message. */
+type NonNumericKind<TValue> = [TValue] extends [string]
+  ? "text"
+  : [TValue] extends [Date]
+    ? "dates"
+    : [TValue] extends [boolean]
+      ? "booleans"
+      : "values that are not numbers";
+
+/**
+ * `dataBar` and `colorScale` shade a cell by its number, so they are only offered on columns whose
+ * cells hold numbers (`null` and `undefined` allowed). The error sits on the key at fault.
+ */
+type NumericVisualCheck<TDef, TValue> = TDef extends { dataBar: unknown } | { colorScale: unknown }
+  ? [Exclude<TValue, null | undefined>] extends [never]
+    ? unknown
+    : [Exclude<TValue, null | undefined>] extends [number]
+      ? unknown
+      : {
+          [
+            K in keyof TDef & ("dataBar" | "colorScale")
+          ]: ErrorMessage<`'${K & string}' needs a numeric column, and this column's cells hold ${NonNumericKind<Exclude<TValue, null | undefined>>}. Use it on a number column, or convert the value in the accessor or transform`>;
+        }
+  : unknown;
 
 /** Value a column writes into its cells, by column kind. */
 type ColumnValueOf<
@@ -1544,6 +1590,7 @@ function normalizeColumnDefinition<T extends object, TContext extends SchemaCont
     any
   >;
   const { sparkline, ...definitionWithoutSparkline } = normalizedDefinition;
+  assertVisualFormatOptions(id, normalizedDefinition);
 
   return {
     kind: "column" as const,
@@ -2312,7 +2359,8 @@ export class SchemaBuilder<
           TDefault,
           TResult
         >
-      >,
+      > &
+      NumericVisualCheck<TDef, ColumnValueOf<T, TDef, TAccessor, TTransformed, TDefault, TResult>>,
   ): SchemaBuilder<
     T,
     TColumnId | TId,
@@ -2569,7 +2617,8 @@ export class ExcelTableSchemaBuilder<
           TDefault,
           TResult
         >
-      >,
+      > &
+      NumericVisualCheck<TDef, ColumnValueOf<T, TDef, TAccessor, TTransformed, TDefault, TResult>>,
   ): ExcelTableSchemaBuilder<
     T,
     TColumnId | TId,

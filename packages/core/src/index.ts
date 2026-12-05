@@ -14,6 +14,7 @@ export {
   type WorkbookStream,
   type WorkbookStreamStringMode,
   type WorkbookTextOverflow,
+  type WorkbookFormulaValues,
   type WorkbookStreamMemoryProfile,
   type WorkbookStreamOptions,
   type WorkbookStreamSheetOptions,

@@ -380,6 +380,16 @@ export function tableDefaultsFromTheme(theme: SpreadsheetTheme): TableStyleDefau
         axis: theme.tokens.colors.sparklineAxis,
       },
     },
+    dataBar: {
+      color: theme.tokens.colors.dataBar,
+      negativeColor: theme.tokens.colors.dataBarNegative,
+      axisColor: theme.tokens.colors.dataBarAxis,
+    },
+    colorScale: {
+      low: theme.tokens.colors.colorScaleLow,
+      mid: theme.tokens.colors.colorScaleMid,
+      high: theme.tokens.colors.colorScaleHigh,
+    },
   };
 }
 

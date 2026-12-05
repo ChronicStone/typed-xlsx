@@ -883,12 +883,18 @@ export type KitchenSinkRegionSummaryRow = {
 export const kitchenSinkRegionSummarySchema = createExcelSchema<KitchenSinkRegionSummaryRow>()
   .column("region", { header: "Region", accessor: "region" })
   .column("orders", { header: "Orders", accessor: "orders" })
-  .column("revenue", { header: "Revenue", accessor: "revenue", style: currencyStyle })
+  .column("revenue", {
+    header: "Revenue",
+    accessor: "revenue",
+    style: currencyStyle,
+    dataBar: {},
+  })
   .column("averageOrder", {
     header: "Avg Order",
     formula: ({ refs, fx }) =>
       fx.round(fx.safeDiv(refs.column("revenue"), refs.column("orders"), 0), 2),
     style: currencyStyle,
+    colorScale: { colors: "white-green" },
   })
   .build();
 

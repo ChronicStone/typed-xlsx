@@ -182,9 +182,10 @@ export function createFeatureMapRows(): FeatureMapRow[] {
       track: "Formula",
     },
     {
-      apiSurface: "summary.formula(), summary.cell(), summary.label()",
+      apiSurface: "summary.formula(), summary.cell(), summary.label(), dataBar, colorScale",
       buffered: true,
-      demonstrates: "Footer formulas and reducers align automatically across the schema.",
+      demonstrates:
+        "Footer formulas and reducers align automatically across the schema. Revenue has data bars and margin a color scale.",
       feature: "Summary rows",
       sheet: "04 Summary Rows",
       streaming: true,
@@ -194,7 +195,8 @@ export function createFeatureMapRows(): FeatureMapRow[] {
     {
       apiSurface: "dynamic(), typed schema context, refs.dynamic()",
       buffered: true,
-      demonstrates: "Runtime region columns still participate in typed totals.",
+      demonstrates:
+        "Runtime region columns still participate in typed totals, each shaded by a color scale.",
       feature: "Dynamic columns",
       sheet: "05 Dynamic Columns",
       streaming: true,

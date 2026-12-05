@@ -54,6 +54,11 @@ describe("kitchen sink examples", () => {
       expect(readWorksheetRelationshipsByName(entries, "Validation")).toContain("comments");
       expect(grid).toContain('outlineLevel="1"');
       expect(grid).toContain('<outlinePr summaryBelow="0"/>');
+      // Data bar on revenue, color scale on the average order formula column.
+      const charts = readWorksheetByName(entries, "Charts");
+      expect(charts).toMatch(/<cfRule type="dataBar" priority="\d+">/);
+      expect(charts).toMatch(/<cfRule type="colorScale" priority="\d+">/);
+      expect(charts).toContain("<x14:conditionalFormattings>");
     }
   });
 

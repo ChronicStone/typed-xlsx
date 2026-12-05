@@ -197,9 +197,10 @@ describe("formula functions", () => {
         ["C2", "TRIM(t[[#This Row],[Name]])", "Ada Lovelace"],
         ["D2", "UPPER(t[[#This Row],[Name]])", "  ADA  LOVELACE "],
         ["E2", "IFERROR((t[[#This Row],[Qty]]/2),0)", "1.5"],
-        ["F2", "(t[[#This Row],[Qty]]/0)", undefined],
-        // reads a formula cell with no cached value: Excel computes it
-        ["G2", "IFERROR(t[[#This Row],[Divided]],0)", undefined],
+        // stored as an error cell (t="e"), like Excel saves it
+        ["F2", "(t[[#This Row],[Qty]]/0)", "#DIV/0!"],
+        // reads that error and falls back
+        ["G2", "IFERROR(t[[#This Row],[Divided]],0)", "0"],
         ["H2", "EOMONTH(DATE(2024,1,31),1)", "45351"],
         ["I2", "TODAY()", undefined],
         ["J2", "ABS(t[[#This Row],[Qty]])", "3"],

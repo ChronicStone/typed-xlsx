@@ -3,7 +3,12 @@ import { formulaText, textElement, xmlEscape, xmlSelfClosing, xstring } from "./
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { SharedStringsCollector } from "./shared-strings";
 import { clipCellText, fitCellText, type TextOverflowPolicy } from "../workbook/internal/limits";
-import { bigintCellValue, isFormulaCell, type CellData } from "../cell-data";
+import {
+  bigintCellValue,
+  isFormulaCell,
+  type CellData,
+  type FormulaErrorCode,
+} from "../cell-data";
 import { isRichText, richText, type RichText } from "../rich-text";
 import type { FontStyle } from "../styles/types";
 import { toArgbColor } from "../styles/color";
@@ -114,7 +119,14 @@ export function serializeCell(
   }
 
   if (isFormulaCell(value)) {
-    return serializeFormulaCell(opening, ref, value.formula, value.value, textOverflow);
+    return serializeFormulaCell(
+      opening,
+      ref,
+      value.formula,
+      value.value,
+      textOverflow,
+      value.error,
+    );
   }
 
   const writable = toWritableValue(ref, value, textOverflow);
@@ -149,10 +161,13 @@ function serializeFormulaCell(
   formula: string,
   rawValue?: PrimitiveCellValue,
   textOverflow?: TextOverflowPolicy,
+  error?: FormulaErrorCode,
 ) {
-  const value = toWritableValue(ref, rawValue, textOverflow);
   const f = `<f>${formulaText(formula)}</f>`;
+  // A formula error is stored as its code, e.g. `#DIV/0!`, with t="e".
+  if (error) return `${opening} t="e">${f}<v>${xmlEscape(error)}</v></c>`;
 
+  const value = toWritableValue(ref, rawValue, textOverflow);
   if (value === null) return `${opening}>${f}</c>`;
   if (typeof value === "string") {
     return `${opening} t="str">${f}<v>${xmlEscape(xstring(value))}</v></c>`;

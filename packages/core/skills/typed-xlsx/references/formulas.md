@@ -14,7 +14,7 @@
 
 A formula column writes an Excel formula into each row. Excel computes it when the file opens and whenever an input changes. The same code writes A1 references in report mode (`=B2*C2`) and structured references in excel-table mode (`=[@Qty]*[@Price]`).
 
-Formula cells are stored without a computed value. Excel, LibreOffice, Numbers and Google Sheets calculate them when the file opens; file previews and libraries that read stored values (pandas, openpyxl) show them empty. If the reader needs stored numbers, compute the value in TypeScript (an accessor function, or `s.cell()` in a summary) instead of a formula.
+Excel and other spreadsheet apps calculate formulas when the file opens. File previews (Quick Look, mail and Drive previews) and value readers (pandas, openpyxl `data_only=True`) show the value stored next to the formula instead. typed-xlsx computes and stores it for formula columns and for summary formulas over a column (`s.formula("sum")`, `column.cells().sum()` inside `fx`), but only when it is certain to match Excel; `#DIV/0!` is stored as an error cell. No value is stored for `fx.call`, `fx.text`, `TODAY`, criteria functions (`countIf`…), anything that reads such a cell or a column declared later, row-aware summaries (`column.rows()`), or tables without rows. `createWorkbook({ formulaValues: "excel-table" })` (also on `createWorkbookStream`) stores values only in excel-table mode, as before 5.4: smaller and faster for formula-heavy exports read only in Excel (about 22% fewer bytes and 16% less CPU at 100k rows with 2 formula columns out of 7). If a preview must show a value the formula cannot store, compute it in TypeScript (an accessor function, or `s.cell()` in a summary).
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";

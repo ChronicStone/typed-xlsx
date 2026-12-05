@@ -135,7 +135,7 @@ describe("workbook charts", () => {
     expect(text("xl/worksheets/_rels/sheet3.xml.rels")).toContain("../drawings/drawing2.xml");
   });
 
-  it("caches values and leaves formula cells for Excel to compute", () => {
+  it("caches values, including the values stored with formula cells", () => {
     const xml = readParts(
       createWorkbook()
         .sheet("Sales")
@@ -148,8 +148,21 @@ describe("workbook charts", () => {
 
     expect(xml).toContain('<c:pt idx="0"><c:v>Jan</c:v></c:pt>');
     expect(xml).toContain('<c:pt idx="2"><c:v>102</c:v></c:pt>');
-    // The margin column holds formulas, so its cache keeps the count but no points.
+    // The margin column holds formulas: the chart caches the values stored with them.
     expect(xml).toMatch(
+      /\$D\$2:\$D\$4<\/c:f><c:numCache><c:formatCode>General<\/c:formatCode><c:ptCount val="3"\/><c:pt idx="0"><c:v>50<\/c:v><\/c:pt>/,
+    );
+    // Without stored values, the cache keeps the count but no points.
+    const unstored = readParts(
+      createWorkbook({ formulaValues: "excel-table" })
+        .sheet("Sales")
+        .table("sales", { schema: monthlySchema, rows })
+        .chart("margin", ({ refs }) => ({
+          marks: [refs.table("sales").line({ x: "month", y: ["revenue", "margin"] })],
+        }))
+        .toUint8Array(),
+    ).text("xl/charts/chart1.xml");
+    expect(unstored).toMatch(
       /\$D\$2:\$D\$4<\/c:f><c:numCache><c:formatCode>General<\/c:formatCode><c:ptCount val="3"\/><\/c:numCache>/,
     );
   });

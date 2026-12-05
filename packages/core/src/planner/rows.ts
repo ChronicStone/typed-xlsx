@@ -137,6 +137,8 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   textOverflow?: TextOverflowPolicy;
   /** Extra auto width, by column id, that cell padding takes. */
   paddingWidths?: Map<string, number>;
+  /** Formula cells store their computed value. Default: Excel tables only. */
+  storeFormulaValues?: boolean;
 }
 
 interface SummaryBinding<T extends object> {
@@ -602,6 +604,7 @@ export function planRows<T extends object>(
     context?: SchemaContext;
     textOverflow?: TextOverflowPolicy;
     paddingWidths?: Map<string, number>;
+    storeFormulaValues?: boolean;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
@@ -614,6 +617,9 @@ export function planRows<T extends object>(
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
   const paddingWidths = isResolvedColumnsInput(schema) ? schema.paddingWidths : undefined;
+  const storeFormulaValues =
+    (isResolvedColumnsInput(schema) ? schema.storeFormulaValues : undefined) ??
+    schema.kind === "excel-table";
   const stats = createPlannerStats(columns, paddingWidths);
   const plannedRows: PlannedPhysicalRow<T>[] = [];
   const merges: PlannedMergeRange[] = [];
@@ -635,10 +641,10 @@ export function planRows<T extends object>(
     return singleRowFormulaByColumnId.get(column.id);
   };
   let allSingleRow: boolean | undefined;
-  // Excel table formulas store a computed value, measured like any value once it is known, as the
-  // streaming builder does. Report formulas store none and keep the width of their header.
+  // A stored formula value is measured like any value once it is known, as the streaming builder
+  // does. Formulas that store none keep the width of their header.
   const measureFormulaValues = (column: ResolvedColumn<T>, values: CellData[]) => {
-    if (schema.kind !== "excel-table") return;
+    if (!storeFormulaValues) return;
     const paddingWidth = paddingWidths?.get(column.id) ?? 0;
     const measuredWidth = Math.max(
       ...values.map((value) =>
@@ -738,13 +744,13 @@ export function planRows<T extends object>(
     });
 
     const rowStartIndex = physicalRowIndex;
-    // Records that fill one row use compiled formulas. The series maps then only serve Excel table
-    // formulas, whose cached value is evaluated from the row's values.
-    // ...and formulas that did not compile, which are serialized row by row.
+    // Records that fill one row use compiled formulas. The series maps then only serve stored
+    // formula values, evaluated from the row's values, and formulas that did not compile, which
+    // are serialized row by row.
     const singleRow = rowHeight === 1;
     const tracksSeries =
       !singleRow ||
-      schema.kind === "excel-table" ||
+      storeFormulaValues ||
       !(allSingleRow ??= columns.every(
         (column) => !column.formula || getSingleRowFormula(column) !== undefined,
       ));
@@ -777,7 +783,7 @@ export function planRows<T extends object>(
           [
             formulaCell(
               singleRowFormula(rowStartIndex),
-              schema.kind === "excel-table"
+              storeFormulaValues
                 ? evaluateFormulaExpr(
                     expr,
                     createFormulaEvaluationContext({
@@ -842,18 +848,17 @@ export function planRows<T extends object>(
                   subRowIndex,
                 ),
                 rowSeriesBoundsByColumnId,
-                value:
-                  schema.kind === "excel-table"
-                    ? evaluateFormulaExpr(
-                        expr,
-                        createFormulaEvaluationContext({
-                          columns,
-                          valuesByColumnId,
-                          seriesModeByColumnId,
-                          subRowIndex,
-                        }),
-                      )
-                    : undefined,
+                value: storeFormulaValues
+                  ? evaluateFormulaExpr(
+                      expr,
+                      createFormulaEvaluationContext({
+                        columns,
+                        valuesByColumnId,
+                        seriesModeByColumnId,
+                        subRowIndex,
+                      }),
+                    )
+                  : undefined,
               }),
             )
           : [
@@ -871,18 +876,17 @@ export function planRows<T extends object>(
                   0,
                 ),
                 rowSeriesBoundsByColumnId,
-                value:
-                  schema.kind === "excel-table"
-                    ? evaluateFormulaExpr(
-                        expr,
-                        createFormulaEvaluationContext({
-                          columns,
-                          valuesByColumnId,
-                          seriesModeByColumnId,
-                          subRowIndex: 0,
-                        }),
-                      )
-                    : undefined,
+                value: storeFormulaValues
+                  ? evaluateFormulaExpr(
+                      expr,
+                      createFormulaEvaluationContext({
+                        columns,
+                        valuesByColumnId,
+                        seriesModeByColumnId,
+                        subRowIndex: 0,
+                      }),
+                    )
+                  : undefined,
               }),
             ],
         textOverflow,

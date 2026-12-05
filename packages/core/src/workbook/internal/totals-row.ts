@@ -1,7 +1,10 @@
+import { getCellPrimitiveValue, isFormulaCell, type CellData } from "../../cell-data";
 import { toExcelSerial } from "../../excel-date";
 import type { ExcelTableTotalsRowFunction, PrimitiveCellValue } from "../../schema/builder";
 
 export type ExcelTotalsRowStats = {
+  /** A formula cell had no known value or an error: the totals value is left to Excel. */
+  unknown?: true;
   nonEmptyCount: number;
   numericCount: number;
   sum: number;
@@ -25,6 +28,19 @@ export function createExcelTotalsRowStats(
     : { ...stats, functionName };
 }
 
+/** Steps a body cell. A formula cell counts by its stored value; without one, the total is unknown. */
+export function stepExcelTotalsRowCell(stats: ExcelTotalsRowStats, cell: CellData) {
+  if (isFormulaCell(cell)) {
+    if (cell.error || cell.value === undefined || cell.value === null) {
+      stats.unknown = true;
+      return;
+    }
+    stepExcelTotalsRowStats(stats, cell.value);
+    return;
+  }
+  stepExcelTotalsRowStats(stats, getCellPrimitiveValue(cell));
+}
+
 export function stepExcelTotalsRowStats(stats: ExcelTotalsRowStats, value: PrimitiveCellValue) {
   if (value !== null && value !== undefined && value !== "") {
     stats.nonEmptyCount += 1;
@@ -43,15 +59,16 @@ export function stepExcelTotalsRowStats(stats: ExcelTotalsRowStats, value: Primi
 }
 
 export function summarizeExcelTotalsRowValues(
-  values: PrimitiveCellValue[],
+  cells: CellData[],
   functionName: ExcelTableTotalsRowFunction,
 ): PrimitiveCellValue {
   const stats = createExcelTotalsRowStats(functionName);
-  values.forEach((value) => stepExcelTotalsRowStats(stats, value));
+  cells.forEach((cell) => stepExcelTotalsRowCell(stats, cell));
   return finalizeExcelTotalsRowStats(stats);
 }
 
 export function finalizeExcelTotalsRowStats(stats: ExcelTotalsRowStats): PrimitiveCellValue {
+  if (stats.unknown) return undefined;
   switch (stats.functionName) {
     case "count":
       return stats.nonEmptyCount;

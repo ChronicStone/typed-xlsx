@@ -240,14 +240,14 @@ describe.each(Object.entries(builders))("cell padding in the %s builder", (_name
       .build();
     const wideRows: Wide[] = [{ code: "ABCDEFGH", total: 1234567, flag: true }];
 
-    // Unpadded: the widest value (or header) plus 5.
+    // Unpadded: the widest value (or header) plus 5. A formula is measured by its stored value.
     expect(columnWidths(await build(schema, wideRows, { defaults: { cellPadding: 0 } }))).toEqual([
-      13, 12, 9, 13, 14, 10,
+      13, 12, 9, 13, 14, 12,
     ]);
     // Each indent level takes two characters; booleans, centred and fixed columns keep their width.
-    expect(columnWidths(await build(schema, wideRows))).toEqual([15, 14, 9, 13, 14, 12]);
+    expect(columnWidths(await build(schema, wideRows))).toEqual([15, 14, 9, 13, 14, 14]);
     expect(columnWidths(await build(schema, wideRows, { defaults: { cellPadding: 2 } }))).toEqual([
-      17, 16, 9, 13, 14, 14,
+      17, 16, 9, 13, 14, 16,
     ]);
   });
 
@@ -311,13 +311,19 @@ describe.each(Object.entries(builders))("cell padding in the %s builder", (_name
       '<alignment horizontal="right" vertical="center" indent="1"/>',
     );
     expect(alignmentOf(built, "G2")).toBe('<alignment vertical="center"/>');
-    // Both branches text: left. One branch empty, so its type is unknown: no indent, as before.
+    // A formula that stores its value is padded by that value, row by row.
     expect(alignmentOf(built, "H3")).toBe(
       '<alignment horizontal="left" vertical="center" indent="1"/>',
     );
-    expect(alignmentOf(built, "H2")).toBe('<alignment vertical="center"/>');
-    // Text in one branch and a number in the other: unknown, so no indent.
-    expect(alignmentOf(built, "I2")).toBe('<alignment vertical="center"/>');
+    expect(alignmentOf(built, "H2")).toBe(
+      '<alignment horizontal="left" vertical="center" indent="1"/>',
+    );
+    expect(alignmentOf(built, "I2")).toBe(
+      '<alignment horizontal="left" vertical="center" indent="1"/>',
+    );
+    expect(alignmentOf(built, "I3")).toBe(
+      '<alignment horizontal="right" vertical="center" indent="1"/>',
+    );
   });
 
   it("pads formula functions by the type they return, and leaves fx.call unpadded", async () => {

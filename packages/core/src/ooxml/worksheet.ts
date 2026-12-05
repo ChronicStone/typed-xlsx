@@ -32,6 +32,7 @@ import {
   writeWorksheetAutoFilter,
   writeWorksheetColumns,
   writeWorksheetConditionalFormatting,
+  writeWorksheetConditionalFormattingExtension,
   writeWorksheetDataValidations,
   writeWorksheetHyperlinks,
   writeWorksheetProtection,
@@ -61,7 +62,12 @@ import {
   type PositionedTable,
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
-import { formulaCell, getCellPrimitiveValue, isFormulaCell } from "../cell-data";
+import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
+import {
+  createFormulaRangeStats,
+  stepFormulaRangeStats,
+  type FormulaRangeStats,
+} from "../formula/evaluate";
 import { summarizeExcelTotalsRowValues } from "../workbook/internal/totals-row";
 import {
   fromWorksheetCol,
@@ -240,7 +246,7 @@ export function serializeWorksheet(
         writeWorksheetProtection(sheet.protection),
         writeWorksheetAutoFilter(autoFilter),
         writeWorksheetMerges(merges),
-        writeWorksheetConditionalFormatting(conditionalFormatting, styles),
+        writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName),
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
         writeWorksheetPrintSetup(sheet.print),
@@ -249,7 +255,10 @@ export function serializeWorksheet(
         ),
         writeWorksheetLegacyDrawing(notes.length > 0),
         writeWorksheetTableParts(tableParts),
-        writeWorksheetSparklines(sparklineGroups),
+        writeWorksheetSparklines(
+          sparklineGroups,
+          writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName),
+        ),
       ],
     ),
     tableParts,
@@ -512,7 +521,7 @@ function writeTableIntoRowMap(
                   rowOffset + reportChrome.bodyRowOffset - 1,
                   columnOffset,
                 ),
-                cell.value.value,
+                formulaCellResult(cell.value),
               )
             : cell.value,
           sharedStrings,
@@ -531,6 +540,19 @@ function writeTableIntoRowMap(
   });
 
   const summaryRows = groupSummaryRows(table.summaries);
+  // Body cells of a summarized column, folded once for every summary formula over it.
+  const rangeStatsByColumn = new Map<number, FormulaRangeStats>();
+  const columnRangeStats = (columnIndex: number) => () => {
+    let stats = rangeStatsByColumn.get(columnIndex);
+    if (!stats) {
+      stats = createFormulaRangeStats();
+      for (const row of table.planner.rows) {
+        stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+      }
+      rangeStatsByColumn.set(columnIndex, stats);
+    }
+    return stats;
+  };
   summaryRows.forEach((summaryRow, summaryRowIndex) => {
     const worksheetRowIndex =
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
@@ -553,6 +575,7 @@ function writeTableIntoRowMap(
               definition: column.summary?.[summary.summaryIndex]!,
               value: summary.value,
               owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+              rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
               formulaContext: {
                 startRow: rowOffset + reportChrome.bodyRowOffset,
                 endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
@@ -632,7 +655,7 @@ function writeTableIntoRowMap(
                 summarizeExcelTotalsRowValues(
                   table.planner.rows.map((row) => {
                     const cell = row.cells.find((candidate) => candidate.columnId === column.id);
-                    return getCellPrimitiveValue(cell?.value ?? null);
+                    return cell?.value ?? null;
                   }),
                   totalsRow.function,
                 ),
