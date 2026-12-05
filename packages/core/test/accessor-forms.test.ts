@@ -318,9 +318,9 @@ describe("accessors that read `.row` or `.ctx` without destructuring", () => {
 
   it("ignores `.ctx` and `.row` inside strings and comments", () => {
     const order = new Order(10, 1);
-    expect(resolve(order, (r: any) => ("r.ctx" ? r : 0))).toBe(order);
-    expect(resolve(order, (r: any) => ('r["row"]' ? r : 0))).toBe(order);
-    expect(resolve(order, (r: any) => (`r.row ${r.net}` ? r : 0))).toBe(order);
+    expect(resolve(order, (r: any) => [r, "r.ctx"][0])).toBe(order);
+    expect(resolve(order, (r: any) => [r, 'r["row"]'][0])).toBe(order);
+    expect(resolve(order, (r: any) => [r, `r.row ${r.net}`][0])).toBe(order);
     // A read inside a template string's expression is still seen.
     expect(resolve(line, (c: any) => `${c.ctx.rate}`)).toBe("1.5");
   });
