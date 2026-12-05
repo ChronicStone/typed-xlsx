@@ -1,3 +1,4 @@
+import { assertFreezePane } from "./limits";
 import type { SheetPrintOptions, SheetVisibility } from "../../print/types";
 import { serializeHeaderFooterSections } from "../../ooxml/print";
 import type {
@@ -50,6 +51,7 @@ export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = 
 }
 
 function assertSheetView(sheetName: string, view: SheetViewOptions) {
+  if (view.freezePane) assertFreezePane(sheetName, view.freezePane);
   if (view.zoom !== undefined && !isIntegerInRange(view.zoom, 10, 400)) {
     throw new Error(
       `Sheet '${sheetName}' has zoom ${String(view.zoom)}. Use a whole percentage from 10 to 400.`,

@@ -1,3 +1,4 @@
+import { formulaTextValue } from "../workbook/internal/limits";
 import type { FormulaExpr, FormulaScopeAggregateName } from "../formula/expr";
 import { serializeEmptyScopeAggregate } from "../formula/empty-scope";
 import {
@@ -61,7 +62,7 @@ export function serializeFormulaExpr<T extends object>(
 ): string {
   if (expr.kind === "literal") {
     if (typeof expr.value === "string") {
-      return `"${expr.value.replaceAll('"', '""')}"`;
+      return formulaTextValue(expr.value);
     }
 
     if (typeof expr.value === "boolean") {

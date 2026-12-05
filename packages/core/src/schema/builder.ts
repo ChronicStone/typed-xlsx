@@ -1,3 +1,4 @@
+import { assertColumnWidths } from "../workbook/internal/limits";
 import type { TimeZone } from "../time-zone";
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import type { RichText } from "../rich-text";
@@ -1615,6 +1616,7 @@ function normalizeColumnDefinition<T extends object, TContext extends SchemaCont
   >;
   const { sparkline, ...definitionWithoutSparkline } = normalizedDefinition;
   assertVisualFormatOptions(id, normalizedDefinition);
+  assertColumnWidths(id, normalizedDefinition);
 
   return {
     kind: "column" as const,

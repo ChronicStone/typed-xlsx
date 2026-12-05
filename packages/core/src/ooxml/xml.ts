@@ -1,3 +1,4 @@
+import { assertFormulaFits } from "../workbook/internal/limits";
 // XML 1.0 forbids most control characters, U+FFFE, U+FFFF and unpaired surrogates. Excel repairs
 // or refuses a file that contains them, so they are dropped from every text node and attribute.
 const INVALID_XML_CHAR_SOURCE =
@@ -34,6 +35,7 @@ export function xstring(value: string) {
  * so all of them are escaped. Chart references (`<c:f>`) are read as written and must not be.
  */
 export function formulaText(formula: string) {
+  assertFormulaFits(formula);
   return escapeText(xstring(formula));
 }
 

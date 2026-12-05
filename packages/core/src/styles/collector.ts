@@ -9,7 +9,11 @@ import type {
 } from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
-import { CellFormatLimitError, EXCEL_MAX_CELL_FORMATS } from "../workbook/internal/limits";
+import {
+  assertCellStyleFits,
+  CellFormatLimitError,
+  EXCEL_MAX_CELL_FORMATS,
+} from "../workbook/internal/limits";
 
 interface FontEntry {
   key: string;
@@ -304,6 +308,7 @@ export class StylesCollector {
     if (existing !== undefined) return existing;
 
     this.assertNotWritten("cell style");
+    assertCellStyleFits(style);
     const index = this.xfs.length;
     if (index >= EXCEL_MAX_CELL_FORMATS) throw new CellFormatLimitError();
     this.xfs.push({

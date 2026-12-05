@@ -160,3 +160,125 @@ export function createExcelTableNameRegistry() {
     },
   };
 }
+
+/** Characters in one formula, without its `=`. */
+export const EXCEL_MAX_FORMULA_LENGTH = 8_192;
+/** Characters in one text value inside a formula (`"…"`). */
+export const EXCEL_MAX_FORMULA_STRING = 255;
+/** Characters in a data validation formula. */
+export const EXCEL_MAX_VALIDATION_FORMULA = 255;
+/** Characters in a number format code. */
+export const EXCEL_MAX_NUMBER_FORMAT = 255;
+/** Characters in a font name. */
+export const EXCEL_MAX_FONT_NAME = 31;
+/** Characters in the URL or location of a worksheet hyperlink. */
+export const EXCEL_MAX_HYPERLINK = 2_079;
+
+/** Throws when a formula is longer than Excel reads. Cheap: called for every formula written. */
+export function assertFormulaFits(formula: string) {
+  if (formula.length <= EXCEL_MAX_FORMULA_LENGTH) return;
+  throw new Error(
+    `A formula has ${formatCount(formula.length)} characters; Excel allows ${formatCount(EXCEL_MAX_FORMULA_LENGTH)}. It starts: ${formula.slice(0, 80)}… Shorten its text values, or compute the value in TypeScript.`,
+  );
+}
+
+/**
+ * A formula text value, quotes doubled. Text longer than Excel's 255 characters per value is
+ * split into parts joined with `&`, in parentheses so it stays one operand.
+ */
+export function formulaTextValue(text: string) {
+  let parts = 0;
+  let part = "";
+  let length = 0;
+  let out = "";
+  for (const char of text) {
+    // A doubled quote takes two characters of the value.
+    const size = char === '"' ? 2 : char.length;
+    if (length + size > EXCEL_MAX_FORMULA_STRING) {
+      out += `${parts > 0 ? "&" : ""}"${part}"`;
+      parts += 1;
+      part = "";
+      length = 0;
+    }
+    part += char === '"' ? '""' : char;
+    length += size;
+  }
+  if (parts === 0) return `"${part}"`;
+  return `(${out}&"${part}")`;
+}
+
+const isIntegerIn = (value: unknown, min: number, max: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+
+/** Rejects style values Excel cannot read. Runs once per distinct style. */
+export function assertCellStyleFits(style: {
+  font?: { name?: string; size?: number };
+  alignment?: { textRotation?: number; indent?: number };
+  numFmt?: string;
+}) {
+  const { font, alignment, numFmt } = style;
+  if (
+    font?.size !== undefined &&
+    !(Number.isFinite(font.size) && font.size >= 1 && font.size <= 409)
+  ) {
+    throw new Error(`A style has font size ${String(font.size)}. Excel takes 1 to 409 points.`);
+  }
+  if (font?.name !== undefined && font.name.length > EXCEL_MAX_FONT_NAME) {
+    throw new Error(
+      `A style has the font name '${font.name}' (${font.name.length} characters). Excel allows ${EXCEL_MAX_FONT_NAME}.`,
+    );
+  }
+  if (
+    alignment?.textRotation !== undefined &&
+    !isIntegerIn(alignment.textRotation, 0, 180) &&
+    alignment.textRotation !== 255
+  ) {
+    throw new Error(
+      `A style has textRotation ${String(alignment.textRotation)}. Use a whole number of degrees from 0 to 90, 91 to 180 for -1 to -90 degrees, or 255 for vertical text.`,
+    );
+  }
+  if (alignment?.indent !== undefined && !isIntegerIn(alignment.indent, 0, 250)) {
+    throw new Error(
+      `A style has indent ${String(alignment.indent)}. Excel takes a whole number from 0 to 250.`,
+    );
+  }
+  if (numFmt !== undefined && numFmt.length > EXCEL_MAX_NUMBER_FORMAT) {
+    throw new Error(
+      `A number format has ${formatCount(numFmt.length)} characters; Excel allows ${EXCEL_MAX_NUMBER_FORMAT}. It starts: ${numFmt.slice(0, 40)}…`,
+    );
+  }
+}
+
+/** Rejects a column width option that is not a finite, non-negative number. */
+export function assertColumnWidths(
+  columnId: string,
+  column: { width?: unknown; minWidth?: unknown; maxWidth?: unknown },
+) {
+  for (const key of ["width", "minWidth", "maxWidth"] as const) {
+    const value = column[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error(
+        `Column '${columnId}' has ${key} ${String(value)}. Use a number of characters from 0 to ${EXCEL_MAX_COLUMN_WIDTH}.`,
+      );
+    }
+  }
+}
+
+/** Rejects a frozen pane outside the sheet. */
+export function assertFreezePane(sheetName: string, pane: { rows?: unknown; columns?: unknown }) {
+  if (
+    pane.rows !== undefined &&
+    pane.rows !== "header" &&
+    !isIntegerIn(pane.rows, 0, EXCEL_MAX_ROWS - 1)
+  ) {
+    throw new Error(
+      `Sheet '${sheetName}' freezes ${String(pane.rows)} rows. Use "header" or a whole number from 0 to ${formatCount(EXCEL_MAX_ROWS - 1)}.`,
+    );
+  }
+  if (pane.columns !== undefined && !isIntegerIn(pane.columns, 0, EXCEL_MAX_COLUMNS - 1)) {
+    throw new Error(
+      `Sheet '${sheetName}' freezes ${String(pane.columns)} columns. Use a whole number from 0 to ${formatCount(EXCEL_MAX_COLUMNS - 1)}.`,
+    );
+  }
+}

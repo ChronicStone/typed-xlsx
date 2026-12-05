@@ -4,7 +4,11 @@ import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedColumn } from "../planner/rows";
 import { toCellRef } from "../ooxml/cells";
 import { relativeColumnRef } from "../ooxml/relative-refs";
-import { assertValidationMessageFits, fitsInlineList } from "../workbook/internal/limits";
+import {
+  assertValidationMessageFits,
+  EXCEL_MAX_VALIDATION_FORMULA,
+  fitsInlineList,
+} from "../workbook/internal/limits";
 import type { ResolvedValidationMessage } from "../text";
 import type { ResolvedValidationRule, ValidationOperator, ValidationType } from "./types";
 
@@ -49,6 +53,33 @@ export function buildWorksheetDataValidations<T extends object>(params: {
     assertValidationMessageFits(column.id, "Error", validation.error);
 
     const absoluteColumnIndex = params.columnOffset + columnIndex;
+    const formulas = {
+      formula1: lookupList
+        ? undefined
+        : serializeValidationFormula(
+            validation.type === "list" ? validation.source : validation.formula1,
+            params.columns,
+            columnIndex,
+            params.mode,
+            params.columnOffset,
+            validation.type,
+          ),
+      formula2: serializeValidationFormula(
+        validation.formula2,
+        params.columns,
+        columnIndex,
+        params.mode,
+        params.columnOffset,
+        validation.type,
+      ),
+    };
+    for (const formula of [formulas.formula1, formulas.formula2]) {
+      if (formula !== undefined && formula.length > EXCEL_MAX_VALIDATION_FORMULA) {
+        throw new Error(
+          `Column '${column.id}' has a validation formula of ${formula.length} characters; Excel allows ${EXCEL_MAX_VALIDATION_FORMULA}. Shorten its text values.`,
+        );
+      }
+    }
     const ref = `${toCellRef(params.rowStart, absoluteColumnIndex)}:${toCellRef(params.rowEnd, absoluteColumnIndex)}`;
 
     return [
@@ -56,25 +87,9 @@ export function buildWorksheetDataValidations<T extends object>(params: {
         ref,
         type: validation.type,
         operator: validation.operator,
-        formula1: lookupList
-          ? undefined
-          : serializeValidationFormula(
-              validation.type === "list" ? validation.source : validation.formula1,
-              params.columns,
-              columnIndex,
-              params.mode,
-              params.columnOffset,
-              validation.type,
-            ),
+        formula1: formulas.formula1,
         ...(lookupList ? { lookupList } : {}),
-        formula2: serializeValidationFormula(
-          validation.formula2,
-          params.columns,
-          columnIndex,
-          params.mode,
-          params.columnOffset,
-          validation.type,
-        ),
+        formula2: formulas.formula2,
         allowBlank: validation.allowBlank,
         showDropDown: validation.showDropDown,
         prompt: validation.prompt,
