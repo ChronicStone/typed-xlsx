@@ -1,3 +1,8 @@
+import {
+  assertWorkbookProperties,
+  serializeDocumentProperties,
+  type WorkbookProperties,
+} from "../ooxml/doc-props";
 import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
@@ -1215,6 +1220,7 @@ export class StreamWorkbookBuilder {
   private readonly protection: StreamWorkbookProtection | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
+  private readonly properties: WorkbookProperties | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
@@ -1223,12 +1229,15 @@ export class StreamWorkbookBuilder {
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
     timeZone?: TimeZone,
+    properties?: WorkbookProperties,
   ) {
     this.stringMode = stringMode;
     this.textOverflow = textOverflow;
     // Validates the zone name now, not when the first table opens.
     createWallClock(timeZone);
     this.timeZone = timeZone;
+    assertWorkbookProperties(properties);
+    this.properties = properties;
     this.sharedStrings =
       stringMode === "shared" ? createSharedStringsCollector() : createDisabledSharedStrings();
     this.sink = sink;
@@ -1242,6 +1251,7 @@ export class StreamWorkbookBuilder {
     stringMode?: "inline" | "shared";
     textOverflow?: TextOverflowPolicy;
     timeZone?: TimeZone;
+    properties?: WorkbookProperties;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
@@ -1250,6 +1260,7 @@ export class StreamWorkbookBuilder {
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
       params.timeZone,
+      params.properties,
     );
   }
 
@@ -1598,6 +1609,7 @@ export class StreamWorkbookBuilder {
         commentCount: noteCount,
         hasFeaturePropertyBag,
         mediaTypes: mediaParts.map((part) => part.mediaType),
+        documentProperties: serializeDocumentProperties(this.properties),
       },
       targetSink,
     );

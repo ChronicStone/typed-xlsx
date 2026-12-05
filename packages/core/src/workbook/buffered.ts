@@ -1,3 +1,4 @@
+import { assertWorkbookProperties, type WorkbookProperties } from "../ooxml/doc-props";
 import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { planRows, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
@@ -316,11 +317,13 @@ export class BufferedWorkbookBuilder {
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
+  private readonly properties: WorkbookProperties | undefined;
 
   static create(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
     timeZone?: TimeZone;
+    properties?: WorkbookProperties;
   }) {
     return new BufferedWorkbookBuilder(options);
   }
@@ -329,12 +332,15 @@ export class BufferedWorkbookBuilder {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
     timeZone?: TimeZone;
+    properties?: WorkbookProperties;
   }) {
     this.protection = resolveWorkbookProtection(options?.protection);
     this.textOverflow = options?.textOverflow;
     // Validates the zone name now, not when the first table is planned.
     createWallClock(options?.timeZone);
     this.timeZone = options?.timeZone;
+    assertWorkbookProperties(options?.properties);
+    this.properties = options?.properties;
   }
 
   sheet(name: string) {
@@ -366,6 +372,7 @@ export class BufferedWorkbookBuilder {
       excelTables,
       protection: this.protection,
       textOverflow: this.textOverflow,
+      ...(this.properties ? { properties: this.properties } : {}),
     };
   }
 

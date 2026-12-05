@@ -5,6 +5,7 @@
 - [Structure](#structure)
 - [Table options](#table-options)
 - [Sheet options](#sheet-options)
+- [File properties](#file-properties)
 - [Several tables on a sheet](#several-tables-on-a-sheet)
 - [Column selection](#column-selection)
 - [Excel tables](#excel-tables)
@@ -93,6 +94,10 @@ Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Head
 ## Text over Excel's cell limit
 
 A cell holds at most 32,767 characters. By default longer text (a value, header, title or group header) throws, naming the cell. For free text such as survey answers, `createWorkbook({ textOverflow: "truncate" })` (also accepted by `createWorkbookStream`) cuts it to 32,767 characters ending with `…` and writes the file. Text within the limit is untouched. A native excel table's headers are never cut (they name the columns): one over the limit still throws. Truncation loses text: split the value yourself if all of it must survive.
+
+## File properties
+
+`createWorkbook({ properties: { title, subject, author, keywords, description, category, company, created, modified } })` (also `createWorkbookStream`) writes Excel's File > Info properties. All optional; `keywords` may be an array; `created`/`modified` are written only when passed (`new Date()` for the export time). Nothing is written without `properties`.
 
 ## Several tables on a sheet
 

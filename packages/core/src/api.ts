@@ -39,6 +39,7 @@ import {
 } from "./workbook/internal/stream-sinks";
 import type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
 import type { TimeZone } from "./time-zone";
+import type { WorkbookProperties } from "./ooxml/doc-props";
 import type { SpreadsheetTheme } from "./styles/theme";
 import type {
   ChartBookAddSheet,
@@ -97,6 +98,11 @@ export interface WorkbookOptions {
    * @defaultValue "utc"
    */
   timeZone?: TimeZone;
+  /**
+   * File properties shown in Excel's File > Info: title, subject, author, keywords, description,
+   * category, company, created and modified dates. Nothing is written when omitted.
+   */
+  properties?: WorkbookProperties;
 }
 type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
 type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
@@ -391,6 +397,11 @@ export interface WorkbookStreamOptions {
    * @defaultValue "utc"
    */
   timeZone?: TimeZone;
+  /**
+   * File properties shown in Excel's File > Info: title, subject, author, keywords, description,
+   * category, company, created and modified dates. Nothing is written when omitted.
+   */
+  properties?: WorkbookProperties;
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
@@ -798,6 +809,7 @@ class PublicWorkbook implements Workbook {
       protection: options.protection,
       textOverflow: options.textOverflow,
       timeZone: options.timeZone,
+      properties: options.properties,
     });
   }
 
@@ -924,6 +936,7 @@ class PublicWorkbookStream implements WorkbookStream {
       protection: options.protection,
       textOverflow: options.textOverflow,
       timeZone: options.timeZone,
+      properties: options.properties,
     });
   }
 
