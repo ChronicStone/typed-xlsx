@@ -1551,7 +1551,7 @@ describe("stream builder", () => {
     const worksheetXml = entries.get("xl/worksheets/sheet1.xml");
 
     expect(worksheetXml).toContain(
-      "<f>IMAGE(&quot;https://cdn.example.com/products/acme-anvil.png&quot;,&quot;Acme Anvil&quot;,3,48,48)</f>",
+      "<f>_xlfn.IMAGE(&quot;https://cdn.example.com/products/acme-anvil.png&quot;,&quot;Acme Anvil&quot;,3,48,48)</f>",
     );
     expect(entries.has("xl/drawings/drawing1.xml")).toBe(false);
     expect(entries.has("xl/media/image1.png")).toBe(false);
