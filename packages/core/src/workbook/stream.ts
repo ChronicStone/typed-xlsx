@@ -85,7 +85,6 @@ import type {
   StreamTableCommit,
   StreamExcelTableInput,
   StreamWorkbookSink,
-  TableAutoFilterOptions,
   TableSelection,
   WorkbookProtectionInput,
 } from "./types";
@@ -204,6 +203,12 @@ function normalizeColumnSummary(
 ) {
   return Array.isArray(summary) ? summary : undefined;
 }
+
+/** `title` and `render` passed to an Excel table from JavaScript, where the types don't stop them. */
+type UncheckedExcelTableChrome = {
+  title?: string | RichText;
+  render?: import("./types").ReportTableRenderOptions;
+};
 
 interface StreamTableState<
   T extends object,
@@ -468,7 +473,7 @@ class StreamTableBuilder<
       autoFilter?: boolean;
       defaults?: import("./types").TableStyleDefaults;
       theme?: import("../styles/theme").SpreadsheetTheme;
-      reportAutoFilter?: boolean | TableAutoFilterOptions;
+      reportAutoFilter?: boolean;
       title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
       render?: import("./types").ReportTableRenderOptions;
       name?: string;
@@ -1198,8 +1203,9 @@ class StreamSheetBuilder {
               autoFilter: params.autoFilter,
               defaults: params.defaults,
               theme: params.theme,
-              title: params.title,
-              render: params.render,
+              // Not options of an Excel table since 6.0; still checked for JavaScript callers.
+              title: (params as UncheckedExcelTableChrome).title,
+              render: (params as UncheckedExcelTableChrome).render,
               name: params.name,
               style: params.style,
               totalsRow: params.totalsRow,

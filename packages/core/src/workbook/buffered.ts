@@ -171,12 +171,17 @@ function planTable<
   );
 
   if (isBufferedExcelTableInput(table)) {
-    if (resolveLazyText(table.title, { ctx: context as never })) {
+    // `title` and `render` are not Excel table options since 6.0; still checked for JavaScript callers.
+    const chrome = table as {
+      title?: Parameters<typeof resolveLazyText>[0];
+      render?: { groupHeaders?: boolean };
+    };
+    if (resolveLazyText(chrome.title, { ctx: context as never })) {
       throw new Error(
         "Excel-table mode does not support rendered title rows. Use report mode for table chrome.",
       );
     }
-    if (table.render?.groupHeaders) {
+    if (chrome.render?.groupHeaders) {
       throw new Error(
         "Excel-table mode does not support grouped header rendering. Use report mode for structural header bands.",
       );

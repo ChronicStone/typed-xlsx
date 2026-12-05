@@ -860,6 +860,7 @@ createWorkbook()
     context: { t: (key) => key },
     rows: [],
     schema: contextTextSchema,
+    // @ts-expect-error An Excel table has no title row.
     title: ({ ctx }) => ctx.t("reports.title"),
   });
 

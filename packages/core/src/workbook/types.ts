@@ -21,7 +21,7 @@ import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
-import type { LazyRichText, LazyText } from "../text";
+import type { LazyRichText } from "../text";
 import type { RichText } from "../rich-text";
 import { escapeStructuredReferenceHeader } from "../formula/structured-reference";
 
@@ -47,10 +47,6 @@ export interface WorksheetImage {
 export interface TableSelection<TColumnId extends string = string> {
   include?: readonly TColumnId[];
   exclude?: readonly TColumnId[];
-}
-
-export interface TableAutoFilterOptions {
-  enabled?: boolean;
 }
 
 export type TableStylePreset =
@@ -215,7 +211,7 @@ export interface BufferedReportTableInput<
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
-  autoFilter?: boolean | TableAutoFilterOptions;
+  autoFilter?: boolean;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
   /**
@@ -230,7 +226,6 @@ export interface BufferedExcelTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
   schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
@@ -241,7 +236,6 @@ export interface BufferedExcelTableInput<
   autoFilter?: boolean;
   totalsRow?: boolean;
   defaults?: TableStyleDefaults;
-  render?: ReportTableRenderOptions;
 }
 
 export type BufferedTableInput<
@@ -505,7 +499,7 @@ export interface StreamReportTableInput<
   schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
-  autoFilter?: boolean | TableAutoFilterOptions;
+  autoFilter?: boolean;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
   /**
@@ -524,7 +518,6 @@ export interface StreamExcelTableInput<
   TSelectableId,
   ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
   schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
@@ -533,7 +526,6 @@ export interface StreamExcelTableInput<
   autoFilter?: boolean;
   totalsRow?: boolean;
   defaults?: TableStyleDefaults;
-  render?: ReportTableRenderOptions;
 }
 
 export type AnyStreamTableInput<

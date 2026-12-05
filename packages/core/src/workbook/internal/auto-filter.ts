@@ -1,22 +1,21 @@
 import type { PlannedMergeRange } from "../../planner/rows";
-import type { TableAutoFilterOptions } from "../types";
 
-function isAutoFilterRequested(autoFilter: boolean | TableAutoFilterOptions | undefined) {
-  if (typeof autoFilter === "boolean") {
-    return autoFilter;
+function isAutoFilterRequested(autoFilter: boolean | undefined, tableId: string) {
+  if (autoFilter !== undefined && typeof autoFilter !== "boolean") {
+    // `{ enabled }` was a report-only form before 6.0.
+    throw new Error(`Table '${tableId}': autoFilter is true or false.`);
   }
-
-  return autoFilter?.enabled ?? false;
+  return autoFilter ?? false;
 }
 
 export function resolveAutoFilter(params: {
-  autoFilter: boolean | TableAutoFilterOptions | undefined;
+  autoFilter: boolean | undefined;
   merges: PlannedMergeRange[];
   tableId: string;
   mode: "buffered" | "stream";
   warn?: boolean;
 }) {
-  if (!isAutoFilterRequested(params.autoFilter)) {
+  if (!isAutoFilterRequested(params.autoFilter, params.tableId)) {
     return false;
   }
 
