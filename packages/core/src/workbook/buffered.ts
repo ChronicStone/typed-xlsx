@@ -30,6 +30,12 @@ import {
 } from "./internal/limits";
 import { resolveExcelTableName, resolveExcelTableOptions } from "./internal/excel-table";
 import { toCellRef } from "../ooxml/cells";
+import {
+  createSheetHyperlinkBudget,
+  hyperlinkFormulaCell,
+  routeHyperlink,
+  type SheetHyperlinkBudget,
+} from "./internal/hyperlinks";
 import { resolveSubRowGroups } from "../ooxml/worksheet-parts";
 import type { TableNote } from "./internal/notes";
 import { resolveTableCellPadding, resolveTableStyleDefaultsWithTheme } from "../styles/defaults";
@@ -49,22 +55,34 @@ function isBufferedExcelTableInput<
   return table.schema.kind === "excel-table";
 }
 
+/**
+ * The table's `<hyperlink>` records. A link routed to a `HYPERLINK()` formula (past the sheet's
+ * limit, or asked for) replaces its cell's value instead.
+ */
 function collectPlannerHyperlinks<T extends object>(
   planner: ReturnType<typeof planRows<T>>,
+  budget: SheetHyperlinkBudget,
+  sheetName: string,
 ): WorksheetHyperlink[] {
-  return planner.rows.flatMap((row) =>
-    row.cells.flatMap((cell, columnIndex) =>
-      cell.hyperlink
-        ? [
-            {
-              ref: toCellRef(row.physicalRowIndex + 1, columnIndex),
-              target: cell.hyperlink.target,
-              tooltip: cell.hyperlink.tooltip,
-            },
-          ]
-        : [],
-    ),
-  );
+  const hyperlinks: WorksheetHyperlink[] = [];
+  for (const row of planner.rows) {
+    row.cells.forEach((cell, columnIndex) => {
+      const hyperlink = cell.hyperlink;
+      if (!hyperlink) return;
+      if (routeHyperlink(budget, hyperlink, sheetName, cell.columnId) === "link") {
+        hyperlinks.push({
+          ref: toCellRef(row.physicalRowIndex + 1, columnIndex),
+          target: hyperlink.target,
+          tooltip: hyperlink.tooltip,
+        });
+        return;
+      }
+      // The lower rows of a value merged across the record need no link of their own.
+      if (cell.subRowIndex > 0 && cell.value === null) return;
+      cell.value = hyperlinkFormulaCell(hyperlink.target, cell.value, cell.columnId);
+    });
+  }
+  return hyperlinks;
 }
 
 function collectPlannerImages<T extends object>(
@@ -108,7 +126,9 @@ function planTable<
   id: string,
   table: BufferedTableInput<T, TColumnId, TSchemaContext>,
   textOverflow: TextOverflowPolicy | undefined,
-  rightToLeft?: boolean,
+  rightToLeft: boolean | undefined,
+  sheetName: string,
+  hyperlinkBudget: SheetHyperlinkBudget,
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
@@ -176,7 +196,7 @@ function planTable<
       cellPadding,
       theme: table.theme ?? table.schema.theme,
       summaries: [],
-      hyperlinks: collectPlannerHyperlinks(planner),
+      hyperlinks: collectPlannerHyperlinks(planner, hyperlinkBudget, sheetName),
       images: collectPlannerImages(planner),
       notes: collectPlannerNotes(planner),
       conditionalFormatting: buildWorksheetConditionalFormatting({
@@ -212,7 +232,7 @@ function planTable<
     cellPadding,
     theme: table.theme ?? table.schema.theme,
     summaries,
-    hyperlinks: collectPlannerHyperlinks(planner),
+    hyperlinks: collectPlannerHyperlinks(planner, hyperlinkBudget, sheetName),
     images: collectPlannerImages(planner),
     notes: collectPlannerNotes(planner),
     conditionalFormatting: buildWorksheetConditionalFormatting({
@@ -289,8 +309,16 @@ class BufferedSheetBuilder {
   }
 
   build(): BufferedSheetPlan {
+    const hyperlinkBudget = createSheetHyperlinkBudget();
     const tables = this.tables.map((table) =>
-      planTable(table.id, table.input, this.textOverflow, this.view?.rightToLeft),
+      planTable(
+        table.id,
+        table.input,
+        this.textOverflow,
+        this.view?.rightToLeft,
+        this.name,
+        hyperlinkBudget,
+      ),
     );
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
 

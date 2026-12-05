@@ -119,6 +119,12 @@ import {
 } from "../ooxml/cells";
 import { isRichText, type RichText } from "../rich-text";
 import { fitCellText, type TextOverflowPolicy } from "./internal/limits";
+import {
+  createSheetHyperlinkBudget,
+  hyperlinkFormulaCell,
+  routeHyperlink,
+  type SheetHyperlinkBudget,
+} from "./internal/hyperlinks";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
@@ -391,6 +397,8 @@ class StreamTableBuilder<
   /** Spool writes of committed batches, chained so batches land in call order. */
   private writes: Promise<void> = Promise.resolve();
   private sheetName = "";
+  /** Shared by the sheet's tables: the sheet's `<hyperlink>` records so far. */
+  private hyperlinkBudget: SheetHyperlinkBudget = createSheetHyperlinkBudget();
   private headerRows: number | undefined;
   private noteSpool: StreamSheetSpool | undefined;
   private readonly fontOfStyle = (styleIndex: number | undefined) =>
@@ -540,8 +548,9 @@ class StreamTableBuilder<
   }
 
   /** Called by the sheet that owns the table, so limit errors can name the sheet. */
-  bindToSheet(sheetName: string) {
+  bindToSheet(sheetName: string, hyperlinkBudget?: SheetHyperlinkBudget) {
     this.sheetName = sheetName;
+    if (hyperlinkBudget) this.hyperlinkBudget = hyperlinkBudget;
     assertColumnCount(sheetName, this.state.columns.length);
   }
 
@@ -634,6 +643,7 @@ class StreamTableBuilder<
           }
         }
 
+        this.routeHyperlinks(expanded);
         const fragment = appendExpandedRowXml({
           columns: this.state.columns,
           expandedRow: expanded,
@@ -659,16 +669,6 @@ class StreamTableBuilder<
         });
 
         pendingXml += fragment;
-        expanded.hyperlinksByColumn.forEach((links, columnIndex) => {
-          links.forEach((hyperlink, subRowIndex) => {
-            if (!hyperlink) return;
-            this.state.hyperlinks.push({
-              ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
-              target: hyperlink.target,
-              tooltip: hyperlink.tooltip,
-            });
-          });
-        });
         expanded.notesByColumn?.forEach((notes, columnIndex) => {
           notes.forEach((note, subRowIndex) => {
             if (!note) return;
@@ -800,6 +800,34 @@ class StreamTableBuilder<
     }
   }
 
+  /**
+   * Writes each link of a planned record as a `<hyperlink>` record, kept until the sheet is
+   * written, or as a `HYPERLINK()` formula in its cell, which keeps nothing.
+   */
+  private routeHyperlinks(expanded: ReturnType<typeof expandCommittedRow<T>>) {
+    expanded.hyperlinksByColumn.forEach((links, columnIndex) => {
+      links.forEach((hyperlink, subRowIndex) => {
+        if (!hyperlink) return;
+        const column = this.state.columns[columnIndex]!;
+        if (routeHyperlink(this.hyperlinkBudget, hyperlink, this.sheetName, column.id) === "link") {
+          this.state.hyperlinks.push({
+            ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
+            target: hyperlink.target,
+            tooltip: hyperlink.tooltip,
+          });
+          return;
+        }
+        const value = expanded.valuesByColumn[columnIndex]?.[subRowIndex] ?? null;
+        // The lower rows of a value merged across the record need no link of their own.
+        if (subRowIndex > 0 && value === null) return;
+        // The array can be the accessor's own result, so it is copied, not changed.
+        const values = [...expanded.valuesByColumn[columnIndex]!];
+        values[subRowIndex] = hyperlinkFormulaCell(hyperlink.target, value, column.id);
+        expanded.valuesByColumn[columnIndex] = values;
+      });
+    });
+  }
+
   /** Captures what a batch changes, so a batch that throws can be undone. Cost is per column, not per row. */
   private checkpoint() {
     const state = this.state;
@@ -808,6 +836,7 @@ class StreamTableBuilder<
       committedPhysicalRows: state.committedPhysicalRows,
       merges: state.merges.length,
       hyperlinks: state.hyperlinks.length,
+      hyperlinkRecords: this.hyperlinkBudget.records,
       images: state.images.length,
       autoFilter: state.autoFilter,
       // Reducers run last and only over a planned batch; see `stepSummaries`.
@@ -835,6 +864,7 @@ class StreamTableBuilder<
     // starts of the records restored away here.
     state.merges.length = checkpoint.merges;
     state.hyperlinks.length = checkpoint.hyperlinks;
+    this.hyperlinkBudget.records = checkpoint.hyperlinkRecords;
     state.images.length = checkpoint.images;
     state.autoFilter = checkpoint.autoFilter;
     state.summaryBindings.forEach((binding, index) => {
@@ -923,7 +953,8 @@ class StreamTableBuilder<
       logicalRows: this.state.logicalRows,
       merges: [...this.state.merges],
       summaries,
-      hyperlinks: [...this.state.hyperlinks],
+      // At most 65,530 per sheet, and the table takes no rows after this.
+      hyperlinks: this.state.hyperlinks,
       images: [...this.state.images],
       defaults: this.state.defaults,
       headerStyleIndexes: this.state.columns.map((column) =>
@@ -1046,6 +1077,7 @@ class StreamSheetBuilder {
   private readonly tables: StreamTableBuilder<any, string, any>[] = [];
   private readonly charts: ChartPlan[] = [];
   private readonly pivots: StreamPivotPlan[] = [];
+  private readonly hyperlinkBudget = createSheetHyperlinkBudget();
   private disposed = false;
 
   constructor(
@@ -1115,7 +1147,7 @@ class StreamSheetBuilder {
         },
       },
     );
-    builder.bindToSheet(this.name);
+    builder.bindToSheet(this.name, this.hyperlinkBudget);
     this.tables.push(builder);
     return builder;
   }
@@ -1344,13 +1376,9 @@ export class StreamWorkbookBuilder {
         tableIndex,
         this.textOverflow,
       );
+      // Only the relationships are read from this, so the cell refs need no shifting.
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
-        positionedTables.flatMap((positioned) =>
-          positioned.table.hyperlinks.map((hyperlink) => ({
-            ...hyperlink,
-            ref: shiftWorksheetRef(hyperlink.ref, positioned.rowOffset, positioned.columnOffset),
-          })),
-        ),
+        positionedTables.flatMap((positioned) => positioned.table.hyperlinks),
       );
       const worksheetImages = positionedTables.flatMap((positioned) =>
         positioned.table.images.map((image) => ({

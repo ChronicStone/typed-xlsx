@@ -64,6 +64,7 @@ export type {
   ColumnDefinition,
   ExcelTableSchemaDefinition,
   HyperlinkInput,
+  HyperlinkMode,
   ImageAltInput,
   ImageColumnDefinition,
   ImageMediaTypeInput,
