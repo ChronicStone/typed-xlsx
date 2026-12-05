@@ -48,7 +48,12 @@ import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes
 import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
 import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
 import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
-import { groupSummaryRows } from "../workbook/internal/summaries";
+import {
+  groupSummaryRows,
+  measureTrailerCellWidth,
+  widenColumnForTrailer,
+} from "../workbook/internal/summaries";
+import { staticColumnNumFmt } from "../planner/metrics";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
 import {
   assertSubRowGroupsOwnTheirRows,
@@ -584,45 +589,51 @@ function writeTableIntoRowMap(
           return [];
         }
 
+        const value = resolveSummaryValue({
+          definition: column.summary?.[summary.summaryIndex]!,
+          value: summary.value,
+          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+          rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
+          formulaContext: {
+            startRow: rowOffset + reportChrome.bodyRowOffset,
+            endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
+            column: columnOffset + columnIndex,
+            logicalRows: table.planner.rows
+              .filter(
+                (row, index, rows) =>
+                  index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex,
+              )
+              .map((row) => ({
+                startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
+                endRow:
+                  rowOffset +
+                  reportChrome.bodyRowOffset +
+                  row.logicalRowStartIndex +
+                  row.logicalRowHeight -
+                  1,
+              })),
+          },
+        });
+        const style = summary.unstyled
+          ? undefined
+          : withTableCellPadding(
+              table.defaults,
+              withTableDefaultSummaryStyle(table.defaults, summary.style),
+              summaryPaddingValue(summary.value),
+            );
+        widenColumnForTrailer(
+          table.planner.stats.columnWidths,
+          column,
+          measureTrailerCellWidth(value, style, staticColumnNumFmt(column)),
+        );
+
         return [
           serializeCell(
             worksheetRowIndex,
             columnOffset + columnIndex,
-            resolveSummaryValue({
-              definition: column.summary?.[summary.summaryIndex]!,
-              value: summary.value,
-              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-              rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
-              formulaContext: {
-                startRow: rowOffset + reportChrome.bodyRowOffset,
-                endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
-                column: columnOffset + columnIndex,
-                logicalRows: table.planner.rows
-                  .filter(
-                    (row, index, rows) =>
-                      index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex,
-                  )
-                  .map((row) => ({
-                    startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
-                    endRow:
-                      rowOffset +
-                      reportChrome.bodyRowOffset +
-                      row.logicalRowStartIndex +
-                      row.logicalRowHeight -
-                      1,
-                  })),
-              },
-            }),
+            value,
             sharedStrings,
-            summary.unstyled
-              ? undefined
-              : styles.addStyle(
-                  withTableCellPadding(
-                    table.defaults,
-                    withTableDefaultSummaryStyle(table.defaults, summary.style),
-                    summaryPaddingValue(summary.value),
-                  ),
-                ),
+            style ? styles.addStyle(style) : undefined,
             undefined,
             textOverflow,
           ),
@@ -677,6 +688,16 @@ function writeTableIntoRowMap(
                   totalsRow.function,
                 ),
               );
+        const style = withTableCellPadding(
+          table.defaults,
+          withTableDefaultSummaryStyle(table.defaults, excelTotalsRowCellStyle(column, totalsRow)),
+          value,
+        );
+        widenColumnForTrailer(
+          table.planner.stats.columnWidths,
+          column,
+          measureTrailerCellWidth(value, style, staticColumnNumFmt(column)),
+        );
 
         return [
           serializeCell(
@@ -684,16 +705,7 @@ function writeTableIntoRowMap(
             columnOffset + columnIndex,
             value,
             sharedStrings,
-            styles.addStyle(
-              withTableCellPadding(
-                table.defaults,
-                withTableDefaultSummaryStyle(
-                  table.defaults,
-                  excelTotalsRowCellStyle(column, totalsRow),
-                ),
-                value,
-              ),
-            ),
+            styles.addStyle(style),
             undefined,
             textOverflow,
           ),

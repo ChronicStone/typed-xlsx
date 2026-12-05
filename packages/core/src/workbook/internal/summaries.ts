@@ -1,5 +1,13 @@
 import { toWallClockValue } from "../../time-zone";
-import { formulaCell, type FormulaCell } from "../../cell-data";
+import {
+  formulaCell,
+  getCellPrimitiveValue,
+  type CellData,
+  type FormulaCell,
+} from "../../cell-data";
+import { measurePrimitiveValue, resolveColumnWidth } from "../../planner/metrics";
+import { INDENT_WIDTH_PER_LEVEL } from "../../styles/padding";
+import type { PrimitiveCellValue } from "../../schema/builder";
 import { evaluateSummaryFormulaExpr, type FormulaRangeStats } from "../../formula/evaluate";
 import { createSummaryBindings } from "../../planner/rows";
 import { finalizeSummaryRuntime } from "../../summary/runtime";
@@ -552,4 +560,45 @@ function serializeSummaryConditionalExpr(expr: FormulaExpr<string, never>): stri
   }
 
   return `(${serializeSummaryConditionalExpr(expr.left)}${expr.op}${serializeSummaryConditionalExpr(expr.right)})`;
+}
+
+/** Most characters Excel shows for a number in the General format, such as 3.333333333. */
+const GENERAL_NUMBER_WIDTH = 11;
+
+/**
+ * Width, in characters, a summary or totals cell needs: its stored value in its number format,
+ * wider when bold, plus its indent. Body cells alone can leave a summary such as an average of
+ * whole numbers (3.333333333) showing `#####`.
+ */
+export function measureTrailerCellWidth(
+  value: CellData | undefined,
+  style: CellStyle | undefined,
+  columnNumFmt: string | null | undefined,
+) {
+  const primitive = value === undefined ? undefined : getCellPrimitiveValue(value);
+  if (primitive === undefined || primitive === null || primitive === "") return 0;
+  const numFmt = style?.numFmt ?? columnNumFmt;
+  let width =
+    typeof primitive === "number" && !numFmt
+      ? Math.min(String(primitive).length, GENERAL_NUMBER_WIDTH)
+      : measurePrimitiveValue(primitive as PrimitiveCellValue, numFmt);
+  if (style?.font?.bold) width = Math.ceil(width * 1.1);
+  return width + (style?.alignment?.indent ?? 0) * INDENT_WIDTH_PER_LEVEL;
+}
+
+/** Widens a column's auto width to fit a summary or totals cell, within its width options. */
+export function widenColumnForTrailer(
+  columnWidths: Map<string, number>,
+  column: ResolvedColumn<any>,
+  measuredWidth: number,
+) {
+  if (measuredWidth === 0) return;
+  columnWidths.set(
+    column.id,
+    resolveColumnWidth({
+      column,
+      currentWidth: columnWidths.get(column.id) ?? 0,
+      measuredWidth,
+    }),
+  );
 }
