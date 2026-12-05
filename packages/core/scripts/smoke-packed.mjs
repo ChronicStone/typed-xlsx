@@ -5,7 +5,7 @@
 // Usage: node scripts/smoke-packed.mjs [typescript-version] [--runtime=node|bun|deno]
 // Run `bun run build` first.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +50,7 @@ try {
   copyFileSync(join(fixtureDir, "smoke-cjs.cts"), join(workdir, "smoke-cjs.cts"));
   copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
   copyFileSync(join(fixtureDir, "smoke-node10.ts"), join(workdir, "smoke-node10.ts"));
+  copyFileSync(join(fixtureDir, "smoke-pivot-dates.ts"), join(workdir, "smoke-pivot-dates.ts"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
@@ -132,16 +133,54 @@ try {
     workdir,
   );
 
+  // Older TypeScript versions, each installed in its own folder: `npx -p typescript@x tsc` would
+  // run the workdir's own TypeScript instead.
+  const oldTypescripts = ["5.7.3", "5.9.3"];
+  const tscOf = (version) => {
+    const dir = join(workdir, `typescript-${version}`);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true }));
+    run(
+      `install typescript@${version}`,
+      npm,
+      ["install", "--no-audit", "--no-fund", `typescript@${version}`],
+      dir,
+    );
+    return join(dir, "node_modules", "typescript", "bin", "tsc");
+  };
+  const tscByVersion = Object.fromEntries(
+    oldTypescripts.map((version) => [version, tscOf(version)]),
+  );
+  const strictCheck = [
+    "--noEmit",
+    "--strict",
+    "--module",
+    "nodenext",
+    "--moduleResolution",
+    "nodenext",
+    "--target",
+    "es2022",
+    "--types",
+    "node",
+  ];
+
+  for (const version of [...oldTypescripts, typescript]) {
+    const tsc = tscByVersion[version];
+    run(
+      `tsc on smoke-pivot-dates.ts (typescript@${version})`,
+      tsc ? "node" : npx,
+      [...(tsc ? [tsc] : ["tsc"]), ...strictCheck, "smoke-pivot-dates.ts"],
+      workdir,
+    );
+  }
+
   // TypeScript 6 deprecates node10 resolution, so it is checked with the last 5.x, which still
   // resolves it like many older projects do.
   run(
-    "tsc on smoke-node10.ts with moduleResolution node10 (typescript@5.9)",
-    npx,
+    "tsc on smoke-node10.ts with moduleResolution node10 (typescript@5.9.3)",
+    "node",
     [
-      "-y",
-      "-p",
-      "typescript@5.9",
-      "tsc",
+      tscByVersion["5.9.3"],
       "--noEmit",
       "--strict",
       "--module",
