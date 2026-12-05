@@ -116,7 +116,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - **Formatting in the accessor.** Returning `"$1,200.00"` or `"2026-01-31"` writes text. Return the number or `Date` and set `format` / `style.numFmt`.
 - **Percentages.** Excel's `0%` format multiplies by 100. Store `0.25` for 25%.
 - **`condition` vs `select`.** `condition` is decided by context inside the schema (permissions, feature flags). `select` is decided by the caller per table. Both remove the column entirely.
-- **Widths.** Columns size to their longest value. Long text needs `maxWidth` plus `style: { alignment: { wrapText: true } }`.
+- **Widths.** Columns size to their longest value as displayed: numbers and dates through their number format, CJK characters at double width. Long text needs `maxWidth` plus `style: { alignment: { wrapText: true } }`.
 - **Dynamic column ids** must be unique and stable; derive them from data keys (`month-${n}`, `total-${currency}`), not labels.
 - **Commit order in streams.** Await each `commit()` before the next on the same table. Declare stream pivots before the first commit.
 
