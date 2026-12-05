@@ -162,8 +162,13 @@ export function buildPrintTitlesDefinedName(params: {
   };
 }
 
-/** Excel opens on the first visible sheet, so a workbook needs at least one. */
+/** Excel opens on the first visible sheet, so a workbook needs a sheet, and one of them visible. */
 export function assertVisibleSheet(sheets: Array<{ name: string; state?: SheetVisibility }>) {
+  if (sheets.length === 0) {
+    throw new Error(
+      "The workbook has no sheet, and Excel cannot open a workbook without one. Add a sheet with workbook.sheet(name) before writing it.",
+    );
+  }
   if (sheets.length > 0 && sheets.every((sheet) => sheet.state && sheet.state !== "visible")) {
     throw new Error(
       `Every sheet of the workbook is hidden (${sheets.map((sheet) => `'${sheet.name}'`).join(", ")}). At least one sheet must be visible: remove visibility from one of them.`,

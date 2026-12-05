@@ -2,6 +2,7 @@ import { toArgbColor } from "./color";
 import type { BorderSideStyle, BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
+import { CellFormatLimitError, EXCEL_MAX_CELL_FORMATS } from "../workbook/internal/limits";
 
 interface FontEntry {
   key: string;
@@ -291,6 +292,7 @@ export class StylesCollector {
 
     this.assertNotWritten("cell style");
     const index = this.xfs.length;
+    if (index >= EXCEL_MAX_CELL_FORMATS) throw new CellFormatLimitError();
     this.xfs.push({
       key,
       numFmt,

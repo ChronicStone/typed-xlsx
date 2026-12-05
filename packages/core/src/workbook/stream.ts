@@ -466,7 +466,12 @@ class StreamTableBuilder<
       rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
-    this.bodyStyles = new TableBodyStyles(styles, defaults, cellPadding);
+    this.bodyStyles = new TableBodyStyles(
+      styles,
+      defaults,
+      cellPadding,
+      columns.map((column) => column.id),
+    );
     const resolvedExcelTable =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({

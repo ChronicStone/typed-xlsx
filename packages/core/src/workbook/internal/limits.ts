@@ -10,6 +10,19 @@ export const EXCEL_MAX_TABLE_NAME = 255;
 
 const formatCount = (value: number) => value.toLocaleString("en-US");
 
+/** Distinct cell formats (`cellXfs`) a workbook may hold. Past it, Excel repairs the file. */
+export const EXCEL_MAX_CELL_FORMATS = 65_490;
+
+/** Thrown when a workbook needs more cell formats than Excel allows. */
+export class CellFormatLimitError extends Error {
+  constructor(readonly columnId?: string) {
+    super(
+      `${columnId ? `Column '${columnId}' needs` : "The workbook needs"} more than ${formatCount(EXCEL_MAX_CELL_FORMATS)} cell formats, Excel's limit per workbook. Each distinct mix of font, fill, border, number format and alignment is one format, so a style function that returns a new style for most rows (one fill colour per row, say) uses one per row. Return a few distinct styles instead, such as colour bands, or use conditionalStyle rules.`,
+    );
+    this.name = "CellFormatLimitError";
+  }
+}
+
 export function assertRowCount(sheetName: string, rows: number) {
   if (rows > EXCEL_MAX_ROWS) {
     throw new Error(
