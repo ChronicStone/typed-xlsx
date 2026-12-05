@@ -651,6 +651,9 @@ class StreamTableBuilder<
           pivotRows.push((column) => pivotValueOf(expanded.valuesByColumn[column]?.[0]));
         }
         this.state.logicalRows?.record(this.state.committedLogicalRows, startRow, expanded.height);
+        // Before the stats: a link written as HYPERLINK() is a formula cell, which COUNTA and the
+        // totals row count even when it shows nothing.
+        this.routeHyperlinks(expanded);
 
         updateColumnWidthStats({
           columns: this.state.columns,
@@ -695,7 +698,6 @@ class StreamTableBuilder<
           }
         }
 
-        this.routeHyperlinks(expanded);
         const fragment = appendExpandedRowXml({
           columns: this.state.columns,
           expandedRow: expanded,

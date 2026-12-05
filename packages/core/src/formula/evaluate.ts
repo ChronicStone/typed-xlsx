@@ -596,7 +596,10 @@ export function stepFormulaRangeStats(stats: FormulaRangeStats, cell: CellData) 
   }
 
   if (value === "") {
-    stats.emptyText = true;
+    // A formula is never empty to COUNTA, whatever it shows. Plain empty text may be written as an
+    // empty cell or as a text cell, so COUNTA over it is not certain.
+    if (isFormulaCell(cell)) stats.nonEmpty += 1;
+    else stats.emptyText = true;
     return;
   }
 
