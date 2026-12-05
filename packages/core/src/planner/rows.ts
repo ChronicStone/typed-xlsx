@@ -1,3 +1,4 @@
+import { toWallClockValue, type WallClock } from "../time-zone";
 import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
 import type {
   ColumnDefinition,
@@ -86,6 +87,8 @@ export interface ResolvedColumn<T extends object> extends Omit<
   summary?: SummaryDefinition<T, any>[];
   totalsRow?: ResolvedExcelTableTotalsRowDefinition;
   validation?: ResolvedValidationRule<string, string>;
+  /** Set when the column's Date values are written in a zone other than UTC. */
+  wallClock?: WallClock;
 }
 
 export interface PlannedCell<T extends object> {
@@ -158,8 +161,11 @@ function defaultColumnHeader(id: string) {
   );
 }
 
-function toCellDataValues(value: unknown): CellData[] {
-  return Array.isArray(value) ? (value as CellData[]) : [value as CellData];
+function toCellDataValues(value: unknown, wallClock: WallClock | undefined): CellData[] {
+  const values = Array.isArray(value) ? (value as CellData[]) : [value as CellData];
+  if (!wallClock) return values;
+  // Shift Dates once, where they become cells: widths, pivots, charts and totals read these.
+  return values.map((entry) => toWallClockValue(entry, wallClock));
 }
 
 function invokeRowStyle<T extends object>(params: {
@@ -409,7 +415,7 @@ export function resolveColumnCellValues<T extends object>(params: {
     return [null];
   }
 
-  return toCellDataValues(params.transformed);
+  return toCellDataValues(params.transformed, params.column.wallClock);
 }
 
 function isColumnNode<T extends object>(

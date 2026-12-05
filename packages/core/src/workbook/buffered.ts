@@ -1,3 +1,4 @@
+import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { planRows, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
@@ -109,6 +110,7 @@ function planTable<
   table: BufferedTableInput<T, TColumnId, TSchemaContext>,
   textOverflow: TextOverflowPolicy | undefined,
   rightToLeft?: boolean,
+  timeZone?: TimeZone,
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
@@ -117,9 +119,9 @@ function planTable<
     defaults: table.defaults,
     rightToLeft,
   });
-  const selectedColumns = applyColumnSelection(
-    resolveColumns(table.schema, context, table.select),
-    table.select,
+  const selectedColumns = applyColumnTimeZones(
+    applyColumnSelection(resolveColumns(table.schema, context, table.select), table.select),
+    timeZone,
   );
   assertUniqueColumnIds(id, selectedColumns);
   // A native table's headers name its columns, so only a report table's headers are cut.
@@ -254,6 +256,7 @@ class BufferedSheetBuilder {
   constructor(
     private readonly name: string,
     private readonly textOverflow?: TextOverflowPolicy,
+    private readonly timeZone?: TimeZone,
   ) {}
 
   options(options: SheetSetupInput) {
@@ -290,7 +293,7 @@ class BufferedSheetBuilder {
 
   build(): BufferedSheetPlan {
     const tables = this.tables.map((table) =>
-      planTable(table.id, table.input, this.textOverflow, this.view?.rightToLeft),
+      planTable(table.id, table.input, this.textOverflow, this.view?.rightToLeft, this.timeZone),
     );
     assertSheetFitsExcel(this.name, layoutTables({ layout: this.layout, tables }));
 
@@ -312,10 +315,12 @@ export class BufferedWorkbookBuilder {
   private readonly sheets: BufferedSheetBuilder[] = [];
   private protection: ReturnType<typeof resolveWorkbookProtection> | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
+  private readonly timeZone: TimeZone | undefined;
 
   static create(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
+    timeZone?: TimeZone;
   }) {
     return new BufferedWorkbookBuilder(options);
   }
@@ -323,13 +328,17 @@ export class BufferedWorkbookBuilder {
   constructor(options?: {
     protection?: WorkbookProtectionInput;
     textOverflow?: TextOverflowPolicy;
+    timeZone?: TimeZone;
   }) {
     this.protection = resolveWorkbookProtection(options?.protection);
     this.textOverflow = options?.textOverflow;
+    // Validates the zone name now, not when the first table is planned.
+    createWallClock(options?.timeZone);
+    this.timeZone = options?.timeZone;
   }
 
   sheet(name: string) {
-    const builder = new BufferedSheetBuilder(name, this.textOverflow);
+    const builder = new BufferedSheetBuilder(name, this.textOverflow, this.timeZone);
     this.sheets.push(builder);
     return builder;
   }

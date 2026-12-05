@@ -1,3 +1,4 @@
+import { toWallClockValue } from "../../time-zone";
 import { formulaCell, type FormulaCell } from "../../cell-data";
 import { createSummaryBindings } from "../../planner/rows";
 import { finalizeSummaryRuntime } from "../../summary/runtime";
@@ -105,7 +106,7 @@ export function buildPlannedSummaries<T extends object>(
     return {
       columnId: binding.columnId,
       summaryIndex: binding.summaryIndex,
-      value,
+      value: toWallClockValue(value, column?.wallClock),
       style: resolveSummaryStyle(binding.definition, value, column),
       conditionalFormatting: buildSummaryConditionalFormatting(
         binding.definition,

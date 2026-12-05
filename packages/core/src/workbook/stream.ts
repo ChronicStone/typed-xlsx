@@ -1,3 +1,4 @@
+import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
 import { resolveRelativeRefs } from "../ooxml/relative-refs";
 import { createPlannerStats, createSummaryBindings, resolveColumns } from "../planner/rows";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
@@ -450,10 +451,15 @@ class StreamTableBuilder<
       notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
       /** The table sits on a right-to-left sheet. */
       rightToLeft?: boolean;
+      /** The workbook's zone for Date values. */
+      timeZone?: TimeZone;
     },
   ) {
     this.notes = options?.notes;
-    const selected = applySelection(resolveColumns(schema, context, selection), selection);
+    const selected = applyColumnTimeZones(
+      applySelection(resolveColumns(schema, context, selection), selection),
+      options?.timeZone,
+    );
     assertUniqueColumnIds(tableId, selected);
     const columns =
       (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
@@ -1064,6 +1070,7 @@ class StreamSheetBuilder {
     private readonly state?: SheetVisibility,
     private readonly print?: SheetPrintOptions,
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
+    private readonly timeZone?: TimeZone,
   ) {}
 
   async table<
@@ -1117,6 +1124,7 @@ class StreamSheetBuilder {
           authors: this.noteAuthors,
           createSpool: () => this.spoolFactory.create(`${this.name}:${id}:notes`),
         },
+        timeZone: this.timeZone,
       },
     );
     builder.bindToSheet(this.name);
@@ -1206,6 +1214,7 @@ export class StreamWorkbookBuilder {
   private readonly stringMode: "inline" | "shared";
   private readonly protection: StreamWorkbookProtection | undefined;
   private readonly textOverflow: TextOverflowPolicy | undefined;
+  private readonly timeZone: TimeZone | undefined;
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
@@ -1213,9 +1222,13 @@ export class StreamWorkbookBuilder {
     sink?: StreamWorkbookSink,
     protection?: StreamWorkbookProtection,
     textOverflow?: TextOverflowPolicy,
+    timeZone?: TimeZone,
   ) {
     this.stringMode = stringMode;
     this.textOverflow = textOverflow;
+    // Validates the zone name now, not when the first table opens.
+    createWallClock(timeZone);
+    this.timeZone = timeZone;
     this.sharedStrings =
       stringMode === "shared" ? createSharedStringsCollector() : createDisabledSharedStrings();
     this.sink = sink;
@@ -1228,6 +1241,7 @@ export class StreamWorkbookBuilder {
     protection?: WorkbookProtectionInput;
     stringMode?: "inline" | "shared";
     textOverflow?: TextOverflowPolicy;
+    timeZone?: TimeZone;
   }) {
     return new StreamWorkbookBuilder(
       params.spoolFactory,
@@ -1235,6 +1249,7 @@ export class StreamWorkbookBuilder {
       params.sink,
       resolveWorkbookProtection(params.protection),
       params.textOverflow,
+      params.timeZone,
     );
   }
 
@@ -1258,6 +1273,7 @@ export class StreamWorkbookBuilder {
       setup.state,
       setup.print,
       this.noteAuthors,
+      this.timeZone,
     );
     this.sheets.push(builder);
     return builder;

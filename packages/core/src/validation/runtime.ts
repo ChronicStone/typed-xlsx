@@ -1,4 +1,5 @@
 import { toExcelSerial } from "../excel-date";
+import { toWallClockValue } from "../time-zone";
 import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedColumn } from "../planner/rows";
 import { toCellRef } from "../ooxml/cells";
@@ -104,7 +105,7 @@ function serializeValidationFormula<T extends object>(
   }
 
   if (value instanceof Date) {
-    return String(toExcelSerial(value));
+    return String(toExcelSerial(toWallClockValue(value, columns[targetColumnIndex]?.wallClock)));
   }
 
   if (typeof value === "string") {

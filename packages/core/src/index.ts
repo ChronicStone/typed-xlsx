@@ -27,6 +27,7 @@ export {
   type WorkbookSheetStream,
 } from "./api";
 export type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+export type { TimeZone } from "./time-zone";
 export type {
   ChartAreaOptions,
   ChartAxes,

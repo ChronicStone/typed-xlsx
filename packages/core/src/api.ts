@@ -38,6 +38,7 @@ import {
   WorkbookByteStream,
 } from "./workbook/internal/stream-sinks";
 import type { NodeBufferLike, NodeReadableLike, NodeWritableLike } from "./node-types";
+import type { TimeZone } from "./time-zone";
 import type { SpreadsheetTheme } from "./styles/theme";
 import type {
   ChartBookAddSheet,
@@ -79,6 +80,23 @@ export interface WorkbookOptions {
    * @defaultValue "error"
    */
   textOverflow?: WorkbookTextOverflow;
+  /**
+   * How `Date` values are written. Excel stores dates without a zone, so a `Date` (an instant) has
+   * to be read in one:
+   *
+   * - `"utc"` (default) writes its UTC date and time. Right for dates built with `Date.UTC()` or
+   *   parsed from `"2026-03-14"`.
+   * - `"local"` writes the runtime's local time. Right for `new Date(2026, 2, 14)` and for database
+   *   drivers that return DATE columns as local midnight, such as `pg` and `mysql2`.
+   * - An IANA name such as `"Europe/Paris"` writes the wall clock in that zone, whatever the
+   *   server's zone.
+   *
+   * A column's own `timeZone` overrides it. `transform`, `style` and `format` callbacks still get the
+   * original `Date`.
+   *
+   * @defaultValue "utc"
+   */
+  timeZone?: TimeZone;
 }
 type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
 type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
@@ -348,6 +366,23 @@ export interface WorkbookStreamOptions {
    * @defaultValue "error"
    */
   textOverflow?: WorkbookTextOverflow;
+  /**
+   * How `Date` values are written. Excel stores dates without a zone, so a `Date` (an instant) has
+   * to be read in one:
+   *
+   * - `"utc"` (default) writes its UTC date and time. Right for dates built with `Date.UTC()` or
+   *   parsed from `"2026-03-14"`.
+   * - `"local"` writes the runtime's local time. Right for `new Date(2026, 2, 14)` and for database
+   *   drivers that return DATE columns as local midnight, such as `pg` and `mysql2`.
+   * - An IANA name such as `"Europe/Paris"` writes the wall clock in that zone, whatever the
+   *   server's zone.
+   *
+   * A column's own `timeZone` overrides it. `transform`, `style` and `format` callbacks still get the
+   * original `Date`.
+   *
+   * @defaultValue "utc"
+   */
+  timeZone?: TimeZone;
 }
 
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
@@ -754,6 +789,7 @@ class PublicWorkbook implements Workbook {
     this.workbook = BufferedWorkbookBuilder.create({
       protection: options.protection,
       textOverflow: options.textOverflow,
+      timeZone: options.timeZone,
     });
   }
 
@@ -874,6 +910,7 @@ class PublicWorkbookStream implements WorkbookStream {
       stringMode,
       protection: options.protection,
       textOverflow: options.textOverflow,
+      timeZone: options.timeZone,
     });
   }
 

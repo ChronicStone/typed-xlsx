@@ -1,3 +1,4 @@
+import type { TimeZone } from "../time-zone";
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import type { RichText } from "../rich-text";
 import {
@@ -410,6 +411,11 @@ export interface ColumnDefinition<
   note?: NoteInput<T, TContext>;
   /** Note on the column's header cell. */
   headerNote?: HeaderNoteInput;
+  /**
+   * How this column's `Date` values are written, overriding the workbook's `timeZone`: `"utc"`,
+   * `"local"`, or an IANA name such as `"Europe/Paris"`.
+   */
+  timeZone?: TimeZone;
 }
 
 type AccessorColumnInput<
