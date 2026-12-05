@@ -100,6 +100,12 @@ export function sortWorksheetCells(cells: string[]) {
   );
 }
 
+/**
+ * Stands for the summary cell in a summary conditional-style formula until the cell is placed.
+ * U+0000 cannot appear in XML text, so no string literal in the formula can match it.
+ */
+export const SUMMARY_CURRENT_CELL = "\u0000current\u0000";
+
 /** Points a summary cell's conditional formatting blocks at the cell that holds the summary. */
 export function materializeSummaryConditionalFormatting<
   TBlock extends { ref: string; rules: Array<{ formula: string }> },
@@ -113,7 +119,7 @@ export function materializeSummaryConditionalFormatting<
     ref,
     rules: block.rules.map((rule) => ({
       ...rule,
-      formula: rule.formula.replaceAll("A1", ref),
+      formula: rule.formula.replaceAll(SUMMARY_CURRENT_CELL, ref),
     })),
   }));
 }

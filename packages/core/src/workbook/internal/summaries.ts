@@ -25,6 +25,7 @@ import {
   type FormulaValue,
 } from "../../formula/expr";
 import { normalizeSummaryConditionalStyle } from "../../summary/runtime";
+import { SUMMARY_CURRENT_CELL } from "./sheet-geometry";
 
 export function resolveSummaryStyle<T extends object>(
   definition: SummaryDefinition<T>,
@@ -517,7 +518,7 @@ function serializeSummaryConditionalExpr(expr: FormulaExpr<string, never>): stri
       throw new Error(`Unknown summary conditional reference '${expr.columnId}'.`);
     }
 
-    return "A1";
+    return SUMMARY_CURRENT_CELL;
   }
 
   if (expr.kind === "series" || expr.kind === "collection-aggregate") {
