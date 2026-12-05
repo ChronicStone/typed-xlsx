@@ -46,19 +46,21 @@ export function resolveAccessor<
   if (typeof accessor === "function") {
     const resolvedAccessor = accessor as (...args: any[]) => unknown;
     const form = accessorForm(resolvedAccessor);
-    if (form === "row") {
-      return resolvedAccessor(row, ctx) as AccessorValue<T, TAccessor>;
-    }
-    if (form === "reads") {
-      const view = scope
-        ? (scope.readsView ??= createAccessorView(row, ctx, readsViewHandler))
-        : createAccessorView(row, ctx, readsViewHandler);
-      return resolvedAccessor(view, ctx) as AccessorValue<T, TAccessor>;
-    }
-    const view = scope
-      ? (scope.view ??= createAccessorView(row, ctx, accessorViewHandler))
-      : createAccessorView(row, ctx, accessorViewHandler);
-    return resolvedAccessor(view, ctx) as AccessorValue<T, TAccessor>;
+    const first =
+      form === "row"
+        ? row
+        : form === "reads"
+          ? scope
+            ? (scope.readsView ??= createAccessorView(row, ctx, readsViewHandler))
+            : createAccessorView(row, ctx, readsViewHandler)
+          : scope
+            ? (scope.view ??= createAccessorView(row, ctx, accessorViewHandler))
+            : createAccessorView(row, ctx, accessorViewHandler);
+    // Only an accessor that declares a second parameter gets the context there, so a
+    // one-parameter accessor with a default (`(row, sep = "-") => …`) keeps its default.
+    return (
+      resolvedAccessor.length === 1 ? resolvedAccessor(first) : resolvedAccessor(first, ctx)
+    ) as AccessorValue<T, TAccessor>;
   }
 
   return getValueAtPath(row, accessor as Path<T>) as AccessorValue<T, TAccessor> | undefined;
@@ -94,13 +96,17 @@ function detectAccessorForm(fn: Function): AccessorForm {
   // No declared parameter (`(...args) => …`, `() => …`): the view, as in 5.3.0.
   if (fn.length === 0) return "destructures";
   const source = Function.prototype.toString.call(fn);
-  // Bound and native functions have no readable source.
-  if (/\{\s*\[native code\]\s*\}\s*$/.test(source)) return "destructures";
+  // Bound and native functions have no readable source: as in 5.3.0, one parameter gets the row.
+  if (/\{\s*\[native code\]\s*\}\s*$/.test(source)) {
+    return fn.length === 1 ? "row" : "destructures";
+  }
 
   const parameter = firstParameter(source);
   if (parameter === undefined) return "row";
   if (parameter.destructured) return "destructures";
-  return readsRowOrContext(source.slice(parameter.end), parameter.name) ? "reads" : "row";
+  return readsRowOrContext(withoutLiterals(source.slice(parameter.end)), parameter.name)
+    ? "reads"
+    : "row";
 }
 
 /** The first parameter of a function's source: its name, or that it is destructured. */
@@ -131,6 +137,86 @@ function firstParameter(
   const name = IDENTIFIER.exec(rest)?.[0];
   if (name === undefined) return undefined;
   return { destructured: false, name, end: open + 1 + skipped + name.length };
+}
+
+/**
+ * The code with the text of its strings, template strings and comments blanked, so `"r.ctx"` or
+ * `// r.ctx` is not read as code. The code inside a template's `${…}` is kept, and so is a string
+ * that is exactly `row` or `ctx`, for `p["ctx"]`. Regular expression literals are not recognised.
+ */
+function withoutLiterals(code: string) {
+  let out = "";
+  let index = 0;
+  // Brace depth of each open `${`; when it closes, the template string resumes.
+  const templates: number[] = [];
+  let depth = 0;
+  const blank = (text: string) => text.replace(/[^\n]/g, " ");
+  const template = () => {
+    // At the character after a backtick or a closing `}` of `${…}`.
+    while (index < code.length) {
+      const char = code[index]!;
+      if (char === "\\") {
+        out += "  ";
+        index += 2;
+      } else if (char === "`") {
+        out += "`";
+        index += 1;
+        return;
+      } else if (char === "$" && code[index + 1] === "{") {
+        out += "${";
+        index += 2;
+        templates.push(depth);
+        depth += 1;
+        return;
+      } else {
+        out += blank(char);
+        index += 1;
+      }
+    }
+  };
+  while (index < code.length) {
+    const char = code[index]!;
+    const next = code[index + 1];
+    if (char === "/" && next === "/") {
+      const end = code.indexOf("\n", index);
+      const stop = end < 0 ? code.length : end;
+      out += blank(code.slice(index, stop));
+      index = stop;
+    } else if (char === "/" && next === "*") {
+      const end = code.indexOf("*/", index + 2);
+      const stop = end < 0 ? code.length : end + 2;
+      out += blank(code.slice(index, stop));
+      index = stop;
+    } else if (char === '"' || char === "'") {
+      let end = index + 1;
+      while (end < code.length && code[end] !== char && code[end] !== "\n") {
+        end += code[end] === "\\" ? 2 : 1;
+      }
+      const text = code.slice(index + 1, end);
+      out += char + (text === "row" || text === "ctx" ? text : blank(text)) + char;
+      index = end + 1;
+    } else if (char === "`") {
+      out += "`";
+      index += 1;
+      template();
+    } else if (char === "{") {
+      depth += 1;
+      out += char;
+      index += 1;
+    } else if (char === "}") {
+      depth -= 1;
+      out += char;
+      index += 1;
+      if (templates.length > 0 && templates[templates.length - 1] === depth) {
+        templates.pop();
+        template();
+      }
+    } else {
+      out += char;
+      index += 1;
+    }
+  }
+  return out;
 }
 
 /**

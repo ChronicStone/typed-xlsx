@@ -296,11 +296,33 @@ describe("accessors that read `.row` or `.ctx` without destructuring", () => {
     expect(resolve(line, helper)).toBe(15);
   });
 
-  it("passes the view to a bound function, whose source cannot be read", () => {
-    const bound = function (this: { k: number }, c: any) {
-      return c.ctx.rate * this.k;
+  it("passes the row itself to a bound one-parameter function, as 5.3.0 did", () => {
+    // Its source cannot be read; 5.3.0 gave a single-parameter accessor the row.
+    const order = new Order(10, 1);
+    const bound = function (this: { k: number }, o: Order) {
+      return this.k === 2 ? o : undefined;
     }.bind({ k: 2 });
-    expect(resolve(line, bound)).toBe(3);
+    expect(resolve(order, bound)).toBe(order);
+  });
+
+  it("passes the view and the context to a bound function of other arity, as 5.3.0 did", () => {
+    const bound = function (this: { k: number }, c: any, context: any) {
+      return c.ctx.rate * this.k + context.rate;
+    }.bind({ k: 2 });
+    expect(resolve(line, bound)).toBe(4.5);
+  });
+
+  it("passes no second argument to a one-parameter accessor with a default", () => {
+    expect(resolve(line, (r: any, sep = "-") => `${r.price}${sep}`)).toBe("10-");
+  });
+
+  it("ignores `.ctx` and `.row` inside strings and comments", () => {
+    const order = new Order(10, 1);
+    expect(resolve(order, (r: any) => ("r.ctx" ? r : 0))).toBe(order);
+    expect(resolve(order, (r: any) => ('r["row"]' ? r : 0))).toBe(order);
+    expect(resolve(order, (r: any) => (`r.row ${r.net}` ? r : 0))).toBe(order);
+    // A read inside a template string's expression is still seen.
+    expect(resolve(line, (c: any) => `${c.ctx.rate}`)).toBe("1.5");
   });
 
   it("passes the row itself and the context to (row, ctx) =>", () => {
@@ -313,7 +335,7 @@ describe("accessors that read `.row` or `.ctx` without destructuring", () => {
     expect(received).toBe(line);
   });
 
-  it("passes the context as the second argument to every accessor", () => {
+  it("passes the context as the second argument to accessors that declare one", () => {
     expect(resolve(line, (_row: any, context: any) => context)).toBe(ctx);
     expect(resolve(line, ({ price }: any, context: any) => price * context.rate)).toBe(15);
   });
