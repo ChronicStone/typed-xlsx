@@ -296,27 +296,35 @@ export function writeWorksheetDataValidations(validations: WorksheetDataValidati
   );
 }
 
+/**
+ * A `sheetProtection` attribute set to 1 locks the action and 0 allows it. Actions such as
+ * `sort` are locked when the attribute is absent, so allowing one must write 0.
+ */
+function protectionFlag(value: boolean | undefined) {
+  return value === undefined ? undefined : value ? 1 : 0;
+}
+
 export function writeWorksheetProtection(protection?: ResolvedSheetProtectionOptions) {
   if (!protection) return "";
 
   return xmlSelfClosing("sheetProtection", {
-    sheet: protection.sheet ? 1 : undefined,
+    sheet: protectionFlag(protection.sheet),
     password: protection.password ? hashExcelProtectionPassword(protection.password) : undefined,
-    objects: protection.objects ? 1 : undefined,
-    scenarios: protection.scenarios ? 1 : undefined,
-    formatCells: protection.formatCells ? 1 : undefined,
-    formatColumns: protection.formatColumns ? 1 : undefined,
-    formatRows: protection.formatRows ? 1 : undefined,
-    insertColumns: protection.insertColumns ? 1 : undefined,
-    insertRows: protection.insertRows ? 1 : undefined,
-    insertHyperlinks: protection.insertHyperlinks ? 1 : undefined,
-    deleteColumns: protection.deleteColumns ? 1 : undefined,
-    deleteRows: protection.deleteRows ? 1 : undefined,
-    selectLockedCells: protection.selectLockedCells ? 1 : undefined,
-    sort: protection.sort ? 1 : undefined,
-    autoFilter: protection.autoFilter ? 1 : undefined,
-    pivotTables: protection.pivotTables ? 1 : undefined,
-    selectUnlockedCells: protection.selectUnlockedCells ? 1 : undefined,
+    objects: protectionFlag(protection.objects),
+    scenarios: protectionFlag(protection.scenarios),
+    formatCells: protectionFlag(protection.formatCells),
+    formatColumns: protectionFlag(protection.formatColumns),
+    formatRows: protectionFlag(protection.formatRows),
+    insertColumns: protectionFlag(protection.insertColumns),
+    insertRows: protectionFlag(protection.insertRows),
+    insertHyperlinks: protectionFlag(protection.insertHyperlinks),
+    deleteColumns: protectionFlag(protection.deleteColumns),
+    deleteRows: protectionFlag(protection.deleteRows),
+    selectLockedCells: protectionFlag(protection.selectLockedCells),
+    sort: protectionFlag(protection.sort),
+    autoFilter: protectionFlag(protection.autoFilter),
+    pivotTables: protectionFlag(protection.pivotTables),
+    selectUnlockedCells: protectionFlag(protection.selectUnlockedCells),
   });
 }
 

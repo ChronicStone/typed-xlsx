@@ -172,7 +172,7 @@ describe("ooxml", () => {
     expect(worksheetPart?.xml).toContain("<sheetProtection");
     expect(worksheetPart?.xml).toContain('sheet="1"');
     expect(worksheetPart?.xml).toContain('selectLockedCells="1"');
-    expect(worksheetPart?.xml).not.toContain('autoFilter="1"');
+    expect(worksheetPart?.xml).toContain('autoFilter="0"');
     expect(stylesPart?.xml).toContain('applyProtection="1"');
     expect(stylesPart?.xml).toContain('<protection locked="0"/>');
     expect(stylesPart?.xml).toContain('<protection hidden="1"/>');

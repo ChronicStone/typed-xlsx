@@ -15,7 +15,7 @@ export const DEFAULT_CELL_PADDING: CellPadding = 1;
  * Column width, in characters, that one indent level takes. ECMA-376 makes a level three spaces,
  * about 1.4 digits in Calibri 11; two keeps right-aligned numbers clear of `###`.
  */
-const INDENT_WIDTH_PER_LEVEL = 2;
+export const INDENT_WIDTH_PER_LEVEL = 2;
 
 /** Side a cell's padding goes on; `"none"` for a value Excel centres, such as a boolean. */
 export type PaddingSide = "left" | "right" | "none";

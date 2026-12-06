@@ -126,6 +126,29 @@ function staticFormat(column: { format?: unknown; style?: unknown }) {
   return staticColumnNumFmt(column) ?? undefined;
 }
 
+/** A table's columns as charts read them, with the number format each one shares. */
+function chartColumns(
+  columns: ReadonlyArray<{
+    id: string;
+    headerLabel: string;
+    scopeIds?: readonly string[];
+    format?: unknown;
+    style?: unknown;
+    /** Set by the stream builder, whose columns no longer hold their `format`. */
+    numFmt?: string;
+  }>,
+) {
+  return columns.map((column) => {
+    const numFmt = "numFmt" in column ? column.numFmt : staticFormat(column);
+    return {
+      id: column.id,
+      headerLabel: column.headerLabel,
+      ...(column.scopeIds ? { scopeIds: column.scopeIds } : {}),
+      ...(numFmt ? { numFmt } : {}),
+    };
+  });
+}
+
 /** Places a sheet's pivots, filling accumulators from source cells when they are still known. */
 function placePivots(params: {
   sheetName: string;
@@ -174,6 +197,7 @@ function placePivots(params: {
       name: plan.id,
       anchor,
       layout,
+      valueFormats: accumulator.definition.values.map((value) => value.format),
     });
     return rendered;
   });
@@ -209,7 +233,7 @@ export function resolveBufferedWorkbookObjects(
       };
       index.addTable(sheet.name, table.id, {
         ...location,
-        columns: table.planner.columns,
+        columns: chartColumns(table.planner.columns),
         value: (row, column) =>
           getCellPrimitiveValue(table.planner.rows[row]!.cells[column]!.value),
       });
@@ -314,7 +338,10 @@ export function resolveStreamWorkbookObjects<
         logicalRowCount: table.committedLogicalRows,
         ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
       };
-      index.addTable(sheet.name, table.tableId, { ...location, columns: table.columns });
+      index.addTable(sheet.name, table.tableId, {
+        ...location,
+        columns: chartColumns(table.columns),
+      });
       sources.add(sheet.name, table.tableId, {
         ...location,
         columns: table.columns.map((column) => ({

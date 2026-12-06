@@ -16,8 +16,10 @@ export type { HyperlinkMode } from "../../schema/builder";
 export const EXCEL_MAX_SHEET_HYPERLINKS = 65_530;
 /** Longest formula Excel stores, in characters. */
 export const EXCEL_MAX_FORMULA_LENGTH = 8_192;
-/** Longest text literal inside a formula. */
+/** Longest text literal inside a formula, and longest link location `HYPERLINK()` reads. */
 const EXCEL_MAX_FORMULA_STRING = 255;
+/** Longest address of a worksheet hyperlink Excel keeps. */
+export const EXCEL_MAX_HYPERLINK_TARGET = 2_079;
 
 /** Counts the `<hyperlink>` records written to one sheet, across its tables. */
 export interface SheetHyperlinkBudget {
@@ -39,8 +41,24 @@ export function routeHyperlink(
   hyperlink: PlannedHyperlink,
   sheetName: string,
   columnId: string,
+  dataRow?: number,
 ): "link" | "formula" {
   const mode = hyperlink.as ?? "auto";
+  const where = `Sheet '${sheetName}', column '${columnId}'${dataRow === undefined ? "" : `, data row ${dataRow}`}`;
+  const length = hyperlink.target.length;
+  if (length > EXCEL_MAX_HYPERLINK_TARGET) {
+    throw new Error(
+      `${where}: the hyperlink target has ${formatCount(length)} characters; Excel allows ${formatCount(EXCEL_MAX_HYPERLINK_TARGET)}. Shorten the URL.`,
+    );
+  }
+  // HYPERLINK() returns #VALUE! for a link location over 255 characters, so a longer target is
+  // only written as a worksheet hyperlink.
+  const fitsFormula = length <= EXCEL_MAX_FORMULA_STRING;
+  if (mode === "formula" && !fitsFormula) {
+    throw new Error(
+      `${where}: the hyperlink target has ${formatCount(length)} characters; HYPERLINK() reads at most ${EXCEL_MAX_FORMULA_STRING} and Excel would show #VALUE!. Use as: "auto" or "link" for this link, which writes a cell hyperlink (up to ${formatCount(EXCEL_MAX_HYPERLINK_TARGET)} characters).`,
+    );
+  }
   if (mode === "formula") {
     if (hyperlink.tooltip !== undefined) {
       throw new Error(
@@ -52,6 +70,11 @@ export function routeHyperlink(
   if (budget.records < EXCEL_MAX_SHEET_HYPERLINKS) {
     budget.records += 1;
     return "link";
+  }
+  if (!fitsFormula) {
+    throw new Error(
+      `${where}: the sheet already holds ${formatCount(EXCEL_MAX_SHEET_HYPERLINKS)} hyperlinks, Excel's maximum, and this target has ${formatCount(length)} characters, more than the ${EXCEL_MAX_FORMULA_STRING} a HYPERLINK() formula reads. Split the rows across sheets, or shorten the URL.`,
+    );
   }
   if (mode === "link") {
     throw new Error(
