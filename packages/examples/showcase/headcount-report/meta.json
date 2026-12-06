@@ -1,0 +1,47 @@
+{
+  "id": "headcount-report",
+  "domain": "people",
+  "title": "Headcount Report",
+  "description": "End-of-month headcount for HR and finance: a summary per department against the FTE budget, the organisation grouped in three levels, and the employee list it all reads.",
+  "developerHook": "The summary tab is declared last and placed first; its columns are COUNTIF, SUMIF and AVERAGEIF over the employee list. The organisation tab groups the same rows in three levels with the teams folded.",
+  "tags": ["people", "hr", "headcount"],
+  "features": [
+    "grouped rows, three levels",
+    "collapsed groups",
+    "COUNTIF, SUMIF, AVERAGEIF across sheets",
+    "totals that read other totals",
+    "sheet place",
+    "header block with logo",
+    "KPI formulas, reduce and static",
+    "icon sets and data bars",
+    "numbers stored as text"
+  ],
+  "covers": [
+    "block-header",
+    "block-logo",
+    "kpi-formula",
+    "kpi-reduce",
+    "kpi-static",
+    "group-subtotals",
+    "group-collapsed",
+    "group-levels",
+    "cross-aggregate",
+    "cross-summary",
+    "sheet-place",
+    "icon-set",
+    "numeric-text",
+    "hex-colors",
+    "computed-excel",
+    "computed-typescript"
+  ],
+  "datasetProfile": "medium",
+  "artifactFile": "artifact/headcount-report.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "board",
+    "accentClass": "artifact-accent-violet",
+    "landingEyebrow": "Grouped rows",
+    "playgroundSummary": "About 125 employees in seven departments. The Summary tab counts them with COUNTIF and SUMIF against the FTE budget; By organisation folds them by division, department and team."
+  }
+}
