@@ -40,7 +40,11 @@ const reports = import.meta.glob<Report>(
     import: "default",
   },
 );
-const report = Object.entries(reports).sort(([a], [b]) => b.localeCompare(a))[0]?.[1];
+// Newest report that compares a baseline with the optimized engine. Later single-version reports
+// (throughput-2026-12-06.json measures 6.0 alone) have another shape and are not charted here.
+const report = Object.entries(reports)
+  .filter(([, r]) => r?.baseline)
+  .sort(([a], [b]) => b.localeCompare(a))[0]?.[1];
 
 const props = withDefaults(defineProps<{ metric?: "time" | "rss" | "app"; caption?: string }>(), {
   metric: "time",
