@@ -7,6 +7,7 @@ import { DOMParser } from "@xmldom/xmldom";
 import { unzipSync } from "fflate";
 import type { Element as XmlElement } from "@xmldom/xmldom";
 import { readChart } from "./preview-charts";
+import { addSheetVisuals } from "./preview-visuals";
 import type {
   PreviewCell,
   PreviewChart,
@@ -1583,6 +1584,13 @@ export function buildWorkbookPreview(
     };
     if (freeze && (freeze.rows || freeze.cols)) sheet.freeze = freeze;
     if (gap) sheet.gap = gap;
+    addSheetVisuals(sheet, {
+      xml: files.get(def.part) ?? "<worksheet/>",
+      files,
+      rels,
+      keep,
+      valueAt: (r, c) => engine.cellValue(evalSheet, r, c),
+    });
     return sheet;
   });
 

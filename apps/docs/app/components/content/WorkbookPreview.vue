@@ -20,15 +20,19 @@ const props = withDefaults(
   { zoom: 0.82, maxHeight: 420 },
 );
 
-const { data: model } = await useAsyncData(`workbook-preview:${props.artifact}`, () =>
-  loadWorkbookPreview(props.artifact),
+// Only the shown sheet goes into the page payload, not the whole workbook.
+const { data: model } = await useAsyncData(
+  `workbook-preview:${props.artifact}:${props.sheet ?? ""}`,
+  async () => {
+    const workbook = await loadWorkbookPreview(props.artifact);
+    if (!workbook) return null;
+    const i = props.sheet ? workbook.sheets.findIndex((s) => s.name === props.sheet) : 0;
+    const index = Math.max(0, i);
+    return { ...workbook, sheets: [workbook.sheets[index]!], index };
+  },
 );
-const index = computed(() => {
-  const sheets = model.value?.sheets ?? [];
-  const i = props.sheet ? sheets.findIndex((s) => s.name === props.sheet) : 0;
-  return Math.max(0, i);
-});
-const sheet = computed(() => model.value?.sheets[index.value] ?? null);
+const index = computed(() => model.value?.index ?? 0);
+const sheet = computed(() => model.value?.sheets[0] ?? null);
 const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`);
 </script>
 
@@ -50,6 +54,7 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
           :dxfs="model.dxfs"
           :zoom="zoom"
           :extra-rows="2"
+          show-notes
         />
       </div>
       <div class="wp-tabs">
