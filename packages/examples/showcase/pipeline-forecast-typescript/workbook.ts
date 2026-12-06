@@ -1,11 +1,16 @@
 import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
-import { createPipeline, EXPORTED_ON, OWNERS } from "./data";
-import { pipelineSchema, PROBABILITY } from "./schema";
+import { createPipeline, EXPORTED_ON, OWNERS, STAGES } from "./data";
+import { pipelineSchema, type ForecastContext } from "./schema";
 
 /** The forecast as a snapshot: one sheet, every figure computed in TypeScript. */
 export function buildPipelineForecastTypescript() {
   const deals = createPipeline();
   const quota = OWNERS.reduce((sum, o) => sum + o.quota, 0);
+  const context: ForecastContext = {
+    probability: Object.fromEntries(
+      STAGES.map((s) => [s.stage, s.probability]),
+    ) as ForecastContext["probability"],
+  };
 
   return createWorkbook()
     .sheet("Forecast", {
@@ -15,7 +20,7 @@ export function buildPipelineForecastTypescript() {
     .table("pipeline", {
       schema: pipelineSchema,
       rows: deals,
-      context: { probability: PROBABILITY },
+      context,
       theme: spreadsheetThemes.forest,
       groupBy: [
         {
@@ -28,7 +33,7 @@ export function buildPipelineForecastTypescript() {
     })
     .block("head", ({ refs }) => {
       const pipeline = refs.table("pipeline");
-      const weighted = (row: (typeof deals)[number]) => row.amount * PROBABILITY[row.stage];
+      const weighted = (row: (typeof deals)[number]) => row.amount * context.probability[row.stage];
       return {
         place: { above: "pipeline" },
         title: "Q4 2026 sales forecast",

@@ -1,22 +1,19 @@
 import { createExcelSchema } from "typed-xlsx";
-import { STAGES, type Opportunity, type Stage } from "./data";
+import type { Opportunity, Stage } from "./data";
 
 const eur = "#,##0";
 
 /** What the export needs to know that is not on the row: the probability of each stage. */
 export type ForecastContext = { probability: Record<Stage, number> };
 
-export const PROBABILITY = Object.fromEntries(
-  STAGES.map((s) => [s.stage, s.probability]),
-) as Record<Stage, number>;
-
 const weightedOf = (row: Opportunity, ctx: ForecastContext) =>
   Math.round(row.amount * ctx.probability[row.stage]);
 
 /** A summary reducer: TypeScript adds up the records of each group, and of the whole table. */
-const total = (value: (row: Opportunity) => number) => ({
+const total = (value: (row: Opportunity, ctx: ForecastContext) => number) => ({
   init: () => 0,
-  step: (sum: number, row: Opportunity) => sum + value(row),
+  step: (sum: number, row: Opportunity, _rowIndex: number, { ctx }: { ctx: ForecastContext }) =>
+    sum + value(row, ctx),
   finalize: (sum: number) => sum,
   format: eur,
 });
@@ -27,11 +24,21 @@ const total = (value: (row: Opportunity) => number) => ({
  * stage. That is what a snapshot sent to the board needs.
  */
 export const pipelineSchema = createExcelSchema<Opportunity, ForecastContext>()
-  .column("id", { header: "Opportunity", accessor: "id", width: 13, summary: (s) => [s.label("Total")] })
+  .column("id", {
+    header: "Opportunity",
+    accessor: "id",
+    width: 13,
+    summary: (s) => [s.label("Total")],
+  })
   .column("account", { header: "Account", accessor: "account", width: 28 })
   .column("product", { header: "Product", accessor: "product", width: 16 })
   .column("stage", { header: "Stage", accessor: "stage", width: 14 })
-  .column("closeOn", { header: "Close date", accessor: "closeOn", format: "dd mmm yyyy", width: 12 })
+  .column("closeOn", {
+    header: "Close date",
+    accessor: "closeOn",
+    format: "dd mmm yyyy",
+    width: 12,
+  })
   .column("amount", {
     header: "Amount",
     accessor: "amount",
@@ -45,8 +52,8 @@ export const pipelineSchema = createExcelSchema<Opportunity, ForecastContext>()
     format: eur,
     width: 12,
     style: { font: { bold: true } },
-    // A reducer gets the record only, not `ctx`: it reads the same probability table.
-    summary: (s) => [s.cell(total((row) => weightedOf(row, { probability: PROBABILITY })))],
+    // The reducer gets the same ctx as the accessor, so both weight by the same probabilities.
+    summary: (s) => [s.cell(total(weightedOf))],
   })
   .column("probability", {
     header: "Probability",
