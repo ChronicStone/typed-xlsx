@@ -1,6 +1,137 @@
 {
-  "generatedAt": "2026-12-06T22:27:59.121Z",
+  "generatedAt": "2026-12-06T22:52:40.483Z",
   "artifacts": [
+    {
+      "id": "changelog-data-bars",
+      "domain": "tour",
+      "covers": [
+        "computed-excel"
+      ],
+      "title": "Changelog: Data Bars and Color Scales",
+      "description": "Excel's native data bars and a color scale on two number columns.",
+      "developerHook": "The changelog shows this workbook next to the code that writes it.",
+      "tags": [
+        "changelog"
+      ],
+      "features": [
+        "data bars",
+        "color scales"
+      ],
+      "datasetProfile": "small",
+      "artifactFile": "artifact/changelog-data-bars.xlsx",
+      "primarySourceFile": "workbook.ts",
+      "supportsStreaming": false,
+      "preview": {
+        "kind": "table",
+        "accentClass": "artifact-accent-emerald",
+        "landingEyebrow": "Data bars",
+        "playgroundSummary": "Six products with a data bar on units sold and a red to green color scale on the margin."
+      },
+      "reportPath": "changelog-data-bars/artifact/changelog-data-bars.xlsx",
+      "inspectPath": "changelog-data-bars/artifact/inspect/summary.json",
+      "sourceFiles": {
+        "workbook.ts": "import { createExcelSchema, createWorkbook } from \"typed-xlsx\";\n\n/**\n * The 5.4 changelog's data bars and color scales example: Excel's own conditional formats on two\n * number columns, so they update when someone edits a cell.\n */\ntype Product = { product: string; sold: number; margin: number };\n\nconst schema = createExcelSchema<Product>()\n  .column(\"product\", { header: \"Product\", accessor: \"product\", width: 18 })\n  .column(\"sold\", { header: \"Sold\", accessor: \"sold\", width: 16, dataBar: {} })\n  .column(\"margin\", {\n    header: \"Margin\",\n    accessor: \"margin\",\n    width: 12,\n    format: \"0%\",\n    colorScale: { colors: \"red-yellow-green\" },\n  })\n  .build();\n\nconst rows: Product[] = [\n  { product: \"Keyboard\", sold: 1840, margin: 0.38 },\n  { product: \"Monitor\", sold: 920, margin: 0.21 },\n  { product: \"Dock\", sold: 310, margin: 0.06 },\n  { product: \"Mouse\", sold: 2210, margin: 0.44 },\n  { product: \"Webcam\", sold: 640, margin: 0.15 },\n  { product: \"Headset\", sold: 1180, margin: 0.29 },\n];\n\nexport function buildArtifact() {\n  return createWorkbook().sheet(\"Products\").table(\"products\", { schema, rows }).toUint8Array();\n}\n"
+      }
+    },
+    {
+      "id": "changelog-formula-functions",
+      "domain": "tour",
+      "covers": [
+        "computed-excel"
+      ],
+      "title": "Changelog: Formula Functions",
+      "description": "Formula columns written with fx.upper, fx.eoMonth, fx.roundUp and fx.call, with their values stored.",
+      "developerHook": "The changelog shows this workbook next to the code that writes it.",
+      "tags": [
+        "changelog"
+      ],
+      "features": [
+        "formula DSL",
+        "fx.call"
+      ],
+      "datasetProfile": "small",
+      "artifactFile": "artifact/changelog-formula-functions.xlsx",
+      "primarySourceFile": "workbook.ts",
+      "supportsStreaming": false,
+      "preview": {
+        "kind": "table",
+        "accentClass": "artifact-accent-emerald",
+        "landingEyebrow": "Formula functions",
+        "playgroundSummary": "Four orders with formula columns for a customer code, an end-of-month due date, a rounded amount and tax."
+      },
+      "reportPath": "changelog-formula-functions/artifact/changelog-formula-functions.xlsx",
+      "inspectPath": "changelog-formula-functions/artifact/inspect/summary.json",
+      "sourceFiles": {
+        "workbook.ts": "import { createExcelSchema, createWorkbook } from \"typed-xlsx\";\n\n/**\n * The 5.3 changelog's formula functions example: fx.upper, fx.eoMonth, fx.roundUp and fx.call\n * columns, written as Excel formulas with the value typed-xlsx computes stored next to them.\n * The changelog shows this code next to this file.\n */\ntype Order = { customer: string; orderedOn: Date; amount: number };\n\nconst schema = createExcelSchema<Order>()\n  .column(\"customer\", { header: \"Customer\", accessor: \"customer\", width: 12 })\n  .column(\"orderedOn\", {\n    header: \"Ordered\",\n    accessor: \"orderedOn\",\n    width: 11,\n    format: \"yyyy-mm-dd\",\n  })\n  .column(\"amount\", { header: \"Amount\", accessor: \"amount\", width: 10, format: \"#,##0.00\" })\n  .column(\"name\", {\n    header: \"Name\",\n    width: 12,\n    formula: ({ refs, fx }) => fx.upper(refs.column(\"customer\")),\n  })\n  .column(\"dueOn\", {\n    header: \"Due\",\n    width: 11,\n    format: \"yyyy-mm-dd\",\n    formula: ({ refs, fx }) => fx.eoMonth(refs.column(\"orderedOn\"), 1),\n  })\n  .column(\"rounded\", {\n    header: \"Rounded\",\n    width: 9,\n    format: \"#,##0\",\n    formula: ({ refs, fx }) => fx.roundUp(refs.column(\"amount\"), -1),\n  })\n  .column(\"tax\", {\n    header: \"Tax\",\n    width: 9,\n    format: \"#,##0.00\",\n    formula: ({ refs, fx }) => fx.call(\"ROUND\", refs.column(\"amount\").mul(0.2), 2),\n  })\n  .build();\n\nconst rows: Order[] = [\n  { customer: \"acme corp\", orderedOn: new Date(Date.UTC(2026, 0, 14)), amount: 1284.5 },\n  { customer: \"globex\", orderedOn: new Date(Date.UTC(2026, 1, 3)), amount: 342.75 },\n  { customer: \"initech\", orderedOn: new Date(Date.UTC(2026, 1, 27)), amount: 2210 },\n  { customer: \"umbrella\", orderedOn: new Date(Date.UTC(2026, 2, 9)), amount: 96.4 },\n];\n\nexport function buildArtifact() {\n  return createWorkbook().sheet(\"Orders\").table(\"orders\", { schema, rows }).toUint8Array();\n}\n"
+      }
+    },
+    {
+      "id": "changelog-grouped-rows",
+      "domain": "tour",
+      "covers": [
+        "group-subtotals",
+        "group-subtotal-label"
+      ],
+      "title": "Changelog: Grouped Rows",
+      "description": "Salaries grouped by team, with a label row per team and subtotal rows named after their group.",
+      "developerHook": "The changelog shows this workbook next to the code that writes it.",
+      "tags": [
+        "changelog"
+      ],
+      "features": [
+        "grouped rows",
+        "subtotal labels"
+      ],
+      "datasetProfile": "small",
+      "artifactFile": "artifact/changelog-grouped-rows.xlsx",
+      "primarySourceFile": "workbook.ts",
+      "supportsStreaming": false,
+      "preview": {
+        "kind": "table",
+        "accentClass": "artifact-accent-emerald",
+        "landingEyebrow": "Grouped rows",
+        "playgroundSummary": "Seven people in three teams, one label row and one subtotal per team, and a grand total."
+      },
+      "reportPath": "changelog-grouped-rows/artifact/changelog-grouped-rows.xlsx",
+      "inspectPath": "changelog-grouped-rows/artifact/inspect/summary.json",
+      "sourceFiles": {
+        "workbook.ts": "import { createExcelSchema, createWorkbook } from \"typed-xlsx\";\n\n/**\n * The 6.0 changelog's grouped rows example: one label row per team and a subtotal Excel folds\n * with its outline buttons. The changelog shows this code next to this file.\n */\ntype Employee = { team: string; name: string; salary: number };\n\nconst schema = createExcelSchema<Employee>()\n  .column(\"team\", {\n    header: \"Team\",\n    accessor: \"team\",\n    width: 22,\n    summary: (s) => [s.label(\"Total\")],\n  })\n  .column(\"name\", { header: \"Name\", accessor: \"name\", width: 20 })\n  .column(\"salary\", {\n    header: \"Salary\",\n    accessor: \"salary\",\n    width: 12,\n    format: \"#,##0\",\n    summary: (s) => [s.formula(\"sum\")],\n  })\n  .build();\n\nconst rows: Employee[] = [\n  { team: \"Platform\", name: \"Ada Lovelace\", salary: 92000 },\n  { team: \"Platform\", name: \"Alan Turing\", salary: 88500 },\n  { team: \"Design\", name: \"Susan Kare\", salary: 81000 },\n  { team: \"Design\", name: \"Dieter Rams\", salary: 79500 },\n  { team: \"Design\", name: \"Paula Scher\", salary: 80300 },\n  { team: \"Sales\", name: \"Mary Kay\", salary: 64000 },\n  { team: \"Sales\", name: \"Dale Carnegie\", salary: 61200 },\n];\n\nexport function buildArtifact() {\n  return createWorkbook()\n    .sheet(\"Salaries\")\n    .table(\"salaries\", {\n      schema,\n      rows,\n      groupBy: [\n        {\n          column: \"team\",\n          subtotals: true,\n          subtotalLabel: ({ key }) => `${key} team total`,\n        },\n      ],\n    })\n    .toUint8Array();\n}\n"
+      }
+    },
+    {
+      "id": "changelog-sheet-blocks",
+      "domain": "tour",
+      "covers": [
+        "block-header",
+        "kpi-formula",
+        "block-place"
+      ],
+      "title": "Changelog: Sheet Blocks",
+      "description": "An invoice table under a block with a title, the period and two KPIs that stay live formulas.",
+      "developerHook": "The changelog shows this workbook next to the code that writes it.",
+      "tags": [
+        "changelog"
+      ],
+      "features": [
+        "sheet blocks",
+        "KPI formulas"
+      ],
+      "datasetProfile": "small",
+      "artifactFile": "artifact/changelog-sheet-blocks.xlsx",
+      "primarySourceFile": "workbook.ts",
+      "supportsStreaming": false,
+      "preview": {
+        "kind": "table",
+        "accentClass": "artifact-accent-emerald",
+        "landingEyebrow": "Sheet blocks",
+        "playgroundSummary": "37 invoices under a block with a title, the period, and two KPI formulas over the table."
+      },
+      "reportPath": "changelog-sheet-blocks/artifact/changelog-sheet-blocks.xlsx",
+      "inspectPath": "changelog-sheet-blocks/artifact/inspect/summary.json",
+      "sourceFiles": {
+        "workbook.ts": "import { createExcelSchema, createWorkbook } from \"typed-xlsx\";\n\n/**\n * The 6.0 changelog's sheet blocks example: a title, a period line and two KPIs that stay live\n * formulas over the invoice table below. The changelog shows this code next to this file.\n */\ntype Invoice = { id: string; customer: string; total: number };\n\nconst schema = createExcelSchema<Invoice>()\n  .column(\"id\", { header: \"Invoice\", accessor: \"id\", width: 14 })\n  .column(\"customer\", { header: \"Customer\", accessor: \"customer\", width: 22 })\n  .column(\"total\", { header: \"Total\", accessor: \"total\", width: 14, format: \"#,##0.00\" })\n  .build();\n\nconst customers = [\"Acme Corp\", \"Globex\", \"Initech\", \"Umbrella\", \"Hooli\", \"Stark Industries\"];\nconst rows: Invoice[] = Array.from({ length: 37 }, (_, i) => ({\n  id: `INV-${String(i + 1).padStart(3, \"0\")}`,\n  customer: customers[i % customers.length]!,\n  total: [630, 340, 1280, 2150, 975, 1420, 860][i % 7]! + i * 10,\n}));\n\nexport function buildArtifact() {\n  return createWorkbook()\n    .sheet(\"Q1 invoices\")\n    .table(\"invoices\", { schema, rows })\n    .block(\"head\", ({ refs }) => ({\n      place: { above: \"invoices\" },\n      title: \"Q1 invoices\",\n      fields: [{ label: \"Period\", value: \"Jan to Mar 2026\" }],\n      kpis: [\n        {\n          label: \"Billed\",\n          value: refs.table(\"invoices\").column(\"total\").sum(),\n          format: \"#,##0.00\",\n        },\n        { label: \"Invoices\", value: refs.table(\"invoices\").column(\"id\").countA() },\n      ],\n    }))\n    .toUint8Array();\n}\n"
+      }
+    },
     {
       "id": "commission-statements",
       "domain": "sales",

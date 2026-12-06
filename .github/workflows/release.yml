@@ -46,7 +46,11 @@ jobs:
       - name: Verify docs Twoslash
         run: bunx turbo run twoslash:verify --filter=typed-xlsx-docs
 
+      - name: Check the changelog has an entry for this version
+        run: bun run check:changelog
+
       - name: Create release PR or publish
+        id: changesets
         uses: changesets/action@v1
         with:
           version: bun run release:version
@@ -57,3 +61,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
+
+      - name: Link the release to its docs changelog page
+        if: steps.changesets.outputs.published == 'true'
+        run: node .github/scripts/link-release-notes.mjs
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}

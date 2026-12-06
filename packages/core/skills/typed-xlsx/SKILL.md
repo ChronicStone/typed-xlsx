@@ -161,4 +161,8 @@ Password to open: `await encryptWorkbook(bytes, { password })` from `typed-xlsx/
 - [recipes.md](references/recipes.md): complete reports to adapt
 - [errors.md](references/errors.md): reading type errors
 
+## Upgrading
+
+Read the release notes of every version between the installed one and the target: https://typed-xlsx.chronicstone.dev/changelog, one page per version such as `/changelog/6-0-0`. Each lists every change, and breaking changes link to their section of the migration guide, such as https://typed-xlsx.chronicstone.dev/migration/v5-to-v6.
+
 Full documentation: https://typed-xlsx.chronicstone.dev/llms-full.txt

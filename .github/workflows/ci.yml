@@ -37,6 +37,9 @@ jobs:
       - name: Check formatting
         run: bun run format:check
 
+      - name: Check the changelog has an entry for this version
+        run: bun run check:changelog
+
       - name: Run workspace checks
         run: bunx turbo run check --filter=!typed-xlsx-benchmark
 

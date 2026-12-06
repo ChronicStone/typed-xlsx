@@ -1,0 +1,20 @@
+{
+  "id": "changelog-data-bars",
+  "domain": "tour",
+  "title": "Changelog: Data Bars and Color Scales",
+  "description": "Excel's native data bars and a color scale on two number columns.",
+  "developerHook": "The changelog shows this workbook next to the code that writes it.",
+  "tags": ["changelog"],
+  "features": ["data bars", "color scales"],
+  "covers": ["computed-excel"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/changelog-data-bars.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Data bars",
+    "playgroundSummary": "Six products with a data bar on units sold and a red to green color scale on the margin."
+  }
+}
