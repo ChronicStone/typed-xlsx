@@ -81,7 +81,10 @@ describe("default sparkline colors", () => {
         style: { series: "#7C3AED" },
       })
       .build();
-    const bytes = createWorkbook().sheet("S").table("t", { schema: styled, rows }).toUint8ArraySync();
+    const bytes = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: styled, rows })
+      .toUint8ArraySync();
     const xml = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
     expect(xml).toContain('<x14:colorSeries rgb="FF7C3AED"/>');
   });

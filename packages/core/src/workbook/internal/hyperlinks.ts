@@ -9,11 +9,7 @@ import { toExcelSerial } from "../../excel-date";
 import type { PlannedHyperlink } from "../../planner/rows";
 import { isRichText } from "../../rich-text";
 import type { PrimitiveCellValue } from "../../schema/builder";
-import {
-  EXCEL_MAX_FORMULA_LENGTH,
-  EXCEL_MAX_FORMULA_STRING,
-  EXCEL_MAX_HYPERLINK,
-} from "./limits";
+import { EXCEL_MAX_FORMULA_LENGTH, EXCEL_MAX_FORMULA_STRING, EXCEL_MAX_HYPERLINK } from "./limits";
 
 export type { HyperlinkMode } from "../../schema/builder";
 
