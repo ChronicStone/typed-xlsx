@@ -66,6 +66,15 @@ import {
   type RowSeriesMode,
 } from "./cells";
 import type { ResolvedCellNote } from "../notes/types";
+import type { WorksheetRowOutline } from "../ooxml/worksheet-parts";
+import {
+  rowGroupRecordOutline,
+  rowGroupRowOutline,
+  type PlannedGroupRow,
+  type RowGroupLayout,
+  type RowGroupMarker,
+} from "../row-groups/plan";
+import { getDefaultRowHeight } from "./metrics";
 
 export interface PlannedHyperlink {
   target: string;
@@ -111,6 +120,10 @@ export interface PlannedPhysicalRow<T extends object> {
   logicalRowHeight: number;
   cells: PlannedCell<T>[];
   height: number;
+  /** Set on the label and subtotal rows a grouped table adds. They have no cells. */
+  group?: PlannedGroupRow;
+  /** Outline of the row in a grouped table. */
+  outline?: WorksheetRowOutline;
 }
 
 export interface PlannedMergeRange {
@@ -142,6 +155,8 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   paddingWidths?: Map<string, number>;
   /** Formula cells store their computed value. Default: Excel tables only. */
   storeFormulaValues?: boolean;
+  /** Label and subtotal rows to insert around the records of a grouped table. */
+  rowGroups?: RowGroupLayout;
 }
 
 interface SummaryBinding<T extends object> {
@@ -638,6 +653,7 @@ export function planRows<T extends object>(
     textOverflow?: TextOverflowPolicy;
     paddingWidths?: Map<string, number>;
     storeFormulaValues?: boolean;
+    rowGroups?: RowGroupLayout;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
@@ -700,8 +716,40 @@ export function planRows<T extends object>(
   };
 
   let physicalRowIndex = 0;
+  const rowGroups = isResolvedColumnsInput(schema) ? schema.rowGroups : undefined;
+  // Label rows open a group: its rows start below. `end` closes it before its subtotal rows.
+  const insertGroupRows = (markers: RowGroupMarker[] | undefined) => {
+    if (!markers) return;
+    for (const marker of markers) {
+      if (marker.kind === "end") {
+        marker.group.contentEnd = physicalRowIndex - 1;
+        continue;
+      }
+      if (marker.kind === "header") marker.group.contentStart = physicalRowIndex + 1;
+      const group: PlannedGroupRow = {
+        kind: marker.kind,
+        group: marker.group,
+        ...(marker.summaryIndex === undefined ? {} : { summaryIndex: marker.summaryIndex }),
+      };
+      const height = getDefaultRowHeight();
+      const outline = rowGroupRowOutline(rowGroups!.collapsed, group);
+      plannedRows.push({
+        logicalRowIndex: -1,
+        physicalRowIndex,
+        logicalRowStartIndex: physicalRowIndex,
+        logicalRowHeight: 1,
+        cells: [],
+        height,
+        group,
+        ...(outline ? { outline } : {}),
+      });
+      stats.rowHeights.set(physicalRowIndex, height);
+      physicalRowIndex += 1;
+    }
+  };
 
   rows.forEach((row, logicalRowIndex) => {
+    if (rowGroups) insertGroupRows(rowGroups.markersBefore[logicalRowIndex]);
     let rowHeight = 1;
     const rawCells = columns.map((column) => {
       const rawValue = column.formula
@@ -966,6 +1014,7 @@ export function planRows<T extends object>(
         logicalRowStartIndex: rowStartIndex,
         logicalRowHeight: rowHeight,
         height: physicalHeight,
+        ...(rowGroups ? { outline: rowGroupRecordOutline(rowGroups, subRowIndex, rowHeight) } : {}),
         cells: expandedCells.map((cell) => ({
           columnId: cell.columnId,
           value: cell.values[subRowIndex] ?? null,
@@ -1013,6 +1062,7 @@ export function planRows<T extends object>(
       });
     }
   });
+  if (rowGroups) insertGroupRows(rowGroups.markersAfter);
 
   return {
     columns,

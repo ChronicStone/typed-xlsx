@@ -53,6 +53,20 @@ const DEFAULT_HEADER_STYLE: CellStyle = {
   },
 };
 
+// The classic theme's `rowGroupHeader` and `rowGroupSubtotal` slots, for tables with no theme.
+const DEFAULT_ROW_GROUP_HEADER_STYLE: CellStyle = {
+  font: { bold: true, color: { rgb: "1E3A8A" } },
+  fill: { color: { rgb: "D0D9FE" } },
+  border: THIN_BORDER_STYLE,
+  alignment: { vertical: "center" },
+};
+
+const DEFAULT_ROW_GROUP_SUBTOTAL_STYLE: CellStyle = {
+  font: { bold: true, color: { rgb: "334155" } },
+  border: THIN_BORDER_STYLE,
+  alignment: { vertical: "center" },
+};
+
 const DEFAULT_SUMMARY_STYLE: CellStyle = {
   border: THIN_BORDER_STYLE,
   fill: {
@@ -240,6 +254,35 @@ export function withTableDefaultSummaryStyle(defaults?: TableStyleDefaults, styl
   );
 }
 
+/** Style of a `groupBy` label row's cells: the theme slot, then the level's own style. */
+export function withTableDefaultRowGroupHeaderStyle(
+  defaults?: TableStyleDefaults,
+  style?: CellStyle,
+) {
+  return deepMerge<CellStyle>(
+    DEFAULT_ROW_GROUP_HEADER_STYLE,
+    resolveTableStyleDefault(defaults?.rowGroupHeader),
+    style,
+  );
+}
+
+/**
+ * Style of a `groupBy` subtotal cell: the theme slot, the summary's own style (its number format
+ * included), then the level's style.
+ */
+export function withTableDefaultRowGroupSubtotalStyle(
+  defaults?: TableStyleDefaults,
+  summaryStyle?: CellStyle,
+  style?: CellStyle,
+) {
+  return deepMerge<CellStyle>(
+    DEFAULT_ROW_GROUP_SUBTOTAL_STYLE,
+    resolveTableStyleDefault(defaults?.rowGroupSubtotal),
+    summaryStyle,
+    style,
+  );
+}
+
 /** Adds the table's cell padding to a resolved style, from the value the cell holds. */
 export function withTableCellPadding(
   defaults: TableStyleDefaults | undefined,
@@ -362,6 +405,8 @@ export function tableDefaultsFromTheme(theme: SpreadsheetTheme): TableStyleDefau
     groupHeaderFiller: theme.slot("groupHeaderFiller"),
     header: theme.slot("header"),
     summary: theme.slot("summary"),
+    rowGroupHeader: theme.slot("rowGroupHeader"),
+    rowGroupSubtotal: theme.slot("rowGroupSubtotal"),
     cells: {
       base: theme.slot("cellBase"),
       hyperlink: theme.slot("hyperlink"),

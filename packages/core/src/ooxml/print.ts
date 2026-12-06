@@ -77,6 +77,16 @@ export function writeWorksheetPrintSetup(print?: SheetPrintOptions) {
   return printOptions + pageMargins + pageSetup + headerFooter;
 }
 
+/** `<rowBreaks>`: manual page breaks before each of `rows` (0-based). */
+export function writeWorksheetRowBreaks(rows: readonly number[]) {
+  if (rows.length === 0) return "";
+  return xmlElement(
+    "rowBreaks",
+    { count: rows.length, manualBreakCount: rows.length },
+    rows.map((row) => xmlSelfClosing("brk", { id: row, max: 16383, man: 1 })),
+  );
+}
+
 export function resolveFitTo(fitTo: SheetPrintOptions["fitTo"]) {
   if (fitTo === undefined) return undefined;
   if (fitTo === "width") return { width: 1, height: 0 };

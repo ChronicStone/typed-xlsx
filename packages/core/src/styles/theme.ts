@@ -9,6 +9,8 @@ export type SpreadsheetTableSlotName =
   | "groupHeaderFiller"
   | "header"
   | "summary"
+  | "rowGroupHeader"
+  | "rowGroupSubtotal"
   | "cellBase"
   | "cellUnlocked"
   | "cellLocked"
@@ -206,6 +208,8 @@ const TABLE_SLOT_NAMES: readonly SpreadsheetTableSlotName[] = [
   "groupHeaderFiller",
   "header",
   "summary",
+  "rowGroupHeader",
+  "rowGroupSubtotal",
   "cellBase",
   "cellUnlocked",
   "cellLocked",
@@ -286,6 +290,19 @@ function createDefaultSlots(tokens: SpreadsheetThemeTokens): TableSlots {
     },
     summary: {
       fill: { color: { rgb: tokens.colors.summaryFill } },
+      font: { bold: true, color: { rgb: tokens.colors.summaryText } },
+      border: tokens.borders.thin,
+      alignment: { vertical: "center" },
+    },
+    // Label row of a `groupBy` group: the column group band's lighter fill, across the table.
+    rowGroupHeader: {
+      fill: { color: { rgb: tokens.colors.groupHeaderFillerFill } },
+      font: { bold: true, color: { rgb: tokens.colors.groupHeaderText } },
+      border: tokens.borders.thin,
+      alignment: { vertical: "center" },
+    },
+    // Subtotal rows of a group: the summary text, without the grand total's fill.
+    rowGroupSubtotal: {
       font: { bold: true, color: { rgb: tokens.colors.summaryText } },
       border: tokens.borders.thin,
       alignment: { vertical: "center" },

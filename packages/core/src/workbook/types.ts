@@ -17,6 +17,7 @@ import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-
 import type { CellStyle, ColorStyle } from "../styles/types";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import type { SubRowGroups } from "../ooxml/worksheet-parts";
+import type { AnyRowGroupLevel } from "../row-groups/types";
 import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
@@ -76,6 +77,10 @@ export interface TableStyleDefaults {
   groupHeaderFiller?: CellStyle | TableStyleDefault;
   header?: CellStyle | TableStyleDefault;
   summary?: CellStyle | TableStyleDefault;
+  /** Label rows of `groupBy` groups. */
+  rowGroupHeader?: CellStyle | TableStyleDefault;
+  /** Subtotal rows of `groupBy` groups. */
+  rowGroupSubtotal?: CellStyle | TableStyleDefault;
   cells?: {
     base?: CellStyle | TableStyleDefault;
     hyperlink?: CellStyle | TableStyleDefault;
@@ -219,6 +224,11 @@ export interface BufferedReportTableInput<
    * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
    */
   groupSubRows?: boolean | { collapsed?: boolean };
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Each group gets a
+   * label row and, with `subtotals`, subtotal rows, and folds with Excel's outline buttons.
+   */
+  groupBy?: readonly AnyRowGroupLevel[];
 }
 
 export interface BufferedExcelTableInput<
@@ -419,6 +429,8 @@ export interface BufferedTablePlan<T extends object> {
   autoFilter: boolean;
   excelTable?: ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
+  /** The `groupBy` levels of a grouped table. */
+  rowGroups?: import("../row-groups/plan").ResolvedRowGroupLevel[];
   notes?: TableNote[];
 }
 
@@ -507,6 +519,11 @@ export interface StreamReportTableInput<
    * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
    */
   groupSubRows?: boolean | { collapsed?: boolean };
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Rows must arrive
+   * sorted by every level: a key that comes back after its group closed throws.
+   */
+  groupBy?: readonly AnyRowGroupLevel[];
 }
 
 export interface StreamExcelTableInput<

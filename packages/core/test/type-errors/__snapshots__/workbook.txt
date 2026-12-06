@@ -2,10 +2,10 @@ line 56 at freezPane: { rows: 1 } });
 Object literal may only specify known properties, but 'freezPane' does not exist in type 'WorkbookSheetOptions'. Did you mean to write 'freezePane'?
 
 line 59 at titel: "Sales" });
-Type '"Sales"' is not assignable to type '"'titel' is not a table option. Options: autoFilter, context, defaults, groupSubRows, render, rows, schema, select, theme, title​"'.
+Type '"Sales"' is not assignable to type '"'titel' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
 line 62 at totalsRow: true });
-Type 'true' is not assignable to type '"'totalsRow' is not a table option. Options: autoFilter, context, defaults, groupSubRows, render, rows, schema, select, theme, title​"'.
+Type 'true' is not assignable to type '"'totalsRow' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
 line 67 at { month: "Jan" }] });
 Type '{ month: string; }' is missing the following properties from type 'Sale': and, closed, orders, region, revenue 2 more.

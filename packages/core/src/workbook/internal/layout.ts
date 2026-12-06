@@ -121,17 +121,19 @@ export function positionTableMerges<TTable extends LayoutTableLike>(
 }
 
 /**
- * Row outlines apply to whole sheet rows: a table grouping its sub-rows would fold the rows of a
- * table beside it too. Such a table must have its sheet rows to itself.
+ * Row outlines apply to whole sheet rows: a table grouping its rows or sub-rows would fold the rows
+ * of a table beside it too. Such a table must have its sheet rows to itself.
  */
 export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
   sheetName: string,
   positionedTables: PositionedTable<TTable>[],
   tableIdOf: (table: TTable) => string,
-  groupsSubRows: (table: TTable) => boolean,
+  /** What the table folds ("groups its sub-rows"), or `false` when it folds nothing. */
+  foldsRows: (table: TTable) => string | false,
 ) {
   for (const grouped of positionedTables) {
-    if (!groupsSubRows(grouped.table)) continue;
+    const folds = foldsRows(grouped.table);
+    if (!folds) continue;
     const neighbour = positionedTables.find(
       (other) =>
         other !== grouped &&
@@ -140,7 +142,7 @@ export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
     );
     if (neighbour) {
       throw new Error(
-        `Table '${tableIdOf(grouped.table)}' on sheet '${sheetName}' groups its sub-rows, but table '${tableIdOf(neighbour.table)}' sits beside it on the same rows. Excel folds whole sheet rows, so it would hide that table's rows too. Stack the tables (tablesPerRow: 1) or put them on separate sheets.`,
+        `Table '${tableIdOf(grouped.table)}' on sheet '${sheetName}' ${folds}, but table '${tableIdOf(neighbour.table)}' sits beside it on the same rows. Excel folds whole sheet rows, so it would hide that table's rows too. Stack the tables (tablesPerRow: 1) or put them on separate sheets.`,
       );
     }
   }

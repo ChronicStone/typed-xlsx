@@ -100,6 +100,13 @@ interface SheetPrintBaseOptions {
   headings?: boolean;
   /** Centers the printed area on the page. */
   center?: { horizontal?: boolean; vertical?: boolean };
+  /**
+   * Prints only these tables of the sheet, by id. Several ids print one rectangle around them all
+   * (Excel would print separate areas on separate pages). Written as the sheet's `Print_Area`.
+   */
+  area?: readonly string[];
+  /** Manual page breaks. `after: ["invoices"]` starts a new page below that table. */
+  pageBreaks?: { after?: readonly string[] };
 }
 
 /** Page setup for printing a sheet. `fitTo` and `scale` are two ways to size it: pick one. */

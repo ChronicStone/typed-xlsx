@@ -6,7 +6,9 @@ import { formulaText, xmlDocument, xmlElement, xmlSelfClosing, xstring } from ".
 import type { SheetVisibility } from "../print/types";
 import {
   assertVisibleSheet,
+  buildPrintAreaDefinedName,
   buildPrintTitlesDefinedName,
+  printTargets,
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
 import { layoutTables } from "../workbook/internal/layout";
@@ -274,13 +276,20 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   });
 
   const definedNames = plan.sheets.flatMap((sheet, sheetIndex) => {
+    const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+    const printArea = buildPrintAreaDefinedName({
+      sheetIndex,
+      worksheetName: sheetNames[sheetIndex]!,
+      print: sheet.print,
+      targets: printTargets(positionedTables, (table) => table.id),
+    });
     const printTitles = buildPrintTitlesDefinedName({
       sheetIndex,
       worksheetName: sheetNames[sheetIndex]!,
       print: sheet.print,
-      positionedTables: layoutTables({ layout: sheet.layout, tables: sheet.tables }),
+      positionedTables,
     });
-    return printTitles ? [printTitles] : [];
+    return [printArea, printTitles].filter((name) => name !== undefined);
   });
   const workbookSheets: WorkbookSheetEntry[] = plan.sheets.map((sheet, sheetIndex) => ({
     name: sheetNames[sheetIndex]!,

@@ -11,6 +11,7 @@ import {
   kitchenSinkFormulaColumnSchema,
   kitchenSinkFormulaSummarySchema,
   kitchenSinkGroupedFormulaSchema,
+  kitchenSinkGroupedRowsSchema,
   kitchenSinkGroupedFormulaContext,
   kitchenSinkHyperlinkSchema,
   kitchenSinkProductImageSchema,
@@ -386,6 +387,33 @@ export async function buildKitchenSinkStreamExample() {
       })),
     });
   }
+
+  const groupedRowsTable = await workbook
+    .sheet("Grouped Rows", {
+      freezePane: { rows: "header" },
+      print: { area: ["grouped-orders"] },
+    })
+    .table("grouped-orders", {
+      schema: kitchenSinkGroupedRowsSchema,
+      autoFilter: true,
+      // Streamed rows must arrive sorted by every level.
+      groupBy: [
+        { column: "region", subtotals: true },
+        { column: "customerName", label: ({ key }) => `${key}`, subtotals: true, collapsed: true },
+      ],
+    });
+  await groupedRowsTable.commit({
+    rows: allOrderBatches
+      .flat()
+      .map((order) => ({
+        amount: order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
+        customerName: order.customer.name,
+        region: order.region,
+      }))
+      .sort(
+        (a, b) => a.region.localeCompare(b.region) || a.customerName.localeCompare(b.customerName),
+      ),
+  });
 
   const chartsSheet = workbook.sheet("Charts");
   const regionSummary = await chartsSheet.table("region-summary", {

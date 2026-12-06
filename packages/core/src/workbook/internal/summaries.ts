@@ -266,7 +266,10 @@ function createSummaryFormulaCell(
       ? resolved
       : toExpr<string, never>(resolved);
 
-  const text = serializeSummaryFormulaExpr(formula, context);
+  const text = serializeSummaryFormulaExpr(
+    formula,
+    owner && context.subtotal ? { ...context, subtotal: { ...context.subtotal, owner } } : context,
+  );
   if (text.length > EXCEL_MAX_FORMULA_CHARACTERS) {
     const summary =
       owner === undefined
@@ -284,6 +287,18 @@ function createSummaryFormulaCell(
       : undefined;
   return formulaCell(text, value);
 }
+
+/**
+ * `SUBTOTAL()` codes that count hidden rows but skip rows a filter hides and other `SUBTOTAL()`
+ * cells. The 101-111 codes would also skip rows an outline folds, so a folded group would total 0.
+ */
+const SUBTOTAL_FUNCTION_CODES: Record<string, number> = {
+  AVERAGE: 1,
+  COUNT: 2,
+  MAX: 4,
+  MIN: 5,
+  SUM: 9,
+};
 
 /** Excel rejects a function call with more arguments than this. */
 const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
@@ -446,6 +461,23 @@ function serializeSummaryFormulaExpr(
     if (context.endRow < context.startRow && expr.args.some(isSummaryColumnRange)) {
       // No data rows, so no range to pass: the call has no value to compute.
       return '""';
+    }
+
+    if (context.subtotal && expr.args.some(isSummaryColumnRange)) {
+      const code = SUBTOTAL_FUNCTION_CODES[expr.name];
+      if (code !== undefined && expr.args.length === 1) {
+        return `SUBTOTAL(${code},${serializeSummaryFormulaExpr(expr.args[0]!, context)})`;
+      }
+      if (context.subtotal.rangeHasSubtotals) {
+        const owner = context.subtotal.owner;
+        const summary =
+          owner === undefined
+            ? "A summary formula"
+            : `Summary ${owner.summaryIndex + 1} of column '${owner.columnId}'`;
+        throw new Error(
+          `${summary} calls ${expr.name}() over the column in a grouped table with subtotals. The range holds the subtotal rows, which ${expr.name}() would count. Use sum, average, count, min or max (written as SUBTOTAL(), which skips them), column.rows(), or summary.cell().`,
+        );
+      }
     }
 
     return `${expr.name}(${expr.args.map((arg) => serializeSummaryFormulaExpr(arg, context)).join(",")})`;

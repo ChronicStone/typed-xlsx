@@ -177,3 +177,109 @@ export function assertVisibleSheet(sheets: Array<{ name: string; state?: SheetVi
     );
   }
 }
+
+/** Something placed on a sheet that print options can name: a table (blocks later). */
+export interface PrintTarget {
+  id: string;
+  /** 0-based sheet row and column of the item's top-left cell. */
+  rowOffset: number;
+  columnOffset: number;
+  width: number;
+  height: number;
+}
+
+/** The tables of a laid-out sheet, as print options name them. */
+export function printTargets<TTable extends LayoutTableLike>(
+  positioned: readonly PositionedTable<TTable>[],
+  idOf: (table: TTable) => string,
+): PrintTarget[] {
+  return positioned.map((entry) => ({
+    id: idOf(entry.table),
+    rowOffset: entry.rowOffset,
+    columnOffset: entry.columnOffset,
+    width: entry.width,
+    height: entry.height,
+  }));
+}
+
+/** Excel stores at most this many manual page breaks per direction on a sheet. */
+export const EXCEL_MAX_PAGE_BREAKS = 1026;
+
+function findPrintTarget(
+  worksheetName: string,
+  option: string,
+  targets: readonly PrintTarget[],
+  id: string,
+) {
+  const target = targets.find((candidate) => candidate.id === id);
+  if (!target) {
+    throw new Error(
+      `Sheet '${worksheetName}' names '${id}' in ${option}, but the sheet has no table with that id. ${
+        targets.length > 0
+          ? `Tables: ${targets.map((candidate) => `'${candidate.id}'`).join(", ")}.`
+          : "It has no table."
+      }`,
+    );
+  }
+  return target;
+}
+
+/** `_xlnm.Print_Area`: one rectangle around the tables `print.area` names. */
+export function buildPrintAreaDefinedName(params: {
+  sheetIndex: number;
+  worksheetName: string;
+  print?: SheetPrintOptions;
+  targets: readonly PrintTarget[];
+}): WorkbookDefinedName | undefined {
+  const ids = params.print?.area;
+  if (!ids || ids.length === 0) return undefined;
+  const targets = ids.map((id) =>
+    findPrintTarget(params.worksheetName, "print.area", params.targets, id),
+  );
+  const startRow = Math.min(...targets.map((target) => target.rowOffset));
+  const endRow = Math.max(...targets.map((target) => target.rowOffset + target.height - 1));
+  const startColumn = Math.min(...targets.map((target) => target.columnOffset));
+  const endColumn = Math.max(...targets.map((target) => target.columnOffset + target.width - 1));
+  return {
+    name: "_xlnm.Print_Area",
+    localSheetId: params.sheetIndex,
+    value: `${quoteSheetName(params.worksheetName)}!${absoluteCellRef(startRow, startColumn)}:${absoluteCellRef(endRow, endColumn)}`,
+  };
+}
+
+function absoluteCellRef(row: number, column: number) {
+  let name = "";
+  for (let index = column + 1; index > 0; index = Math.floor((index - 1) / 26)) {
+    name = String.fromCharCode(65 + ((index - 1) % 26)) + name;
+  }
+  return `$${name}$${row + 1}`;
+}
+
+/**
+ * Rows that start a new printed page: below each table `print.pageBreaks.after` names, and before
+ * the groups whose level sets `pageBreak`. Each is the 0-based row the new page starts at.
+ */
+export function resolvePrintRowBreaks(params: {
+  worksheetName: string;
+  print?: SheetPrintOptions;
+  targets: readonly PrintTarget[];
+  /** Rows the tables' own groups start pages at. */
+  groupBreaks?: readonly number[];
+}) {
+  const rows = new Set<number>(params.groupBreaks ?? []);
+  for (const id of params.print?.pageBreaks?.after ?? []) {
+    const target = findPrintTarget(
+      params.worksheetName,
+      "print.pageBreaks.after",
+      params.targets,
+      id,
+    );
+    rows.add(target.rowOffset + target.height);
+  }
+  if (rows.size > EXCEL_MAX_PAGE_BREAKS) {
+    throw new Error(
+      `Sheet '${params.worksheetName}' has ${rows.size.toLocaleString("en-US")} manual page breaks; Excel keeps at most ${EXCEL_MAX_PAGE_BREAKS.toLocaleString("en-US")}. Use pageBreak on a level with fewer groups.`,
+    );
+  }
+  return [...rows].filter((row) => row > 0).sort((left, right) => left - right);
+}

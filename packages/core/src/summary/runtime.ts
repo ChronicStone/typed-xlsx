@@ -84,6 +84,16 @@ export interface SummaryFormulaContext {
   endRow: number;
   column: number;
   logicalRows?: Array<{ startRow: number; endRow: number }>;
+  /**
+   * Set in a grouped table: `sum`, `average`, `count`, `min` and `max` over the column become
+   * `SUBTOTAL()`, which skips the subtotal rows in the range and rows a filter hides.
+   */
+  subtotal?: {
+    /** The range holds subtotal rows, which any other function over it would count. */
+    rangeHasSubtotals: boolean;
+    /** Names the summary in errors. */
+    owner?: { columnId: string; summaryIndex: number };
+  };
 }
 
 export interface SummaryRowAggregateExpr {

@@ -30,10 +30,15 @@ export function buildWorksheetDataValidations<T extends object>(params: {
   columns: ResolvedColumn<T>[];
   rowStart: number;
   rowEnd: number;
+  /**
+   * Row ranges to cover instead of `rowStart` to `rowEnd`: the record rows of a grouped table,
+   * between its label and subtotal rows.
+   */
+  rowRanges?: ReadonlyArray<readonly [number, number]>;
   columnOffset: number;
   mode: "report" | "excel-table";
 }) {
-  if (params.rowEnd < params.rowStart) {
+  if (params.rowEnd < params.rowStart || params.rowRanges?.length === 0) {
     return [] as WorksheetDataValidation[];
   }
 
@@ -80,7 +85,12 @@ export function buildWorksheetDataValidations<T extends object>(params: {
         );
       }
     }
-    const ref = `${toCellRef(params.rowStart, absoluteColumnIndex)}:${toCellRef(params.rowEnd, absoluteColumnIndex)}`;
+    const ref = (params.rowRanges ?? [[params.rowStart, params.rowEnd] as const])
+      .map(
+        ([start, end]) =>
+          `${toCellRef(start, absoluteColumnIndex)}:${toCellRef(end, absoluteColumnIndex)}`,
+      )
+      .join(" ");
 
     return [
       {

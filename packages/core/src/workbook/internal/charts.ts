@@ -74,6 +74,8 @@ interface PivotSource {
   columns: PivotSourceColumn[];
   physicalRowCount: number;
   logicalRowCount: number;
+  /** The table groups its rows (`groupBy`): label and subtotal rows sit between records. */
+  grouped?: boolean;
   read?: (row: number, column: number) => PivotSourceValue;
   /** Theme of the table, which its pivots follow unless they name a style or a theme. */
   theme?: SpreadsheetTheme;
@@ -107,6 +109,11 @@ class PivotSources {
       );
     }
     const source = entries[0]!;
+    if (source.grouped) {
+      throw new Error(
+        `Pivot "${pivotId}": table "${sheet}/${table}" groups its rows (groupBy), and its label and subtotal rows are not records a pivot can read.`,
+      );
+    }
     if (source.physicalRowCount !== source.logicalRowCount) {
       throw new Error(
         `Pivot "${pivotId}": table "${sheet}/${table}" expands rows into sub-rows, which pivots do not support.`,
@@ -205,6 +212,7 @@ export function resolveBufferedWorkbookObjects(
         columnOffset: entry.columnOffset,
         physicalRowCount: table.planner.rows.length,
         logicalRowCount: table.rowCount,
+        ...(table.rowGroups ? { grouped: true } : {}),
         ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
       };
       index.addTable(sheet.name, table.id, {
@@ -267,6 +275,8 @@ export interface StreamChartTableInput {
   }>;
   committedLogicalRows: number;
   committedPhysicalRows: number;
+  /** Set when the table groups its rows (`groupBy`). */
+  rowGroups?: unknown;
 }
 
 export interface StreamPivotPlan extends PivotPlan {
@@ -312,6 +322,7 @@ export function resolveStreamWorkbookObjects<
         columnOffset: entry.columnOffset,
         physicalRowCount: table.committedPhysicalRows,
         logicalRowCount: table.committedLogicalRows,
+        ...(table.rowGroups ? { grouped: true } : {}),
         ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
       };
       index.addTable(sheet.name, table.tableId, { ...location, columns: table.columns });

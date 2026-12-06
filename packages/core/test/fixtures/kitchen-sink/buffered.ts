@@ -11,6 +11,7 @@ import {
   kitchenSinkFormulaColumnSchema,
   kitchenSinkFormulaSummarySchema,
   kitchenSinkGroupedFormulaSchema,
+  kitchenSinkGroupedRowsSchema,
   kitchenSinkGroupedFormulaContext,
   kitchenSinkHyperlinkSchema,
   kitchenSinkProductImageSchema,
@@ -349,6 +350,30 @@ function buildKitchenSinkBufferedWorkbook() {
       context: kitchenSinkGroupedFormulaContext,
       style: "TableStyleLight9",
       totalsRow: true,
+    });
+
+  workbook
+    .sheet("Grouped Rows", {
+      freezePane: { rows: "header" },
+      print: { area: ["grouped-orders"], pageBreaks: { after: ["grouped-orders"] } },
+    })
+    .table("grouped-orders", {
+      rows: orders.slice(0, 12).map((order) => ({
+        amount: order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
+        customerName: order.customer.name,
+        region: order.region,
+      })),
+      schema: kitchenSinkGroupedRowsSchema,
+      autoFilter: true,
+      groupBy: [
+        { column: "region", sort: "asc", subtotals: true, pageBreak: true },
+        {
+          column: "customerName",
+          label: ({ key, count }) => `${key} (${count})`,
+          subtotals: true,
+          collapsed: true,
+        },
+      ],
     });
 
   workbook

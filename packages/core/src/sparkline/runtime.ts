@@ -34,6 +34,8 @@ export function buildWorksheetSparklineGroups(params: {
   columns: SparklineColumnLike[];
   rowStart: number;
   rowEnd: number;
+  /** Rows to draw in instead of `rowStart` to `rowEnd`: a grouped table's record rows. */
+  rowRanges?: ReadonlyArray<readonly [number, number]>;
   columnOffset: number;
   sheetName: string;
   defaults?: SparklineDefaults;
@@ -67,8 +69,7 @@ export function buildWorksheetSparklineGroups(params: {
       {
         definition,
         colors: normalizeSparklineColors(definition.colors),
-        sparklines: Array.from({ length: params.rowEnd - params.rowStart + 1 }, (_, rowOffset) => {
-          const row = params.rowStart + rowOffset;
+        sparklines: sparklineRows(params).map((row) => {
           return {
             dataRange: qualifySheetRange(
               params.sheetName,
@@ -81,6 +82,17 @@ export function buildWorksheetSparklineGroups(params: {
       },
     ];
   });
+}
+
+function sparklineRows(params: {
+  rowStart: number;
+  rowEnd: number;
+  rowRanges?: ReadonlyArray<readonly [number, number]>;
+}) {
+  const ranges = params.rowRanges ?? [[params.rowStart, params.rowEnd] as const];
+  return ranges.flatMap(([start, end]) =>
+    Array.from({ length: end - start + 1 }, (_, offset) => start + offset),
+  );
 }
 
 /**
