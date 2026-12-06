@@ -942,26 +942,103 @@ function importNodePath() {
   return import(`${nodeProtocol}path`) as Promise<typeof import("node:path")>;
 }
 
+/**
+ * What an abandoned stream workbook leaves open: the spool files' descriptors and its temp
+ * directory. Shared with the spools, so it never holds the workbook itself.
+ */
+interface SpoolCleanup {
+  directory?: string;
+  descriptors: Set<number>;
+}
+
+/** Node's synchronous `fs`, for the cleanup of a workbook that was garbage-collected. */
+function syncFileSystem() {
+  const processLike = (globalThis as { process?: { getBuiltinModule?: (name: string) => unknown } })
+    .process;
+  try {
+    return processLike?.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Closes the spool files and removes the temp directory of a stream workbook that was dropped
+ * without dispose(), for example after an error in a request handler, once it is garbage-collected.
+ */
+const abandonedSpools =
+  typeof FinalizationRegistry === "function"
+    ? new FinalizationRegistry<SpoolCleanup>((cleanup) => {
+        const fs = syncFileSystem();
+        if (!fs) return;
+        for (const descriptor of cleanup.descriptors) {
+          try {
+            fs.closeSync(descriptor);
+          } catch {
+            // Already closed.
+          }
+        }
+        cleanup.descriptors.clear();
+        if (cleanup.directory) {
+          try {
+            fs.rmSync(cleanup.directory, { recursive: true, force: true });
+          } catch {
+            // Nothing more can be done here.
+          }
+        }
+      })
+    : undefined;
+
+/**
+ * A table's rows on disk. The file is kept open by a plain descriptor rather than a FileHandle:
+ * Node closes a FileHandle it garbage-collects, and Node 26 treats that as an error that ends the
+ * process. An abandoned workbook's descriptors are closed by {@link abandonedSpools}.
+ */
 class LazyFileSheetSpool implements StreamSheetSpool {
-  private handlePromise: Promise<import("node:fs/promises").FileHandle> | undefined;
+  private descriptorPromise: Promise<number> | undefined;
   private closed = false;
 
-  constructor(private readonly filePath: string) {}
+  constructor(
+    private readonly filePath: string,
+    private readonly cleanup: SpoolCleanup,
+  ) {}
 
-  private async handle() {
+  private async descriptor() {
     // "wx" fails if the file already exists, so no other path can reuse this spool file.
-    this.handlePromise ??= importNodeFsPromises().then((fsp) => fsp.open(this.filePath, "wx"));
-    return await this.handlePromise;
+    this.descriptorPromise ??= importNodeFs().then(
+      (fs) =>
+        new Promise<number>((resolve, reject) =>
+          fs.open(this.filePath, "wx", (error, descriptor) => {
+            if (error) reject(error);
+            else {
+              this.cleanup.descriptors.add(descriptor);
+              resolve(descriptor);
+            }
+          }),
+        ),
+    );
+    return await this.descriptorPromise;
   }
 
   async append(chunk: Uint8Array) {
-    const handle = await this.handle();
-    await writeFileChunk(handle, chunk);
+    const descriptor = await this.descriptor();
+    const fs = await importNodeFs();
+    await writeFileChunk(
+      {
+        write: (buffer, offset, length, position) =>
+          new Promise((resolve, reject) =>
+            fs.write(descriptor, buffer, offset, length, position, (error, bytesWritten) =>
+              error ? reject(error) : resolve({ bytesWritten }),
+            ),
+          ),
+      },
+      chunk,
+    );
   }
 
   async *read(): AsyncIterable<Uint8Array> {
     // Make sure the file exists even when nothing was appended.
-    await this.handle();
+    await this.descriptor();
     const fs = await importNodeFs();
     const stream = fs.createReadStream(this.filePath);
 
@@ -973,8 +1050,12 @@ class LazyFileSheetSpool implements StreamSheetSpool {
   async close() {
     if (this.closed) return;
     this.closed = true;
-    const handle = await this.handle();
-    await handle.close();
+    const descriptor = await this.descriptor();
+    const fs = await importNodeFs();
+    await new Promise<void>((resolve, reject) =>
+      fs.close(descriptor, (error) => (error ? reject(error) : resolve())),
+    );
+    this.cleanup.descriptors.delete(descriptor);
   }
 }
 
@@ -1001,8 +1082,12 @@ function hasNodeFileSystem() {
 class LazyFileSpoolFactory implements StreamSpoolFactory {
   private directoryPromise: Promise<string> | undefined;
   private fileCount = 0;
+  private readonly cleanup: SpoolCleanup = { descriptors: new Set() };
 
-  constructor(private readonly baseDirectory: string | undefined) {}
+  constructor(private readonly baseDirectory: string | undefined) {
+    // The factory is only reachable from its workbook: once it is collected, so is the workbook.
+    abandonedSpools?.register(this, this.cleanup, this);
+  }
 
   // Every workbook gets its own directory (mode 0700) so two exports never share spool files.
   private async resolveDirectory() {
@@ -1019,7 +1104,9 @@ class LazyFileSpoolFactory implements StreamSpoolFactory {
       });
       const base = this.baseDirectory ?? os.tmpdir();
       if (this.baseDirectory) await fsp.mkdir(base, { recursive: true });
-      return await fsp.mkdtemp(path.join(base, "typed-xlsx-"));
+      const directory = await fsp.mkdtemp(path.join(base, "typed-xlsx-"));
+      this.cleanup.directory = directory;
+      return directory;
     })();
 
     return await this.directoryPromise;
@@ -1029,10 +1116,14 @@ class LazyFileSpoolFactory implements StreamSpoolFactory {
     const directory = await this.resolveDirectory();
     const path = await importNodePath();
     this.fileCount += 1;
-    return new LazyFileSheetSpool(path.join(directory, `table-${this.fileCount}.spool`));
+    return new LazyFileSheetSpool(
+      path.join(directory, `table-${this.fileCount}.spool`),
+      this.cleanup,
+    );
   }
 
   async dispose() {
+    abandonedSpools?.unregister(this);
     if (!this.directoryPromise) return;
     const directory = await this.directoryPromise.catch(() => undefined);
     if (!directory) return;
