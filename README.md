@@ -190,10 +190,10 @@ With `strings: "inline"`:
 
 | Rows streamed |  Time | Peak memory (RSS) |
 | ------------: | ----: | ----------------: |
-|       200,000 | 3.7 s |           274 MiB |
-|       500,000 | 9.3 s |           279 MiB |
+|       200,000 | 2.9 s |           268 MiB |
+|       500,000 | 7.4 s |           273 MiB |
 
-With `strings: "shared"`, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](./packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md) has the details.
+With `strings: "shared"`, 200,000 rows take 2.3 s and peak at 390 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5, measured on 6.0. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](./packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-12-06.md) has the details.
 
 ## Features
 
