@@ -1,5 +1,23 @@
 # typed-xlsx
 
+## 5.4.1
+
+### Patch Changes
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`19fa633`](https://github.com/ChronicStone/typed-xlsx/commit/19fa633a0fd3eea9a393a3fb775e3e7feccb3d11) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Chart value axes without a `format` are written with the number format their source columns share (or the pivot value's format for pivot charts), instead of `General` linked to the source. Excel could show a linked axis as `$250000,0` instead of `$250 000` on a file's first open. The series caches carry the same format.
+
+- [#105](https://github.com/ChronicStone/typed-xlsx/pull/105) [`7d83239`](https://github.com/ChronicStone/typed-xlsx/commit/7d83239802dd5a9b06ba033a0e3b4482e14af385) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Correct the package README: formula cells store their computed value since 5.4.0 (`formulaValues`), and the package description names browsers and edge workers.
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`55bcf61`](https://github.com/ChronicStone/typed-xlsx/commit/55bcf61e03ecbc2785d1475ef15341f449037e42) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Workbooks that call functions newer than Excel 2007 (`IFNA`, `XLOOKUP`, `STDEV.S`, `IMAGE`, …) now declare each one as a hidden `_xlfn.` defined name, as Excel does when it saves. Without them, Excel offered to repair a file where such a formula reads a cell whose own formula uses one, for example an `fx.ifNa()` column read by another `fx.ifNa()` column, and the repair removed those formulas. In streamed workbooks, `xl/workbook.xml` is now the last part of the archive, written once the worksheets are.
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`cb765b5`](https://github.com/ChronicStone/typed-xlsx/commit/cb765b5904d07aff9d2c7bb2e35906133c74abdf) Thanks [@ChronicStone](https://github.com/ChronicStone)! - A hyperlink target longer than 255 characters is no longer written as a `HYPERLINK()` formula, which Excel shows as `#VALUE!`: `as: "formula"` throws naming the sheet, column and row, and `as: "auto"` writes a cell hyperlink as before (it throws only if the sheet has no cell hyperlink left). Any target longer than 2,079 characters, Excel's limit for a hyperlink address, throws when the file is built.
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`2182864`](https://github.com/ChronicStone/typed-xlsx/commit/21828642a7e13b9df552aa2986c301e2389d623b) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Sheet protection options that allow an action now work. `sort`, `autoFilter`, `formatCells`, `formatColumns`, `formatRows`, `insertColumns`, `insertRows`, `insertHyperlinks`, `deleteColumns`, `deleteRows` and `pivotTables` set to `true` were never written to the file, so Excel kept these actions locked. They are now written as `0`, which is how Excel marks an allowed action.
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`101fd22`](https://github.com/ChronicStone/typed-xlsx/commit/101fd22322f3553c0a30068348042d0b089dec87) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Sparklines without a theme or a `style` color are written with the default theme's colors (series, negative, markers, first, last, high, low, axis). Before, Excel drew no column or win/loss sparkline without a series color.
+
+- [#104](https://github.com/ChronicStone/typed-xlsx/pull/104) [`37c4a8b`](https://github.com/ChronicStone/typed-xlsx/commit/37c4a8b094a6f2674bd0c8e7a710bb5c77c5b65f) Thanks [@ChronicStone](https://github.com/ChronicStone)! - Column auto widths include summary rows and Excel table totals cells: their stored values in their number format, bold, and with their padding indent. An average of whole numbers in a General column (3.333333333) no longer shows `#########` in Excel. No number format is added to summaries; set `format` on the summary or the column to round them.
+
 ## 5.4.0
 
 ### Minor Changes

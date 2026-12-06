@@ -801,6 +801,38 @@ describe("public buffered api", () => {
     expect(content).toContain('<protection hidden="1"/>');
   });
 
+  it("writes 0 for each action a protected sheet allows, since Excel locks it when absent", async () => {
+    const schema = createExcelSchema<{ amount: number }>()
+      .column("amount", { accessor: "amount" })
+      .build();
+
+    const workbook = createWorkbook();
+    workbook
+      .sheet("Protected", {
+        protection: {
+          sort: true,
+          autoFilter: true,
+          formatCells: true,
+          insertRows: true,
+          deleteRows: false,
+          objects: false,
+          selectLockedCells: false,
+        },
+      })
+      .table("protected", { rows: [{ amount: 1 }], schema });
+
+    const content = workbookArchiveText(await workbook.toUint8Array());
+    const tag = content.match(/<sheetProtection[^>]*\/>/)?.[0] ?? "";
+    for (const allowed of ["sort", "autoFilter", "formatCells", "insertRows"]) {
+      expect(tag).toContain(` ${allowed}="0"`);
+    }
+    for (const locked of ["sheet", "objects", "selectLockedCells"]) {
+      expect(tag).toContain(` ${locked}="1"`);
+    }
+    // Not allowed and left to Excel's default, which locks it.
+    expect(tag).not.toContain("deleteRows=");
+  });
+
   it("supports sheet passwords and workbook structure protection through the public buffered api", () => {
     const schema = createExcelSchema<{ input: number }>({ mode: "report" })
       .column("input", {
