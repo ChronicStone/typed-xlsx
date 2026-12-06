@@ -4,8 +4,13 @@
  *
  * ::workbook-preview{artifact="kitchen-sink" sheet="06 Badges Checkboxes"}
  * ::
+ *
+ * view="charts" draws only the sheet's charts, side by side (charts="0,2" picks some), tabs shows
+ * every visible sheet tab with its color, start-row scrolls the sheet to a row (a pivot below its
+ * source table, say).
  */
-import { computed } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
+import XlsxChart from "../playground/XlsxChart.vue";
 import XlsxSheet from "../playground/XlsxSheet.vue";
 import { loadWorkbookPreview } from "../playground/xlsx";
 
@@ -16,6 +21,10 @@ const props = withDefaults(
     caption?: string;
     zoom?: number;
     maxHeight?: number;
+    view?: "sheet" | "charts";
+    charts?: string;
+    tabs?: boolean;
+    startRow?: number;
   }>(),
   { zoom: 0.82, maxHeight: 420 },
 );
@@ -30,6 +39,36 @@ const index = computed(() => {
 });
 const sheet = computed(() => model.value?.sheets[index.value] ?? null);
 const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`);
+
+/* ---------- charts view, tab strip, start row ---------- */
+const shownCharts = computed(() => {
+  const all = sheet.value?.charts ?? [];
+  if (!props.charts) return all;
+  return props.charts
+    .split(",")
+    .map((i) => all[Number(i.trim())])
+    .filter((c): c is NonNullable<typeof c> => !!c);
+});
+const tabList = computed(() =>
+  (model.value?.sheets ?? [])
+    .map((s, i) => ({ name: s.name, color: s.view?.tabColor, i }))
+    .filter((t) => !model.value?.sheets[t.i]?.view?.hidden),
+);
+const scroller = ref<HTMLElement | null>(null);
+onMounted(async () => {
+  if (!props.startRow || !scroller.value) return;
+  await nextTick();
+  const el = scroller.value;
+  const row = [...el.querySelectorAll<HTMLElement>(".rowh")].find(
+    (h) => h.textContent?.trim() === String(props.startRow),
+  );
+  const head = el.querySelector<HTMLElement>(".xs-h:not(.rowh)");
+  if (row)
+    el.scrollTop +=
+      row.getBoundingClientRect().top -
+      el.getBoundingClientRect().top -
+      (head?.getBoundingClientRect().height ?? 0);
+});
 </script>
 
 <template>
@@ -43,7 +82,16 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
           >Open in playground <UIcon name="i-lucide-arrow-up-right" class="wp-ic"
         /></NuxtLink>
       </div>
-      <div class="wp-scroll" :style="{ maxHeight: `${maxHeight}px` }">
+      <div v-if="view === 'charts'" class="wp-charts">
+        <XlsxChart v-for="(ch, k) in shownCharts" :key="k" :chart="ch" class="wp-chart" />
+      </div>
+      <div
+        v-else
+        ref="scroller"
+        class="wp-scroll"
+        :class="{ 'wp-nogrid': sheet.view?.noGrid }"
+        :style="{ maxHeight: `${maxHeight}px` }"
+      >
         <XlsxSheet
           :sheet="sheet"
           :styles="model.styles"
@@ -52,7 +100,16 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
           :extra-rows="2"
         />
       </div>
-      <div class="wp-tabs">
+      <div v-if="tabs" class="wp-tabs wp-tabs-all">
+        <span
+          v-for="tab in tabList"
+          :key="tab.i"
+          :class="{ off: tab.i !== index }"
+          :style="tab.color ? { '--wp-tab': tab.color } : undefined"
+          >{{ tab.name }}</span
+        >
+      </div>
+      <div v-else class="wp-tabs">
         <span>{{ sheet.name }}</span>
       </div>
     </div>
@@ -121,6 +178,39 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
   color: #17603d;
   font-weight: 700;
   box-shadow: inset 0 -2px 0 #17603d;
+}
+.wp-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  padding: 12px;
+  background: #f3f5f4;
+}
+.wp-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.wp-nogrid :deep(.xs-c) {
+  --xs-grid: transparent;
+}
+.wp-tabs-all {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wp-tabs-all span {
+  flex: none;
+  white-space: nowrap;
+  border-bottom: 3px solid var(--wp-tab, transparent);
+}
+.wp-tabs-all span.off {
+  background: transparent;
+  color: #4b5563;
+  font-weight: 500;
+  box-shadow: none;
+}
+.wp-tabs-all span + span {
+  border-left: 1px solid #d8e3dc;
 }
 figcaption {
   margin: 10px 2px 0;

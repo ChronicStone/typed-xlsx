@@ -87,7 +87,9 @@ const view = computed(() => {
       }))
     : c.series.map((s, i) => ({ name: s.name, color: colorOf(s, i), line: s.kind === "line" }));
   const legendH = c.legend && legendItems.length ? 24 : 0;
-  return { W, H, round, titleH, legendH, legendItems };
+  // a legend on top sits under the title: the plot starts below it instead of ending above it
+  const legendTop = c.legend === "t" ? legendH : 0;
+  return { W, H, round, titleH: titleH + legendTop, legendH: legendH - legendTop, legendItems };
 });
 
 /* ---------------- pie and doughnut ---------------- */
@@ -545,7 +547,10 @@ const plot = computed(() => {
     </template>
 
     <!-- legend -->
-    <g v-if="view.legendH" :transform="`translate(0 ${view.H - 14})`">
+    <g
+      v-if="view.legendItems.length && chart.legend"
+      :transform="`translate(0 ${chart.legend === 't' ? view.titleH - 10 : view.H - 14})`"
+    >
       <foreignObject x="0" y="-9" :width="view.W" height="18">
         <div class="xc-legend">
           <span v-for="(l, i) in view.legendItems" :key="i"

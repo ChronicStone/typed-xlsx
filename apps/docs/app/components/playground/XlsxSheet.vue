@@ -256,6 +256,10 @@ const renderCells = computed<RenderCell[]>(() => {
           tableCss.fontWeight = "700";
         } else if (tr.role === "band" && !base?.f && tr.colors.band)
           tableCss.background = tr.colors.band;
+        if ("bodyText" in tr.colors && (tr.role === "band" || tr.role === "body") && !base?.f) {
+          if (tr.role === "body" && tr.colors.body) tableCss.background = tr.colors.body;
+          if (!base?.c && tr.colors.bodyText) tableCss.color = tr.colors.bodyText;
+        }
         else if (tr.role === "total") {
           tableCss.fontWeight = "700";
           tableCss.borderTop = `3px double ${tr.colors.line}`;

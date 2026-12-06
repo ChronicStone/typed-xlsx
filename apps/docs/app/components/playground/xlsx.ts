@@ -41,6 +41,23 @@ const mix = (hex: string, white: number) => {
   const ch = (shift: number) => Math.round(((n >> shift) & 255) * (1 - white) + 255 * white);
   return `rgb(${ch(16)}, ${ch(8)}, ${ch(0)})`;
 };
+/** Dark styles fill every body row, banded rows darker, with white text (checked in Excel 16). */
+const shade = (hex: string, black: number) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const ch = (shift: number) => Math.round(((n >> shift) & 255) * (1 - black));
+  return `rgb(${ch(16)}, ${ch(8)}, ${ch(0)})`;
+};
+function darkTableColors(accent: string) {
+  return {
+    head: "#000000",
+    headText: "#ffffff",
+    band: shade(accent, 0.25),
+    body: mix(accent, 0.3) as string | null,
+    bodyText: "#ffffff" as string | null,
+    line: "#000000",
+  };
+}
+
 export function tableStyleColors(name: string) {
   const m = name.match(/TableStyle(Light|Medium|Dark)(\d+)/);
   const family = m?.[1] ?? "Medium";
@@ -55,8 +72,7 @@ export function tableStyleColors(name: string) {
       line: accent,
     };
   }
-  if (family === "Dark")
-    return { head: "#000000", headText: "#ffffff", band: mix(accent, 0.55), line: "#000000" };
+  if (family === "Dark") return darkTableColors(accent);
   return { head: accent, headText: "#ffffff", band: mix(accent, 0.8), line: accent };
 }
 
