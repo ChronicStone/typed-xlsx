@@ -1,0 +1,20 @@
+{
+  "id": "changelog-formula-functions",
+  "domain": "tour",
+  "title": "Changelog: Formula Functions",
+  "description": "Formula columns written with fx.upper, fx.eoMonth, fx.roundUp and fx.call, with their values stored.",
+  "developerHook": "The changelog shows this workbook next to the code that writes it.",
+  "tags": ["changelog"],
+  "features": ["formula DSL", "fx.call"],
+  "covers": ["computed-excel"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/changelog-formula-functions.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Formula functions",
+    "playgroundSummary": "Four orders with formula columns for a customer code, an end-of-month due date, a rounded amount and tax."
+  }
+}
