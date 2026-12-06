@@ -8,4 +8,4 @@ A block never changes the width of a table column: KPI tiles span the table's co
 
 `createWorkbookStream()` supports blocks too, written when the workbook is finalized: `sheet.block(id, { … })` with KPIs from the table handle, `sales.column("revenue").sum()`, declared before rows are committed to that table. Blocks are part of `typed-xlsx/core`.
 
-Bundle size (a `createExcelSchema` + `createWorkbook()` + `toBlob()` bundle, `bun build --minify` with Bun 1.4.4, `gzip -9`): blocks add 19.8 kB (7.0 kB gzip). With every 6.0 change, `typed-xlsx` is 255.4 kB (82.5 kB gzip), from 213.1 kB (68.3 kB) in 5.4.0, and `typed-xlsx/core` 199.3 kB (64.4 kB gzip), from 157.7 kB (50.1 kB).
+Bundle size (a `createExcelSchema` + `createWorkbook()` + `toBlob()` bundle, `bun build --minify` with Bun 1.4.4, `gzip -9`): blocks add 19.8 kB (7.0 kB gzip). With every 6.0 change, `typed-xlsx` is 278.0 kB (89.9 kB gzip), from 213.1 kB (68.3 kB) in 5.4.0, and `typed-xlsx/core` 221.8 kB (71.9 kB gzip), from 157.7 kB (50.1 kB).
