@@ -501,9 +501,10 @@ function tokenize(src: string): Tok[] {
       i = j;
       continue;
     }
-    const fn = rest.match(/^([A-Z][A-Z0-9._]*)\(/i);
+    const fn = rest.match(/^((?:_xl(?:fn|ws)\.)?[A-Z][A-Z0-9._]*)\(/i);
     if (fn) {
-      out.push({ t: "fn", v: fn[1]!.toUpperCase() });
+      // `_xlfn.IMAGE(` and `_xlws.SORT(`: Excel's prefixes for newer functions
+      out.push({ t: "fn", v: fn[1]!.toUpperCase().replace(/^_XL(FN|WS)\./, "") });
       i += fn[0].length;
       continue;
     }
@@ -721,10 +722,19 @@ class Engine {
       } catch {
         v = err("#NAME?");
       }
+      // A function this engine doesn't know (SUMIF, INDEX/MATCH, IFNA…): typed-xlsx stores the value
+      // it computed at export next to the formula, which is what a reader that doesn't recalculate shows.
+      if (isErr(v) && (v.err === "#NAME?" || v.err === "#REF!") && cell.v != null) {
+        v = this.storedValue(cell);
+      }
       this.stack.delete(stackKey);
       sheet.memo.set(memoKey, v);
       return v;
     }
+    return this.storedValue(cell);
+  }
+
+  storedValue(cell: { t?: string; v?: string }): Scalar {
     switch (cell.t) {
       case "s":
         return this.sharedStrings[Number(cell.v)] ?? "";
