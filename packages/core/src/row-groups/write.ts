@@ -9,6 +9,8 @@ import {
 } from "../styles/defaults";
 import type { SummaryDefinition } from "../summary/runtime";
 import type { FormulaRangeStats } from "../formula/evaluate";
+import type { CellData } from "../cell-data";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import type { PlannedSummaryCell, TableStyleDefaults } from "../workbook/types";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
@@ -142,6 +144,8 @@ export function writeRowGroupSubtotalCells(params: {
     row: number,
     column: number,
   ) => void;
+  /** The tables the schema reads (`.uses()`), for summary formulas that read them. */
+  tables?: FormulaTableResolver;
 }) {
   const summaries = new Map(
     (params.group.summaries ?? [])
@@ -149,6 +153,20 @@ export function writeRowGroupSubtotalCells(params: {
       .map((summary) => [summary.columnId, summary]),
   );
   let records: Array<{ startRow: number; endRow: number }> | undefined;
+  // `refs.summary(id)` reads the same summary row of this group: its subtotal of `id`.
+  const written = new Map<string, CellData>();
+  const summaryRow = {
+    row: params.row,
+    column: (columnId: string) => {
+      const index = params.columns.findIndex((candidate) => candidate.id === columnId);
+      return index >= 0 &&
+        summaries.has(columnId) &&
+        params.columns[index]!.summary?.[params.summaryIndex]
+        ? params.columnOffset + index
+        : undefined;
+    },
+    value: (columnId: string) => written.get(columnId),
+  };
   return params.columns.map((column, columnIndex) => {
     const sheetColumn = params.columnOffset + columnIndex;
     const summary = summaries.get(column.id);
@@ -176,8 +194,11 @@ export function writeRowGroupSubtotalCells(params: {
           return (records ??= params.records());
         },
         subtotal: { rangeHasSubtotals: params.group.holdsSubtotals },
+        summaryRow,
+        ...(params.tables ? { tables: params.tables } : {}),
       },
     });
+    written.set(column.id, value as CellData);
     if (summary.conditionalFormatting) {
       params.conditionalFormatting?.(summary.conditionalFormatting, params.row, sheetColumn);
     }

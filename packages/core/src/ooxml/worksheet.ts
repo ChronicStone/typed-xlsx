@@ -711,6 +711,7 @@ function writeTableIntoRowMap(
                 conditionalFormatting?.push(
                   ...materializeSummaryConditionalFormatting(blocks, toCellRef(cellRow, column)),
                 ),
+              ...(table.crossTables ? { tables: table.crossTables } : {}),
             }),
       );
       return;

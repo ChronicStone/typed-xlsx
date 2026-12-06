@@ -6,7 +6,7 @@ import {
   unzipWorkbookEntries,
 } from "./support/xlsx";
 import { expectWorksheetChildOrder, streamWorkbookBytes } from "./support/ooxml-order";
-import { libreOfficeCsvRows, SOFFICE } from "./support/libreoffice";
+import { libreOfficeCsvRows, libreOfficeFormulaValues, SOFFICE } from "./support/libreoffice";
 
 type Invoice = { id: string; customer: string; region: string; amount: number };
 
@@ -729,5 +729,61 @@ describe.skipIf(!SOFFICE)("groupBy recalculated by LibreOffice", () => {
     );
     const computed = libreOfficeCsvRows(build("excel-table")).map((row) => row[3] ?? "");
     expect(computed.slice(1)).toEqual(stored.slice(1));
+  });
+});
+
+describe("refs.summary() in a grouped table with subtotals", () => {
+  type Line = { region: string; revenue: number; profit: number };
+  const marginSchema = createExcelSchema<Line>()
+    .column("region", { accessor: "region" })
+    .column("revenue", { accessor: "revenue", summary: (s) => [s.formula("sum")] })
+    .column("profit", { accessor: "profit", summary: (s) => [s.formula("sum")] })
+    .column("margin", {
+      formula: ({ refs, fx }) => fx.safeDiv(refs.column("profit"), refs.column("revenue")),
+      summary: (s) => [
+        s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("profit"), refs.summary("revenue"))),
+      ],
+    })
+    .build();
+  const lines: Line[] = [
+    { region: "N", revenue: 100, profit: 10 },
+    { region: "N", revenue: 50, profit: 5 },
+    { region: "S", revenue: 50, profit: 20 },
+  ];
+  const levels = [{ column: "region", subtotals: true }] as const;
+  const buffered = () =>
+    createWorkbook()
+      .sheet("S")
+      .table("t", { schema: marginSchema, rows: lines, groupBy: [...levels] })
+      .toUint8ArraySync();
+  async function streamed() {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook
+      .sheet("S")
+      .table("t", { schema: marginSchema, groupBy: [...levels] });
+    await table.commit({ rows: lines });
+    return streamWorkbookBytes(workbook);
+  }
+
+  it.each([
+    ["buffered", async () => buffered()],
+    ["stream", streamed],
+  ] as const)(
+    "reads each group's own subtotals, and the grand total row its totals (%s)",
+    async (_, build) => {
+      const rows = sheetRows(unzipWorkbookEntries(await build()));
+      const margin = (r: number) => rows.find((row) => row.r === r)!.cells.D;
+      // Header 1, N label 2, records 3-4, N subtotal 5, S label 6, record 7, S subtotal 8, total 9.
+      expect(margin(5)).toBe("=IF((B5&lt;&gt;0),(C5/B5),0) → 0.1");
+      expect(margin(8)).toBe("=IF((B8&lt;&gt;0),(C8/B8),0) → 0.4");
+      expect(margin(9)).toBe("=IF((B9&lt;&gt;0),(C9/B9),0) → 0.175");
+    },
+  );
+
+  it.skipIf(!SOFFICE)("matches LibreOffice's recalculation", { timeout: 120_000 }, () => {
+    const computed = libreOfficeFormulaValues(buffered());
+    expect(["S!D5", "S!D8", "S!D9"].map((ref) => Number(computed.get(ref)))).toEqual([
+      0.1, 0.4, 0.175,
+    ]);
   });
 });

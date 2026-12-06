@@ -845,6 +845,7 @@ class StreamTableBuilder<
         sharedStrings,
         textOverflow,
         records: (first, last) => this.state.logicalRows?.between(first, last) ?? [],
+        tables: () => this.crossTables,
       });
     }
   }

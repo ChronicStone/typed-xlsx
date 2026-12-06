@@ -85,6 +85,8 @@ export class StreamRowGrouper<T extends object> {
       textOverflow?: TextOverflowPolicy;
       /** Body rows (0-based) of records `first` to `last`, for row-aware summary formulas. */
       records: (first: number, last: number) => Array<{ startRow: number; endRow: number }>;
+      /** The tables the schema reads, once bound, for summary formulas that read them. */
+      tables?: () => import("../workbook/internal/cross-table").FormulaTableResolver | undefined;
     },
   ) {
     this.closed = params.levels.map(() => new RowGroupIndex<true>());
@@ -359,6 +361,7 @@ export class StreamRowGrouper<T extends object> {
               })),
             conditionalFormatting: (blocks, cellRow, column) =>
               this.conditionalFormatting.push({ blocks, row: cellRow, column }),
+            tables: this.params.tables?.(),
           }),
         );
         rows += 1;
