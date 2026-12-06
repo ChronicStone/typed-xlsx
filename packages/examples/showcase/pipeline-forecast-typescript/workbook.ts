@@ -1,0 +1,91 @@
+import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
+import { createPipeline, OWNERS } from "./data";
+import { pipelineSchema, PROBABILITY } from "./schema";
+
+export const EXPORTED_ON = new Date(Date.UTC(2026, 10, 15));
+
+/** The forecast as a snapshot: one sheet, every figure computed in TypeScript. */
+export function buildPipelineForecastTypescript() {
+  const deals = createPipeline();
+  const quota = OWNERS.reduce((sum, o) => sum + o.quota, 0);
+
+  return createWorkbook()
+    .sheet("Forecast", {
+      freezePane: { rows: "header", columns: 2 },
+      print: { orientation: "landscape", fitTo: "width", repeatHeaderRows: true },
+    })
+    .table("pipeline", {
+      schema: pipelineSchema,
+      rows: deals,
+      context: { probability: PROBABILITY },
+      theme: spreadsheetThemes.forest,
+      groupBy: [
+        {
+          column: "owner",
+          sort: "asc",
+          label: ({ key, count }) => `${key} · ${count} deals`,
+          subtotals: true,
+        },
+      ],
+    })
+    .block("head", ({ refs }) => {
+      const pipeline = refs.table("pipeline");
+      const weighted = (row: (typeof deals)[number]) => row.amount * PROBABILITY[row.stage];
+      return {
+        place: { above: "pipeline" },
+        title: "Q4 2026 sales forecast",
+        subtitle: "Computed in TypeScript: a snapshot of the CRM, with values instead of formulas.",
+        fields: [
+          { label: "CRM export", value: EXPORTED_ON, format: "dd mmm yyyy" },
+          // Static: computed from the rows in hand.
+          { label: "Deals", value: deals.length },
+        ],
+        kpisPerRow: 5,
+        kpis: [
+          {
+            label: "Weighted forecast",
+            value: pipeline.reduce({ init: () => 0, step: (sum, row) => sum + weighted(row) }),
+            format: "#,##0",
+          },
+          {
+            label: "Forecast / quota",
+            value: pipeline.reduce({
+              init: () => 0,
+              step: (sum, row) => sum + weighted(row),
+              finalize: (sum) => sum / quota,
+            }),
+            format: "0%",
+          },
+          {
+            label: "Closed won",
+            value: pipeline.reduce({
+              init: () => 0,
+              step: (sum, row) => sum + (row.stage === "Closed won" ? row.amount : 0),
+            }),
+            format: "#,##0",
+          },
+          // Things no Excel function gives: distinct accounts, the largest open deal.
+          {
+            label: "Accounts",
+            value: pipeline.reduce({
+              init: () => new Set<string>(),
+              step: (seen, row) => seen.add(row.account),
+              finalize: (seen) => seen.size,
+            }),
+          },
+          {
+            label: "Largest open deal",
+            value: pipeline.reduce({
+              init: () => ({ id: "", amount: 0 }),
+              step: (best, row) =>
+                !row.stage.startsWith("Closed") && row.amount > best.amount ? row : best,
+              finalize: (best) => best.id,
+            }),
+          },
+        ],
+      };
+    })
+    .toUint8Array();
+}
+
+export const buildArtifact = buildPipelineForecastTypescript;

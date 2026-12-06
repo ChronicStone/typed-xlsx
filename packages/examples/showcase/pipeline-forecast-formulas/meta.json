@@ -1,0 +1,42 @@
+{
+  "id": "pipeline-forecast-formulas",
+  "domain": "sales",
+  "title": "Pipeline Forecast, Computed by Excel",
+  "description": "The Q4 sales forecast as live formulas: each deal's probability comes from a stages table, and the forecast per rep is a SUMIF over the pipeline. Change a stage and every total moves.",
+  "developerHook": "Three tables read each other with .uses(): a lookup with a fallback, SUMIF and COUNTIF per rep, a dropdown fed by the stages table, and team totals that divide other totals. Compare with the TypeScript twin.",
+  "tags": ["sales", "forecast", "formulas"],
+  "features": [
+    "lookups and SUMIF across sheets",
+    "dropdown fed by another table",
+    "column place",
+    "conditional row styles",
+    "icon sets",
+    "totals that read other totals",
+    "sheet place",
+    "header block KPIs"
+  ],
+  "covers": [
+    "block-header",
+    "kpi-formula",
+    "cross-lookup",
+    "cross-aggregate",
+    "cross-summary",
+    "list-from-table",
+    "row-conditional",
+    "column-place",
+    "icon-set",
+    "sheet-place",
+    "hex-colors",
+    "computed-excel"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/pipeline-forecast-formulas.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Computed by Excel",
+    "playgroundSummary": "46 opportunities for five reps. The Forecast tab totals each rep's pipeline with SUMIF; the probabilities come from the Stages tab, so the whole forecast is live in Excel."
+  }
+}
