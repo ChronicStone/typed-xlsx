@@ -11,3 +11,6 @@ export const coreBytes: Uint8Array = createCoreWorkbook()
   .sheet("S")
   .table("t", { rows: [{ id: "A-1" }], schema })
   .toUint8ArraySync();
+
+import { encryptWorkbook } from "typed-xlsx/encrypt";
+export const encrypted: Promise<Uint8Array> = encryptWorkbook(bytes, { password: "s3cret" });

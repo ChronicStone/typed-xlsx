@@ -11,6 +11,7 @@
 - [Column selection](#column-selection)
 - [Excel tables](#excel-tables)
 - [Protection and editable sheets](#protection-and-editable-sheets)
+- [Password to open (encryption)](#password-to-open-encryption)
 
 ## Structure
 
@@ -261,4 +262,24 @@ createWorkbook()
   });
 ```
 
-Sheet passwords deter accidental edits; they are not encryption.
+Sheet passwords deter accidental edits; they are not encryption. For a password to open the file, see the next section.
+
+## Password to open (encryption)
+
+`encryptWorkbook()` from `typed-xlsx/encrypt` encrypts a finished file (ECMA-376 Agile Encryption: AES-256, SHA-512, 100,000 rounds). Excel asks for the password before opening it. It is a separate entry, so the main bundle doesn't grow.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+import { encryptWorkbook } from "typed-xlsx/encrypt";
+
+const schema = createExcelSchema<{ name: string }>().column("name", { accessor: "name" }).build();
+const workbook = createWorkbook();
+workbook.sheet("S").table("t", { schema, rows: [{ name: "Alice" }] });
+
+const bytes: Uint8Array = await encryptWorkbook(workbook.toUint8Array(), { password: "s3cret" });
+```
+
+- The source can be a `Uint8Array`, an `ArrayBuffer`, a `Blob` (`toBlob()`) or a `ReadableStream` (the stream builder's `toReadableStream()`). The result is always a `Uint8Array`.
+- Holds the whole file in memory (input plus output); key derivation takes about 0.7 s.
+- The password must be 1 to 255 characters; the input must be an .xlsx (ZIP) that isn't already encrypted. Otherwise it throws.
+- Only Web Crypto is used: Node 20.19+, Bun, Deno, Workers, and browsers on https pages.

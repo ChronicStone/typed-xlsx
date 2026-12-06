@@ -16,7 +16,7 @@ export default defineConfig({
   pack: {
     clean: true,
     dts: true,
-    entry: ["./src/index.ts", "./src/core.ts"],
+    entry: ["./src/index.ts", "./src/core.ts", "./src/encrypt.ts"],
     fixedExtension: false,
     format: "esm",
     minify: "dce-only",

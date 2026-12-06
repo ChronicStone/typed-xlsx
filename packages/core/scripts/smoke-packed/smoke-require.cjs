@@ -15,3 +15,10 @@ const coreBytes = coreWorkbook.toUint8ArraySync();
 if (coreBytes.length !== bytes.length)
   throw new Error('require("typed-xlsx/core"): output differs');
 console.log(`ok  require("typed-xlsx/core"): ${coreBytes.length} bytes`);
+
+const { encryptWorkbook } = require("typed-xlsx/encrypt");
+encryptWorkbook(bytes, { password: "smoke" }).then((encrypted) => {
+  if (encrypted[0] !== 0xd0 || encrypted[1] !== 0xcf)
+    throw new Error('require("typed-xlsx/encrypt"): output is not a compound file');
+  console.log(`ok  require("typed-xlsx/encrypt"): ${encrypted.length} bytes`);
+});
