@@ -77,20 +77,26 @@ onMounted(() => {
 onBeforeUnmount(() => timer && clearTimeout(timer));
 
 /* ---------- catalog: grouped by domain, filtered by domain and feature ---------- */
-const has = (a: ArtifactCatalogEntry, ...features: string[]) =>
-  features.some((f) => a.features.includes(f));
 const route = useRoute();
 const router = useRouter();
 const { $posthog } = useNuxtApp();
 
+/*
+ * The page is prerendered without a query, so the filters from the URL apply after mount:
+ * reading them during hydration would render a different list than the server sent.
+ */
+const hydrated = ref(false);
+onMounted(() => {
+  hydrated.value = true;
+});
 const DOMAIN_KEYS = new Set<string>(SHOWCASE_DOMAINS.map((d) => d.key));
 const domain = computed(() => {
-  const q = String(route.query.domain ?? "");
+  const q = hydrated.value ? String(route.query.domain ?? "") : "";
   return DOMAIN_KEYS.has(q) ? q : "all";
 });
 const feature = computed(() => {
-  const q = String(route.query.feature ?? "");
-  return q in SHOWCASE_FEATURES ? (q as ShowcaseFeatureKey) : "";
+  const q = hydrated.value ? String(route.query.feature ?? "") : "";
+  return Object.hasOwn(SHOWCASE_FEATURES, q) ? (q as ShowcaseFeatureKey) : "";
 });
 const filtering = computed(() => domain.value !== "all" || feature.value !== "");
 
@@ -154,7 +160,10 @@ const resultLine = computed(() => {
   const n = results.value.length;
   const what = `${n} example${n === 1 ? "" : "s"}`;
   const where = domain.value === "all" ? "" : ` in ${domainLabel(domain.value)}`;
-  return feature.value ? `${what}${where} show ${featureLabel.value.toLowerCase()}` : `${what}${where}`;
+  const verb = n === 1 ? "shows" : "show";
+  return feature.value
+    ? `${what}${where} ${verb} ${featureLabel.value.toLowerCase()}`
+    : `${what}${where}`;
 });
 
 function trackWorkbookDownload() {
@@ -163,13 +172,10 @@ function trackWorkbookDownload() {
     location: "playground_catalog",
   });
 }
+/** The builder the example calls, from its feature keys. */
 const kindLabel = (a: ArtifactCatalogEntry) => {
-  if (has(a, "createWorkbookStream")) return "createWorkbookStream()";
-  if (has(a, "excel-table mode")) return 'mode: "excel-table"';
-  if (has(a, "dynamic columns")) return '.dynamic("…")';
-  if (has(a, "validation DSL")) return "validation DSL";
-  if (has(a, "image columns")) return 'type: "image"';
-  return "createWorkbook()";
+  const builder = covers(a, "streaming") ? "createWorkbookStream()" : "createWorkbook()";
+  return covers(a, "encryption") ? `${builder} + encryptWorkbook()` : builder;
 };
 const sheetCount = (a: ArtifactCatalogEntry) => a.inspectSummary?.sheetNames.length ?? 1;
 const tourThumb = getWorkbookThumb("kitchen-sink");
@@ -316,7 +322,6 @@ const tourThumb = getWorkbookThumb("kitchen-sink");
               <p>{{ a.description }}</p>
               <div class="af">
                 <span
-                  ><template v-if="false">{{ domainLabel(a.domain) }} · </template
                   >{{ sheetCount(a) }} sheet{{ sheetCount(a) > 1 ? "s" : "" }},
                   {{ kb(thumb?.fileSize) }}</span
                 ><UIcon name="i-lucide-arrow-right" class="ic" />
