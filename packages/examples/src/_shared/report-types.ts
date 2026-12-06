@@ -48,6 +48,11 @@ export const SHOWCASE_FEATURES = {
   "group-collapsed": { label: "Groups written folded", group: "Grouped rows", required: true },
   "group-levels": { label: "Several group levels", group: "Grouped rows", required: true },
   "group-page-break": { label: "A printed page per group", group: "Grouped rows", required: true },
+  "group-subtotal-label": {
+    label: "Subtotal rows labelled per group",
+    group: "Grouped rows",
+    required: true,
+  },
   "cross-lookup": {
     label: "Lookup into another table",
     group: "Cross-table formulas",

@@ -8,6 +8,7 @@
   "features": [
     "grouped rows, three levels",
     "collapsed groups",
+    "subtotal rows named after their group",
     "COUNTIF, SUMIF, AVERAGEIF across sheets",
     "totals that read other totals",
     "sheet place",
@@ -25,6 +26,7 @@
     "group-subtotals",
     "group-collapsed",
     "group-levels",
+    "group-subtotal-label",
     "cross-aggregate",
     "cross-summary",
     "sheet-place",

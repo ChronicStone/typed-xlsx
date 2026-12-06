@@ -19,6 +19,8 @@ export interface PlannedRowGroup {
   level: number;
   key: unknown;
   label: string;
+  /** Text of the group's subtotal rows' label cells, from the level's `subtotalLabel`. */
+  subtotalLabel?: string;
   /** Records in the group. */
   count: number;
   /** First and last body row (0-based) between the label row and the first subtotal row. */
@@ -64,6 +66,7 @@ export interface ResolvedRowGroupLevel {
   pageBreak: boolean;
   style?: { header?: CellStyle; subtotal?: CellStyle };
   label?: (context: any) => string;
+  subtotalLabel?: string | ((context: any) => string);
 }
 
 export function resolveRowGroupLevels<T extends object>(params: {
@@ -93,6 +96,11 @@ export function resolveRowGroupLevels<T extends object>(params: {
         `Table '${params.tableId}': groupBy[${index}] names column '${level.column}', a formula column. Its value is only known once Excel computes it; group by a column with an accessor.`,
       );
     }
+    if (level.subtotalLabel !== undefined && level.subtotals !== true) {
+      throw new Error(
+        `Table '${params.tableId}': groupBy[${index}] ('${level.column}') sets subtotalLabel without subtotals: true, so it has no subtotal row to label.`,
+      );
+    }
     return {
       columnId: level.column,
       columnIndex,
@@ -101,6 +109,7 @@ export function resolveRowGroupLevels<T extends object>(params: {
       pageBreak: level.pageBreak === true,
       ...(level.style ? { style: level.style } : {}),
       ...(level.label ? { label: level.label } : {}),
+      ...(level.subtotalLabel === undefined ? {} : { subtotalLabel: level.subtotalLabel }),
     };
   });
 }
@@ -223,6 +232,31 @@ export function resolveRowGroupLabel(params: {
   return label;
 }
 
+/** Text of a group's subtotal label cells, or `undefined` when its level sets no `subtotalLabel`. */
+export function resolveRowGroupSubtotalLabel(params: {
+  tableId: string;
+  level: ResolvedRowGroupLevel;
+  levelIndex: number;
+  key: unknown;
+  count: number;
+  ctx?: SchemaContext;
+}) {
+  const subtotalLabel = params.level.subtotalLabel;
+  if (subtotalLabel === undefined || typeof subtotalLabel === "string") return subtotalLabel;
+  const label = subtotalLabel({
+    key: params.key,
+    count: params.count,
+    level: params.levelIndex,
+    ctx: params.ctx,
+  });
+  if (typeof label !== "string") {
+    throw new Error(
+      `Table '${params.tableId}': the subtotalLabel of groupBy[${params.levelIndex}] ('${params.level.columnId}') returned ${label === null ? "null" : typeof label}; return text.`,
+    );
+  }
+  return label;
+}
+
 interface GroupNode {
   key: unknown;
   indexes: number[];
@@ -321,6 +355,17 @@ export function planRowGroups<T extends object>(params: {
         contentEnd: -1,
         holdsSubtotals: deeperSubtotals[levelIndex]!,
       };
+      const subtotalLabel = level.subtotals
+        ? resolveRowGroupSubtotalLabel({
+            tableId: params.tableId,
+            level,
+            levelIndex,
+            key: node.key,
+            count: node.indexes.length,
+            ctx: params.ctx,
+          })
+        : undefined;
+      if (subtotalLabel !== undefined) group.subtotalLabel = subtotalLabel;
       groups.push(group);
       pending.push({ kind: "header", group });
       if (node.children) {

@@ -55,6 +55,12 @@ export interface RowGroupLevel<
   /** Text of the group's label row. Default: the key as text, `(blank)` for empty values. */
   label?: (context: RowGroupLabelContext<TKey, TContext>) => string;
   /**
+   * Text of this level's subtotal rows, in place of the summary row's label cells (`s.label()`).
+   * When the summary row has no label cell, it goes in the row's first visible cell if that cell is
+   * empty. The grand total row keeps the schema's label. Needs `subtotals: true`.
+   */
+  subtotalLabel?: string | ((context: RowGroupLabelContext<TKey, TContext>) => string);
+  /**
    * Order of the groups. Default: the order in which each key first appears. Rows keep their order
    * inside a group either way.
    */
@@ -69,6 +75,13 @@ export interface StreamRowGroupLevel<
 > extends RowGroupLevelBase<TColumnId> {
   /** Text of the group's label row. Default: the key as text, `(blank)` for empty values. */
   label?: (context: StreamRowGroupLabelContext<TKey, TContext>) => string;
+  /**
+   * Text of this level's subtotal rows, in place of the summary row's label cells (`s.label()`).
+   * When the summary row has no label cell, it goes in the row's first visible cell if that cell is
+   * empty. The grand total row keeps the schema's label. Needs `subtotals: true`. Subtotal rows are
+   * written once the group's rows have arrived, so `count` is known here.
+   */
+  subtotalLabel?: string | ((context: RowGroupLabelContext<TKey, TContext>) => string);
   /** Reported with its reason, rather than as an unknown key: streamed rows are not kept. */
   sort?: ErrorMessage<"'sort' is not available on a streamed table: its rows are not kept, so they must arrive sorted by every groupBy level">;
 }
@@ -124,6 +137,7 @@ export type StreamTableGroupBy<TValues, TContext = unknown> = RowGroupLevels<
 export type AnyRowGroupLevel = {
   column: string;
   label?: (context: any) => string;
+  subtotalLabel?: string | ((context: any) => string);
   subtotals?: boolean;
   collapsed?: boolean;
   pageBreak?: boolean;

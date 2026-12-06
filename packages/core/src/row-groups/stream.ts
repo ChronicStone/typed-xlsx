@@ -14,6 +14,7 @@ import {
   defaultRowGroupLabel,
   resolveRowGroupKey,
   resolveRowGroupLabel,
+  resolveRowGroupSubtotalLabel,
   rowGroupRowOutline,
   RowGroupIndex,
   sameRowGroupKey,
@@ -340,6 +341,15 @@ export class StreamRowGrouper<T extends object> {
       this.undo.push({ kind: "add", level: closedLevel, key: group.key });
       if (!open.bindings) continue;
       group.summaries = buildPlannedSummaries(open.bindings, this.params.columns, this.params.ctx);
+      const subtotalLabel = resolveRowGroupSubtotalLabel({
+        tableId: this.params.tableId,
+        level: this.params.levels[closedLevel]!,
+        levelIndex: closedLevel,
+        key: group.key,
+        count: group.count,
+        ctx: this.params.ctx,
+      });
+      if (subtotalLabel !== undefined) group.subtotalLabel = subtotalLabel;
       assertRowGroupReducersNotCounted({
         tableId: this.params.tableId,
         groups: [group],

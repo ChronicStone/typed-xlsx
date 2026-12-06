@@ -16,6 +16,7 @@ import type { PlannedSummaryCell, TableStyleDefaults } from "../workbook/types";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
 import { lazySummaryRow, resolveSummaryValue } from "../workbook/internal/summaries";
 import type { PlannedRowGroup, ResolvedRowGroupLevel } from "./plan";
+import { isLabelSummary } from "../summary/builder";
 
 /** A grouped table's columns, as its label and subtotal rows read them. */
 export interface RowGroupColumn {
@@ -174,6 +175,18 @@ export function writeRowGroupSubtotalCells(params: {
     },
     value: (columnId: string): CellData | undefined => valueOf(columnId) as CellData | undefined,
   };
+  // The level's subtotalLabel replaces the label cells, or fills the first visible cell when the
+  // summary row has none and that cell is empty.
+  const subtotalLabel = params.group.subtotalLabel;
+  const labelCells =
+    subtotalLabel === undefined
+      ? undefined
+      : params.columns.flatMap((column, index) => {
+          const definition = summaries.has(column.id) && column.summary?.[params.summaryIndex];
+          return definition && isLabelSummary(definition) ? [index] : [];
+        });
+  const fallbackLabelColumn =
+    labelCells?.length === 0 ? rowGroupLabelColumn(params.columns) : undefined;
   const valueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
     const columnIndex = params.columns.findIndex((candidate) => candidate.id === columnId);
     const column = params.columns[columnIndex];
@@ -208,12 +221,20 @@ export function writeRowGroupSubtotalCells(params: {
       return serializeCell(
         params.row,
         sheetColumn,
-        null,
+        columnIndex === fallbackLabelColumn ? subtotalLabel! : null,
         params.sharedStrings,
         params.styles.blankSubtotal(params.group.level),
+        undefined,
+        params.textOverflow,
       );
     }
-    const value = valueOf(column.id)!;
+    let value = valueOf(column.id)!;
+    if (
+      labelCells?.includes(columnIndex) ||
+      (columnIndex === fallbackLabelColumn && (value === null || value === ""))
+    ) {
+      value = subtotalLabel!;
+    }
     if (summary.conditionalFormatting) {
       params.conditionalFormatting?.(summary.conditionalFormatting, params.row, sheetColumn);
     }

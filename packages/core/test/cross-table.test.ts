@@ -553,13 +553,15 @@ describe("cross-table formulas: buffered", () => {
 
     // Group subtotals too: header 1, N label 2, records 3-4, N subtotal 5, S label 6, record 7,
     // S subtotal 8, grand total 9.
-    const groupBy = [{ column: "region" as const, subtotals: true }];
+    const groupBy = [{ column: "region", subtotals: true }] as const;
     const grouped = await createWorkbook()
       .sheet("S")
-      .table("t", { schema, rows, groupBy })
+      .table("t", { schema, rows, groupBy: [...groupBy] })
       .toUint8Array();
     const groupedStream = createWorkbookStream({ tempStorage: "memory" });
-    const groupedTable = await groupedStream.sheet("S").table("t", { schema, groupBy });
+    const groupedTable = await groupedStream
+      .sheet("S")
+      .table("t", { schema, groupBy: [...groupBy] });
     await groupedTable.commit({ rows });
     for (const file of [grouped, await readStream(groupedStream.toReadableStream())]) {
       const stored = storedValues(file);

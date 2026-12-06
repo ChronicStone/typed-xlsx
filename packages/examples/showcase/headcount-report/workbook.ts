@@ -19,10 +19,18 @@ export function buildHeadcountReport() {
         rows: employees,
         theme,
         groupBy: [
-          { column: "division", sort: "asc", subtotals: true },
-          { column: "department", sort: "asc", subtotals: true },
+          // Each subtotal row names its group; the grand total keeps the schema's "Total".
+          { column: "division", sort: "asc", subtotals: true, subtotalLabel: ({ key }) => `${key} total` },
+          { column: "department", sort: "asc", subtotals: true, subtotalLabel: ({ key }) => `${key} total` },
           // Teams open folded: a reader sees each department's teams with their totals.
-          { column: "team", sort: "asc", label: ({ key, count }) => `${key} (${count})`, subtotals: true, collapsed: true },
+          {
+            column: "team",
+            sort: "asc",
+            label: ({ key, count }) => `${key} (${count})`,
+            subtotals: true,
+            subtotalLabel: ({ key }) => `${key} team total`,
+            collapsed: true,
+          },
         ],
       })
       // Declared last, since it reads the employee list, and shown as the first tab.
@@ -59,6 +67,7 @@ export function buildHeadcountReport() {
                 step: (seen, row) => seen.add(row.location),
                 finalize: (seen) => seen.size,
               }),
+              format: "0",
             },
             // Static: from the recruiting tool, not from this file.
             { label: "Open roles", value: OPEN_ROLES },

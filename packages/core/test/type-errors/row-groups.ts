@@ -30,7 +30,12 @@ export function valid() {
       schema: invoices,
       rows,
       groupBy: [
-        { column: "region", sort: "asc", subtotals: true },
+        {
+          column: "region",
+          sort: "asc",
+          subtotals: true,
+          subtotalLabel: ({ key, count }) => `${key?.toUpperCase() ?? "(none)"} total (${count})`,
+        },
         {
           column: "customer",
           // The key is typed from the column: a string here.
@@ -123,7 +128,15 @@ export async function stream() {
   const workbook = createWorkbookStream();
   const table = await workbook.sheet("Receivables").table("invoices", {
     schema: invoices,
-    groupBy: [{ column: "customer", label: ({ key }) => key ?? "(none)", subtotals: true }],
+    groupBy: [
+      {
+        column: "customer",
+        label: ({ key }) => key ?? "(none)",
+        subtotals: true,
+        // Subtotal rows are written after the group's rows: the count is known.
+        subtotalLabel: ({ key, count }) => `${key ?? "(none)"} total (${count})`,
+      },
+    ],
   });
   await table.commit({ rows });
   // @error line: Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice, { id: string; amount: number; customer: string; region: string; issuedOn: Date; }>'

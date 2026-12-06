@@ -57,6 +57,13 @@ export type SummaryInput<
       summary: SummaryBuilder<T, TContext, TColumnId, TTables>,
     ) => SummaryDefinition<T, any, TContext>[]);
 
+/** Summaries made with `s.label()`, whose text a group's `subtotalLabel` replaces. */
+const labelSummaries = new WeakSet<object>();
+
+export function isLabelSummary(definition: object) {
+  return labelSummaries.has(definition);
+}
+
 export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<
   T,
   TContext,
@@ -83,12 +90,14 @@ export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<
       };
     },
     label(label, options) {
-      return {
+      const definition: SummaryDefinition<T, undefined, TContext> = {
         init: () => undefined,
         step: (accumulator) => accumulator,
         finalize: (_accumulator, context) => resolveLazyText(label, context),
         ...options,
       };
+      labelSummaries.add(definition);
+      return definition;
     },
     spacer() {
       return {

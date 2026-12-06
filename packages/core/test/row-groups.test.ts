@@ -787,3 +787,137 @@ describe("refs.summary() in a grouped table with subtotals", () => {
     ]);
   });
 });
+
+describe("subtotalLabel", () => {
+  const levels = [
+    {
+      column: "region",
+      subtotals: true,
+      subtotalLabel: ({ key }: { key: string | null }) => `${key} total`,
+    },
+    {
+      column: "customer",
+      subtotals: true,
+      subtotalLabel: ({
+        key,
+        count,
+        level,
+      }: {
+        key: string | null;
+        count: number;
+        level: number;
+      }) => `${key}: ${count} (level ${level})`,
+    },
+  ] as const;
+  const buffered = (groupBy: any, table: any = schema) =>
+    createWorkbook()
+      .sheet("S")
+      .table("t", { schema: table, rows: invoices, groupBy })
+      .toUint8ArraySync();
+  async function streamed(groupBy: any, table: any = schema) {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const handle = await workbook.sheet("S").table("t", { schema: table, groupBy });
+    await handle.commit({ rows: sortedInvoices });
+    return streamWorkbookBytes(workbook);
+  }
+  const firstCells = (bytes: Uint8Array) =>
+    sheetRows(unzipWorkbookEntries(bytes)).map((row) => row.cells.A ?? "");
+
+  it.each([
+    ["buffered", async () => buffered([...levels])],
+    ["stream", async () => streamed([...levels])],
+  ] as const)(
+    "replaces the summary's label in each level's subtotal rows, not in the grand total (%s)",
+    async (_, build) => {
+      expect(firstCells(await build())).toEqual([
+        "Invoice",
+        "North",
+        "Acme",
+        "INV-1",
+        "INV-2",
+        "Acme: 2 (level 1)",
+        "Beta",
+        "INV-3",
+        "Beta: 1 (level 1)",
+        "North total",
+        "South",
+        "Cid",
+        "INV-4",
+        "Cid: 1 (level 1)",
+        "South total",
+        "Total",
+      ]);
+    },
+  );
+
+  it("leaves a level without subtotalLabel on the schema's label", () => {
+    const rows = firstCells(
+      buffered([
+        { column: "region", subtotals: true },
+        { column: "customer", subtotals: true, subtotalLabel: "Customer total" },
+      ]),
+    );
+    expect(rows.filter((cell) => cell.includes("otal"))).toEqual([
+      "Customer total",
+      "Customer total",
+      "Total",
+      "Customer total",
+      "Total",
+      "Total",
+    ]);
+  });
+
+  // No s.label() in the summary row: the text goes in the first visible cell, which is empty.
+  const noLabel = createExcelSchema<Invoice>()
+    .column("id", { header: "Invoice", accessor: "id", hidden: true })
+    .column("customer", { accessor: "customer" })
+    .column("region", { accessor: "region" })
+    .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+    .build();
+  it.each([
+    [
+      "buffered",
+      async () =>
+        buffered([{ column: "region", subtotals: true, subtotalLabel: "Region total" }], noLabel),
+    ],
+    [
+      "stream",
+      async () =>
+        streamed([{ column: "region", subtotals: true, subtotalLabel: "Region total" }], noLabel),
+    ],
+  ] as const)(
+    "writes it in the first visible cell when the summary row has no label cell (%s)",
+    async (_, build) => {
+      const rows = sheetRows(unzipWorkbookEntries(await build()));
+      // Header 1, North 2, records 3-5, North subtotal 6, South 7, record 8, subtotal 9, total 10.
+      const subtotal = rows.find((row) => row.r === 6)!.cells;
+      expect(subtotal.A).toBeUndefined();
+      expect(subtotal.B).toBe("Region total");
+      expect(subtotal.D).toMatch(/^=SUBTOTAL\(9,D3:D5\)/);
+      expect(rows.find((row) => row.r === 9)!.cells.B).toBe("Region total");
+      expect(rows.find((row) => row.r === 10)!.cells.B).toBeUndefined();
+    },
+  );
+
+  it("does not overwrite a filled first cell when the summary row has no label cell", () => {
+    const filled = createExcelSchema<Invoice>()
+      .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+      .column("region", { accessor: "region" })
+      .build();
+    const rows = sheetRows(
+      unzipWorkbookEntries(
+        buffered([{ column: "region", subtotals: true, subtotalLabel: "Region total" }], filled),
+      ),
+    );
+    expect(rows.some((row) => Object.values(row.cells).includes("Region total"))).toBe(false);
+  });
+
+  it("throws when subtotalLabel is set without subtotals, or returns no text", () => {
+    expect(() => buffered([{ column: "region", subtotalLabel: "Region total" }])).toThrow(
+      "Table 't': groupBy[0] ('region') sets subtotalLabel without subtotals: true, so it has no subtotal row to label.",
+    );
+    expect(() =>
+      buffered([{ column: "region", subtotals: true, subtotalLabel: () => null }]),
+    ).toThrow("Table 't': the subtotalLabel of groupBy[0] ('region') returned null; return text.");
+  });
+});
