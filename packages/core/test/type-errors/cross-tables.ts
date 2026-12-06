@@ -73,7 +73,7 @@ createWorkbook()
   .table("fx", { schema: rates, rows: [] })
   .sheet("Categories")
   .table("cats", { schema: categories, rows: [] })
-  .sheet("Summary", { before: "Rates" })
+  .sheet("Summary", { place: { before: "Rates" } })
   .table("orders", {
     schema: orders,
     rows: [],
@@ -110,7 +110,7 @@ export async function streamed() {
   const fx = await workbook.sheet("Rates").table("fx", { schema: rates });
   const cats = await workbook.sheet("Categories").table("cats", { schema: categories });
   await workbook
-    .sheet("Orders", { before: "Rates" })
+    .sheet("Orders", { place: { before: "Rates" } })
     .table("orders", { schema: orders, tables: { rates: fx, categories: cats } });
   // @error {: ✗ the table bound to 'rates' has no column 'rate'. Its columns: name
   await workbook.sheet("X").table("x", { schema: withSet, tables: { rates: cats } });
@@ -211,7 +211,7 @@ book.sheet("F").table("f", {
 });
 
 // @error before: Type '"Nope"' is not assignable to type '"Rates"'
-book.sheet("G", { before: "Nope" });
+book.sheet("G", { place: { before: "Nope" } });
 
 // The schema of a bound table needs the column value types the reading schema was written for.
 const textRates = createExcelSchema<{ code: string; rate: string }>()

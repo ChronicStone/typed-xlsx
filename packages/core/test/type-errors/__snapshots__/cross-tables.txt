@@ -56,7 +56,7 @@ Type '({ refs }: { refs: any; }) => { rates: any; }' is not assignable to type '
 line 210 at refs }) => ({ rates: refs.table("fx") })
 Binding element 'refs' implicitly has an 'any' type.
 
-line 214 at before: "Nope" });
+line 214 at before: "Nope" } });
 Type '"Nope"' is not assignable to type '"Rates"'.
 
 line 225 at {

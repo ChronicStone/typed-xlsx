@@ -20,7 +20,7 @@ export function buildMultiCurrencyInvoices() {
         }),
       })
       // Declared last, since it reads the invoices, and shown as the first tab.
-      .sheet("By client", { before: "Rates" })
+      .sheet("By client", { place: { before: "Rates" } })
       .table("totals", {
         title: "Revenue by client",
         schema: clientTotalsSchema,

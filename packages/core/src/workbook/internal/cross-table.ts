@@ -606,58 +606,67 @@ export class FoldedTableData implements BoundTableData {
 }
 
 /**
- * Orders sheets so each sheet with `before` comes right before the sheet it names. Sheets keep
+ * Orders sheets by their `place`: right before or right after the sheet they name. Sheets keep
  * their declaration order otherwise. A name no sheet has, or a loop, throws.
  */
-export function orderSheetTabs<TSheet extends { name: string; before?: string }>(
-  sheets: readonly TSheet[],
-): TSheet[] {
-  if (!sheets.some((sheet) => sheet.before !== undefined)) return [...sheets];
+export function orderSheetTabs<
+  TSheet extends { name: string; place?: { side: "before" | "after"; target: string } },
+>(sheets: readonly TSheet[]): TSheet[] {
+  if (!sheets.some((sheet) => sheet.place !== undefined)) return [...sheets];
   const byName = new Map<string, TSheet[]>();
   for (const sheet of sheets) {
     byName.set(sheet.name, [...(byName.get(sheet.name) ?? []), sheet]);
   }
+  const before = new Map<TSheet, TSheet[]>();
+  const after = new Map<TSheet, TSheet[]>();
   for (const sheet of sheets) {
-    if (sheet.before === undefined) continue;
-    const targets = byName.get(sheet.before);
+    if (!sheet.place) continue;
+    const { side, target } = sheet.place;
+    const targets = byName.get(target);
     if (!targets) {
       throw new Error(
-        `Sheet '${sheet.name}' has before: '${sheet.before}', but the workbook has no sheet named '${sheet.before}'. Sheets: ${sheets.map((other) => other.name).join(", ")}.`,
+        `Sheet '${sheet.name}' has place: { ${side}: '${target}' }, but the workbook has no sheet named '${target}'. Sheets: ${sheets.map((other) => other.name).join(", ")}.`,
       );
     }
     if (targets.length > 1) {
       throw new Error(
-        `Sheet '${sheet.name}' has before: '${sheet.before}', but several sheets are named '${sheet.before}'.`,
+        `Sheet '${sheet.name}' has place: { ${side}: '${target}' }, but several sheets are named '${target}'.`,
       );
     }
+    const into = side === "before" ? before : after;
+    into.set(targets[0]!, [...(into.get(targets[0]!) ?? []), sheet]);
   }
   const placed = new Set<TSheet>();
   const visiting = new Set<TSheet>();
   const order: TSheet[] = [];
-  const dependents = new Map<TSheet, TSheet[]>();
-  for (const sheet of sheets) {
-    if (sheet.before === undefined) continue;
-    const target = byName.get(sheet.before)![0]!;
-    dependents.set(target, [...(dependents.get(target) ?? []), sheet]);
-  }
-  // A sheet is placed after every sheet that asked to come before it, in declaration order.
+  // A sheet comes after the sheets placed before it and before the sheets placed after it, each
+  // group in declaration order.
   const place = (sheet: TSheet) => {
     if (placed.has(sheet)) return;
     if (visiting.has(sheet)) {
       throw new Error(
-        `Sheets ${[...visiting].map((other) => `'${other.name}'`).join(", ")} each ask to come before another in a loop.`,
+        `Sheets ${[...visiting].map((other) => `'${other.name}'`).join(", ")} are placed next to each other in a loop.`,
       );
     }
     visiting.add(sheet);
-    for (const dependent of dependents.get(sheet) ?? []) place(dependent);
+    for (const dependent of before.get(sheet) ?? []) place(dependent);
     visiting.delete(sheet);
     placed.add(sheet);
     order.push(sheet);
+    visiting.add(sheet);
+    for (const dependent of after.get(sheet) ?? []) place(dependent);
+    visiting.delete(sheet);
   };
   for (const sheet of sheets) {
-    if (sheet.before === undefined) place(sheet);
+    if (sheet.place === undefined) place(sheet);
   }
-  for (const sheet of sheets) place(sheet);
+  for (const sheet of sheets) {
+    if (!placed.has(sheet)) {
+      throw new Error(
+        `Sheet '${sheet.name}' is placed next to a sheet that is placed next to it: the places form a loop.`,
+      );
+    }
+  }
   return order;
 }
 

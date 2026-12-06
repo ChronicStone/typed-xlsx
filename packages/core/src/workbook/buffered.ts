@@ -27,7 +27,7 @@ import type {
   WorksheetImage,
 } from "./types";
 import { resolveSheetProtection as resolveProtection, resolveWorkbookProtection } from "./types";
-import { resolveSheetSetup, type SheetSetupInput } from "./internal/sheet-setup";
+import { resolveSheetSetup, type SheetPlace, type SheetSetupInput } from "./internal/sheet-setup";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import { applyColumnSelection } from "./internal/selection";
 import { clipColumnHeaders } from "./internal/text-overflow";
@@ -577,7 +577,7 @@ class BufferedSheetBuilder {
   private state: SheetVisibility | undefined;
   private print: SheetPrintOptions | undefined;
   /** Name of the sheet this one's tab comes before. */
-  before: string | undefined;
+  place: SheetPlace | undefined;
 
   constructor(
     private readonly name: string,
@@ -599,7 +599,7 @@ class BufferedSheetBuilder {
     this.protection = setup.protection;
     this.state = setup.state;
     this.print = setup.print;
-    this.before = setup.before;
+    this.place = setup.place;
     return this;
   }
 
@@ -766,7 +766,7 @@ export class BufferedWorkbookBuilder {
     for (const sheet of this.sheets) crossTables.addSheet(sheet.sheetName);
     const built = this.sheets.map((sheet) => ({
       name: sheet.sheetName,
-      before: sheet.before,
+      place: sheet.place,
       plan: sheet.build(crossTables),
     }));
     const sheets = orderSheetTabs(built).map((sheet) => sheet.plan);

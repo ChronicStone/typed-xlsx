@@ -17,8 +17,19 @@ export interface SheetSetupInput extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
   visibility?: SheetVisibility;
   print?: SheetPrintOptions;
-  /** Shows this sheet's tab before the tab of the sheet with this name. */
-  before?: string;
+  /** Shows this sheet's tab right before or after the tab of the sheet with this name. */
+  place?: SheetPlaceInput;
+}
+
+/** `place` of a sheet: the sheet it sits next to, by name (or, in a stream, its handle). */
+export type SheetPlaceInput =
+  | { before: string | { readonly sheetName: string }; after?: never }
+  | { after: string | { readonly sheetName: string }; before?: never };
+
+/** A sheet's place, resolved: the side and the other sheet's name. */
+export interface SheetPlace {
+  side: "before" | "after";
+  target: string;
 }
 
 export interface ResolvedSheetSetup {
@@ -27,7 +38,31 @@ export interface ResolvedSheetSetup {
   protection?: ResolvedSheetProtectionOptions;
   state?: SheetVisibility;
   print?: SheetPrintOptions;
-  before?: string;
+  place?: SheetPlace;
+}
+
+/** Reads `place` of a sheet: `{ before: name }` or `{ after: name }`, a name or a sheet handle. */
+function resolveSheetPlace(sheetName: string, place: unknown): SheetPlace | undefined {
+  if (place === undefined) return undefined;
+  const sides =
+    typeof place === "object" && place !== null
+      ? (["before", "after"] as const).filter((side) => side in place)
+      : [];
+  const raw = sides.length === 1 ? (place as Record<string, unknown>)[sides[0]!] : undefined;
+  const target =
+    typeof raw === "string"
+      ? raw
+      : typeof raw === "object" &&
+          raw !== null &&
+          typeof (raw as { sheetName?: unknown }).sheetName === "string"
+        ? (raw as { sheetName: string }).sheetName
+        : undefined;
+  if (sides.length !== 1 || target === undefined || target === sheetName) {
+    throw new Error(
+      `Sheet '${sheetName}' has place: ${JSON.stringify(place)}. Give { before: "Name" } or { after: "Name" } with the name of another sheet of the workbook.`,
+    );
+  }
+  return { side: sides[0]!, target };
 }
 
 const EXCEL_MAX_HEADER_FOOTER_LENGTH = 255;
@@ -41,14 +76,15 @@ export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = 
     protection,
     visibility,
     print,
-    before,
+    place: placeInput,
     ...view
   } = options;
-  if (before !== undefined && (typeof before !== "string" || before === sheetName)) {
+  if ("before" in options) {
     throw new Error(
-      `Sheet '${sheetName}' has before: ${JSON.stringify(before)}. Give the name of another sheet of the workbook.`,
+      `Sheet '${sheetName}' has before: ${JSON.stringify((options as { before?: unknown }).before)}. Write place: { before: "Name" } instead.`,
     );
   }
+  const place = resolveSheetPlace(sheetName, placeInput);
   assertSheetView(sheetName, view);
   if (print) assertSheetPrint(sheetName, print);
   if (visibility !== undefined && !["visible", "hidden", "veryHidden"].includes(visibility)) {
@@ -63,7 +99,7 @@ export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = 
     protection: resolveSheetProtection(protection),
     ...(visibility && visibility !== "visible" ? { state: visibility } : {}),
     ...(print ? { print } : {}),
-    ...(before !== undefined ? { before } : {}),
+    ...(place ? { place } : {}),
   } satisfies ResolvedSheetSetup;
 }
 

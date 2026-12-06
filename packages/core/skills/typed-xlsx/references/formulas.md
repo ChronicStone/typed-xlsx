@@ -276,7 +276,7 @@ const invoices = createExcelSchema<{ currency: string; amount: number }>()
 createWorkbook()
   .sheet("Rates")
   .table("rates", { schema: rates, rows: [{ currency: "USD", toEur: 0.92 }] })
-  .sheet("Invoices", { before: "Rates" })
+  .sheet("Invoices", { place: { before: "Rates" } })
   .table("invoices", {
     schema: invoices,
     rows: [{ currency: "USD", amount: 10 }],
@@ -289,5 +289,5 @@ createWorkbook()
 - `tables.t.summary(c, i)`: a report table's summary row `i`, an Excel table's totals row.
 - `validation: (v, { tables }) => v.list(tables.t.column("name"))` for a dropdown fed by another table; `.error({ style: "warning" | "information" })` softens the alert.
 - `refs.summary(id)` in a summary formula reads an earlier column's summary in the same row.
-- `.sheet(name, { before: "Data" })` shows a sheet declared later as an earlier tab.
+- `.sheet(name, { place: { before: "Data" } })` (or `after`) shows a sheet declared later next to an earlier tab.
 - Streaming: `tables: { rates: ratesTable }` with the streamed tables; declare the reader before committing rows to the table it reads, commit all of that table, then the reader.

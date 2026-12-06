@@ -79,6 +79,7 @@ import {
   resolveSheetSetup,
   type SheetSetupInput,
   type WorkbookDefinedName,
+  type SheetPlace,
 } from "./internal/sheet-setup";
 import {
   writeExcelTableXml,
@@ -455,7 +456,7 @@ interface StreamSheetFinalization {
   state?: SheetVisibility;
   print?: SheetPrintOptions;
   /** Name of the sheet this one's tab comes before. */
-  before?: string;
+  place?: SheetPlace;
 }
 
 function buildPositionedConditionalFormatting(
@@ -1768,7 +1769,7 @@ class StreamSheetBuilder {
       })(),
       tables: new Map(),
     },
-    readonly before?: string,
+    readonly place?: SheetPlace,
   ) {}
 
   async table<
@@ -1967,7 +1968,7 @@ class StreamSheetBuilder {
       blocks: this.blocks.map((block) => ({ ...block })),
       charts: [...this.charts],
       pivots: [...this.pivots],
-      ...(this.before !== undefined ? { before: this.before } : {}),
+      ...(this.place !== undefined ? { place: this.place } : {}),
     };
   }
 
@@ -2075,7 +2076,7 @@ export class StreamWorkbookBuilder {
       this.formulaValues,
       this.timeZone,
       this.crossTables,
-      setup.before,
+      setup.place,
     );
     this.sheets.push(builder);
     return builder;

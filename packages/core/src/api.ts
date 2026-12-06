@@ -258,13 +258,21 @@ type WorkbookStreamTablesField<TSchema extends AnySchemaDefinition, TBound> = [
         tables: TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
       } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
 
-/** `before` takes a sheet declared earlier in the chain. */
-type SheetBeforeOption<TBook> = {
+/**
+ * Where a sheet's tab sits, next to a sheet declared earlier in the chain: right before or right
+ * after it.
+ */
+export type SheetPlace<TSheetName = string> =
+  | { before: TSheetName; after?: never }
+  | { after: TSheetName; before?: never };
+
+/** `place` of a sheet takes a sheet declared earlier in the chain. */
+type SheetPlaceOption<TBook> = {
   /**
-   * Shows this sheet's tab before the tab of an earlier sheet, such as a summary that reads the
-   * data of sheets declared before it: `.sheet("Summary", { before: "Data" })`.
+   * Shows this sheet's tab right before or right after an earlier sheet, such as a summary that
+   * reads the data of sheets declared before it: `.sheet("Summary", { place: { before: "Data" } })`.
    */
-  before?: keyof TBook & string;
+  place?: SheetPlace<keyof TBook & string>;
 };
 
 /**
@@ -469,7 +477,7 @@ export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string
   /** Starts the next sheet of the same workbook. */
   sheet<const TName extends string>(
     name: TName & ChartSheetNameGuard<TName, TBook>,
-    options?: WorkbookSheetOptions & SheetBeforeOption<TBook>,
+    options?: WorkbookSheetOptions & SheetPlaceOption<TBook>,
   ): CoreWorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   toUint8Array(): Promise<Uint8Array>;
   toUint8ArraySync(): Uint8Array;
@@ -566,7 +574,7 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
   /** Starts the next sheet of the same workbook, keeping the tables declared so far. */
   sheet<const TName extends string>(
     name: TName & ChartSheetNameGuard<TName, TBook>,
-    options?: WorkbookSheetOptions & SheetBeforeOption<TBook>,
+    options?: WorkbookSheetOptions & SheetPlaceOption<TBook>,
   ): WorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   /**
    * Builds the file and resolves with its bytes, compressed with `node:zlib` when the runtime has
@@ -680,10 +688,11 @@ export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
 
 export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetViewOptions {
   /**
-   * Shows this sheet's tab before the tab of the sheet with this name, such as a summary that reads
-   * tables streamed before it: `.sheet("Summary", { before: "Data" })`.
+   * Shows this sheet's tab right before or right after another sheet, such as a summary that
+   * reads tables streamed before it: `.sheet("Summary", { place: { before: dataSheet } })`. Give the
+   * sheet's handle, as returned by `workbook.sheet()`, or its name.
    */
-  before?: string;
+  place?: SheetPlace<string | WorkbookSheetStream>;
   protection?: SheetProtectionInput;
   /**
    * `"hidden"` hides the sheet's tab; readers can unhide it from Excel. `"veryHidden"` hides it so
@@ -841,6 +850,8 @@ type TableChartShapeOf<TSchema, TSelection, TInput> = TInput extends { groupBy: 
   : ChartTableShapeOf<TSchema, TSelection>;
 
 export interface WorkbookSheetStream {
+  /** The sheet's name, as given to `workbook.sheet()`. */
+  readonly sheetName: string;
   table<
     TSchema extends AnySchemaDefinition,
     const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
@@ -1352,6 +1363,10 @@ function createWorkbookTableStream<TRow extends object>(
 
 class WorkbookSheetStreamAdapter implements WorkbookSheetStream {
   constructor(private readonly sheetBuilder: ReturnType<StreamWorkbookBuilder["sheet"]>) {}
+
+  get sheetName() {
+    return this.sheetBuilder.sheetName;
+  }
 
   async table<
     TSchema extends AnySchemaDefinition,

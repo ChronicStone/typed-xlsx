@@ -5,7 +5,7 @@ import { expectWorksheetChildOrder, streamWorkbookBytes } from "./support/ooxml-
 import { libreOfficeCsvRows, SOFFICE } from "./support/libreoffice";
 
 // Cross-table formulas (`.uses()`, `tables`) next to the other 6.0 features: grouped rows, column
-// placement, blocks, sheet `before`, print areas, charts, row rules and numeric text. Each was built
+// placement, blocks, sheet `place`, print areas, charts, row rules and numeric text. Each was built
 // on its own branch.
 
 type Order = { region: string; customer: string; postcode: string; qty: number; price: number };
@@ -65,7 +65,7 @@ function bufferedWorkbook() {
       title: "Orders",
       kpis: [{ label: "Qty", value: refs.table("orders").column("qty").sum() }],
     }))
-    .sheet("Summary", { before: "Orders" })
+    .sheet("Summary", { place: { before: "Orders" } })
     .table("kpis", {
       schema: kpis,
       rows: [{ label: "All" }],
@@ -84,7 +84,7 @@ async function streamedWorkbook() {
     kpis: [{ label: "Qty", value: ordersTable.column("qty").sum() }],
   });
   const kpiTable = await workbook
-    .sheet("Summary", { before: "Orders" })
+    .sheet("Summary", { place: { before: "Orders" } })
     .table("kpis", { schema: kpis, tables: { orders: ordersTable } });
   await ordersTable.commit({ rows: orderRows });
   await kpiTable.commit({ rows: [{ label: "All" }] });
@@ -245,7 +245,7 @@ describe("(i) a block above a table that reads another", () => {
   });
 });
 
-describe("(j) sheet `before` with names Excel changes", () => {
+describe("(j) sheet `place` with names Excel changes", () => {
   it("writes every reference with the final sheet name", () => {
     type Sale = { month: string; revenue: number };
     const sales = createExcelSchema<Sale>()
@@ -274,7 +274,7 @@ describe("(j) sheet `before` with names Excel changes", () => {
           title: "Sales",
           kpis: [{ label: "Revenue", value: refs.table("sales").column("revenue").sum() }],
         }))
-        .sheet("Summary", { before: long, print: { area: ["summary"] } })
+        .sheet("Summary", { place: { before: long }, print: { area: ["summary"] } })
         .table("summary", {
           schema: summary,
           rows: [{ label: "All" }],

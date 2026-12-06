@@ -520,12 +520,12 @@ describe("cross-table formulas: buffered", () => {
     expect(storedValues(streamed).get("S!C4")).toBe("0.2");
   }, 60_000);
 
-  it("orders tabs with before, and keeps formulas pointing at the right sheet", async () => {
+  it("orders tabs with place, and keeps formulas pointing at the right sheet", async () => {
     const bytes = await createWorkbook()
       .sheet("Data")
       .table("fx", { schema: reportRates, rows: rateRows })
       .sheet("Other")
-      .sheet("Summary", { before: "Data" })
+      .sheet("Summary", { place: { before: "Data" } })
       .table("o", {
         schema: orderSchema(),
         rows: orderRows,
@@ -542,9 +542,11 @@ describe("cross-table formulas: buffered", () => {
     expect(() =>
       createWorkbook()
         .sheet("A")
-        .sheet("B", { before: "Nope" as never })
+        .sheet("B", { place: { before: "Nope" as never } })
         .toUint8ArraySync(),
-    ).toThrow("Sheet 'B' has before: 'Nope', but the workbook has no sheet named 'Nope'.");
+    ).toThrow(
+      "Sheet 'B' has place: { before: 'Nope' }, but the workbook has no sheet named 'Nope'.",
+    );
   });
 
   it("reads a sheet whose name was cut to 31 characters and de-duplicated", async () => {
@@ -795,7 +797,7 @@ describe("cross-table formulas: streaming", () => {
     const workbook = createWorkbookStream({ tempStorage: "memory" });
     const fx = await workbook.sheet("Rates").table("fx", { schema: reportRates });
     const orders = await workbook
-      .sheet("Orders", { before: "Rates" })
+      .sheet("Orders", { place: { before: "Rates" } })
       .table("orders", { schema: orderSchema(), tables: { rates: fx } });
     await fx.commit({ rows: rateRows.slice(0, 1) });
     await fx.commit({ rows: rateRows.slice(1) });
@@ -808,7 +810,7 @@ describe("cross-table formulas: streaming", () => {
     const buffered = await createWorkbook()
       .sheet("Rates")
       .table("fx", { schema: reportRates, rows: rateRows })
-      .sheet("Orders", { before: "Rates" })
+      .sheet("Orders", { place: { before: "Rates" } })
       .table("orders", {
         schema: orderSchema(),
         rows: orderRows,
@@ -908,5 +910,59 @@ describe("cross-table formulas: limits", () => {
     ).rejects.toThrow(
       "characters once its ranges are written; Excel allows 8,192. Shorten the sheet name of the table it reads, or the formula.",
     );
+  });
+});
+
+describe("sheet place", () => {
+  const tabs = (bytes: Uint8Array) =>
+    [
+      ...readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/workbook.xml").matchAll(
+        /<sheet name="([^"]*)"/g,
+      ),
+    ].map((match) => match[1]);
+
+  it("puts a sheet right before or right after an earlier one", () => {
+    const bytes = createWorkbook()
+      .sheet("Data")
+      .sheet("Notes")
+      .sheet("Summary", { place: { before: "Data" } })
+      .sheet("Appendix", { place: { after: "Data" } })
+      .toUint8ArraySync();
+    expect(tabs(bytes)).toEqual(["Summary", "Data", "Appendix", "Notes"]);
+  });
+
+  it("takes a sheet handle or a name in a stream", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const data = workbook.sheet("Data");
+    await data.table("fx", { schema: reportRates });
+    workbook.sheet("Summary", { place: { before: data } });
+    workbook.sheet("Appendix", { place: { after: "Data" } });
+    expect(tabs(await readStream(workbook.toReadableStream()))).toEqual([
+      "Summary",
+      "Data",
+      "Appendix",
+    ]);
+  });
+
+  it("refuses the top-level before, a missing sheet and a loop", () => {
+    expect(() =>
+      createWorkbook()
+        .sheet("A")
+        .sheet("B", { before: "A" } as never),
+    ).toThrow(`Sheet 'B' has before: "A". Write place: { before: "Name" } instead.`);
+    expect(() =>
+      createWorkbook()
+        .sheet("A")
+        .sheet("B", { place: { after: "Nope" as never } })
+        .toUint8ArraySync(),
+    ).toThrow(
+      "Sheet 'B' has place: { after: 'Nope' }, but the workbook has no sheet named 'Nope'.",
+    );
+    expect(() =>
+      createWorkbook()
+        .sheet("A", { place: { before: "B" } } as never)
+        .sheet("B", { place: { after: "A" } })
+        .toUint8ArraySync(),
+    ).toThrow("the places form a loop");
   });
 });
