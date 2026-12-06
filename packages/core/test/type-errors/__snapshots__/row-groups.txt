@@ -17,7 +17,7 @@ line 118 at pivot({ rows: ["region"], values: { amou
 Property 'pivot' does not exist on type 'GroupedChartTable'.
 
 line 130 at line({ x: "customer", y: "amount" });
-Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice, { id: string; amount: number; customer: string; region: string; issuedOn: Date; }>'.
+Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice, { amount: number; customer: string; id: string; issuedOn: Date; region: string; }>'.
 
 line 135 at count }) => String(count) }],
 Property 'count' does not exist on type 'StreamRowGroupLabelContext<string, unknown>'.

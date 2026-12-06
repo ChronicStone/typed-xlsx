@@ -51,7 +51,7 @@ Argument of type '{ schema: SchemaDefinition<Order, "currency" | "rate", never, 
     Property '"✗ tables binds 'extra', which the schema does not read. It reads: rates"' is missing in type '{ schema: SchemaDefinition<Order, "currency" | "rate", never, never, unknown, "report" & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate"...' but required in type '{ readonly "\u2717 tables binds 'extra', which the schema does not read. It reads: rates": true; }'.
 
 line 210 at tables: ({ refs }) => ({ rates: refs.tab
-Type '({ refs }: { refs: any; }) => { rates: any; }' is not assignable to type '"'tables' is not a table option. Options: autoFilter, context, defaults, groupSubRows, render, rows, schema, select, theme, title​"'.
+Type '({ refs }: { refs: any; }) => { rates: any; }' is not assignable to type '"'tables' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
 line 210 at refs }) => ({ rates: refs.table("fx") })
 Binding element 'refs' implicitly has an 'any' type.

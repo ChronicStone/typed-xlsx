@@ -80,7 +80,7 @@ book().chart("c", ({ refs }) => ({
 }));
 
 book().chart("c", ({ refs }) => ({
-  // @error y: 'region' is not a numeric column. Numeric columns:
+  // @error y: 'region' is not a numeric column. Numeric columns: orders, revenue
   marks: [refs.table("sales").bar({ x: "month", y: "region" })],
 }));
 
