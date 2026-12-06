@@ -1,6 +1,6 @@
 import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
-import { AS_OF, createInvoices } from "../receivables-aging/data";
-import { invoiceSchema } from "../receivables-aging/schema";
+import { AS_OF, createInvoices } from "./data";
+import { invoiceSchema } from "./schema";
 
 /**
  * The open invoices of the receivables example, with a header above the table: a title, the
