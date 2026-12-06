@@ -30,7 +30,7 @@ export function buildDealDeskQuoteReviewWorkbook() {
     })
     .table("approvals", {
       title: "Needs Review",
-      rows: quotes.filter((quote) => quote.discountRate >= 0.14),
+      rows: quotes.filter((quote) => quote.discountRate >= 0.15),
       schema: dealDeskApprovalSchema,
       defaults: {
         header: { preset: "header.accent", style: { fill: { color: "FEE2E2" } } },

@@ -3,7 +3,7 @@
   "domain": "sales",
   "title": "Territory Performance Matrix",
   "description": "Quarterly revenue per territory with one column per region, where the regions come from the export's context, not from the schema, and the total and average still work as formulas.",
-  "developerHook": "Build runtime column layouts without giving up TypeScript safety.",
+  "developerHook": "Region columns come from a .dynamic() column whose list is in the export's context. Total and average use refs.dynamic(), so they cover however many regions there are.",
   "tags": [
     "dynamic-columns",
     "matrix",

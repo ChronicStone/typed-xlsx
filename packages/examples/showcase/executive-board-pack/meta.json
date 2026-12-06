@@ -3,7 +3,7 @@
   "domain": "finance",
   "title": "Executive Board Pack",
   "description": "The customer slide of a board pack, as a workbook: six key accounts with ARR, expansion, seat adoption and health under grouped headers, then the same accounts side by side per region.",
-  "developerHook": "Compose polished multi-sheet stakeholder exports from one reusable typed schema layer.",
+  "developerHook": "Grouped headers come from .group() on the schema. The watchlist and the per-region tables reuse the same schema with select.include and rows filtered in TypeScript.",
   "tags": [
     "board-report",
     "multi-sheet",

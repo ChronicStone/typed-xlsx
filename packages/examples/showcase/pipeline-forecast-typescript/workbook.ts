@@ -62,7 +62,8 @@ export function buildPipelineForecastTypescript() {
             }),
             format: "#,##0",
           },
-          // Things no Excel function gives: distinct accounts, the largest open deal.
+          // Written as plain numbers: a distinct count needs UNIQUE (Excel 365) or a
+          // SUMPRODUCT(1/COUNTIF()) array that recalculates slowly on long lists.
           {
             label: "Accounts",
             value: pipeline.reduce({

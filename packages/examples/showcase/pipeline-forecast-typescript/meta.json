@@ -3,8 +3,12 @@
   "domain": "sales",
   "title": "Pipeline Forecast, Computed in TypeScript",
   "description": "The same Q4 forecast and the same deals as the Excel version, computed in TypeScript as the file is written: grouped by rep, with totals, KPIs and row colors that are plain values.",
-  "developerHook": "Probabilities come in through ctx and a (row, ctx) accessor; subtotals are s.cell reducers; the header KPIs use reduce for what Excel can't do, such as distinct accounts or the largest open deal.",
-  "tags": ["sales", "forecast", "typescript"],
+  "developerHook": "Probabilities come in through ctx and a (row, ctx) accessor; subtotals are s.cell reducers; the header KPIs use reduce for values written as plain numbers, such as distinct accounts or the largest open deal.",
+  "tags": [
+    "sales",
+    "forecast",
+    "typescript"
+  ],
   "features": [
     "(row, ctx) accessors",
     "summary reducers per group",

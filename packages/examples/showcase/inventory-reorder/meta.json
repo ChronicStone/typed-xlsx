@@ -3,7 +3,7 @@
   "domain": "operations",
   "title": "Inventory Reorder Plan",
   "description": "A protected buying sheet: eight weeks of sales with sparklines, weeks of cover and a reorder flag as live formulas, and yellow input cells with dropdowns and limits.",
-  "developerHook": "Hand people a sheet they can safely edit: locked formulas, validated inputs, and statuses that react as they type.",
+  "developerHook": "Weeks of cover and the reorder flag are formulas. The eight sales weeks are a .dynamic() group with a sparkline column over them. Input cells are unlocked, with v.list and v.integer validation; the rest of the sheet is protected.",
   "tags": [
     "operations",
     "workflow",

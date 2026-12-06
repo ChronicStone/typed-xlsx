@@ -54,7 +54,7 @@ async function streamPayroll() {
   return workbook;
 }
 
-/** The file to download: encrypted while it streams out. */
+/** The file to download. encryptWorkbook() reads the whole stream into memory, then encrypts it. */
 export async function buildPayrollRegister() {
   const workbook = await streamPayroll();
   return encryptWorkbook(workbook.toReadableStream(), { password: PASSWORD });

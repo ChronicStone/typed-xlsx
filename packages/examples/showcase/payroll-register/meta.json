@@ -3,7 +3,7 @@
   "domain": "people",
   "title": "Payroll Register, Password to Open",
   "description": "The monthly payroll register: gross to net for 130 employees, grouped by department with subtotals, streamed from the HR system and encrypted so Excel asks for a password.",
-  "developerHook": "createWorkbookStream() commits pages from a cursor, groupBy writes each department as it closes, and encryptWorkbook() takes the stream's toReadableStream() directly.",
+  "developerHook": "createWorkbookStream() commits pages from a cursor and groupBy writes each department as it closes. encryptWorkbook() takes the stream's toReadableStream(), reads it to the end in memory, then encrypts.",
   "tags": [
     "people",
     "payroll",
@@ -42,6 +42,6 @@
     "kind": "stream",
     "accentClass": "artifact-accent-violet",
     "landingEyebrow": "Encryption",
-    "playgroundSummary": "130 employees in six departments, streamed in pages of 25 and encrypted on the way out, so the file never exists unprotected."
+    "playgroundSummary": "130 employees in six departments, streamed in pages of 25, then encrypted in memory, so no unprotected copy is written to disk."
   }
 }

@@ -50,7 +50,8 @@ export function buildHeadcountReport() {
             { label: "FTE", value: people.column("fte").sum(), format: "0.0" },
             { label: "Avg tenure (yrs)", value: people.column("tenure").average(), format: "0.0" },
             { label: "On leave", value: people.column("status").countIf("On leave") },
-            // TypeScript: distinct values Excel 2016 can't count without UNIQUE.
+            // TypeScript: a plain number. In Excel this needs UNIQUE (365 only) or a
+            // SUMPRODUCT(1/COUNTIF()) array, which is slow on long lists.
             {
               label: "Locations",
               value: people.reduce({

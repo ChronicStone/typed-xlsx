@@ -3,7 +3,7 @@
   "domain": "operations",
   "title": "Native Excel Forecast Table",
   "description": "A sales forecast written as a native Excel table: filter buttons, banded rows, structured references in the average-price formula, and a totals row that follows the filter.",
-  "developerHook": "Switch from styled ranges to real Excel tables without changing your mental model.",
+  "developerHook": "The table is written as a native Excel table, so the average-price formula uses structured references and the totals row (sum, max) follows the filter.",
   "tags": [
     "excel-table",
     "forecast",
