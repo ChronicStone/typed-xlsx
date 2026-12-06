@@ -226,6 +226,27 @@ function assertContiguousSource(targetColumnId: string, indexes: number[]) {
   }
 }
 
+/**
+ * Colors of a sparkline without a theme or a style, the default theme's sparkline tokens. Excel
+ * draws no column or win/loss sparkline without a series color, so one is always written.
+ */
+export const DEFAULT_SPARKLINE_COLORS = {
+  series: "2563EB",
+  markers: "2563EB",
+  first: "16A34A",
+  last: "16A34A",
+  high: "16A34A",
+  low: "DC2626",
+  negative: "DC2626",
+  axis: "64748B",
+} as const satisfies Required<SparklineColorSet>;
+
+function definedColors(colors: SparklineColorSet | undefined) {
+  return Object.fromEntries(
+    Object.entries(colors ?? {}).filter(([, color]) => color !== undefined && color !== ""),
+  ) as SparklineColorSet;
+}
+
 function mergeSparklineDefaults(
   defaults: SparklineDefaults | undefined,
   definition: ResolvedSparklineDefinition,
@@ -242,8 +263,9 @@ function mergeSparklineDefaults(
       ...(normalizedDefinition.show ?? {}),
     },
     colors: {
-      ...(normalizedDefaults?.colors ?? {}),
-      ...(normalizedDefinition.colors ?? {}),
+      ...DEFAULT_SPARKLINE_COLORS,
+      ...definedColors(normalizedDefaults?.colors),
+      ...definedColors(normalizedDefinition.colors),
     },
   };
 }

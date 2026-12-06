@@ -143,7 +143,12 @@ import type { CellStyle } from "../styles/types";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
 import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
-import { buildPlannedSummaries, resolveSummaryValue } from "./internal/summaries";
+import {
+  buildPlannedSummaries,
+  measureTrailerCellWidth,
+  resolveSummaryValue,
+  widenColumnForTrailer,
+} from "./internal/summaries";
 import { resolveExcelTableOptions } from "./internal/excel-table";
 import {
   assertSubRowGroupsOwnTheirRows,
@@ -262,6 +267,8 @@ interface StreamTableFinalization {
     headerNote?: HeaderNoteInput;
     sparkline?: ResolvedSparklineDefinition;
     style?: CellStyle;
+    /** The number format every cell of the column shares, for charts. */
+    numFmt?: string;
     totalsStyleIndex?: number;
     width: number;
     hidden?: boolean;
@@ -875,7 +882,15 @@ class StreamTableBuilder<
         const hyperlink = links?.[subRowIndex];
         if (!hyperlink) return;
         const column = this.state.columns[columnIndex]!;
-        if (routeHyperlink(this.hyperlinkBudget, hyperlink, this.sheetName, column.id) === "link") {
+        if (
+          routeHyperlink(
+            this.hyperlinkBudget,
+            hyperlink,
+            this.sheetName,
+            column.id,
+            this.state.committedPhysicalRows + subRowIndex + 1,
+          ) === "link"
+        ) {
           this.state.hyperlinks.push({
             ref: toCellRef(1 + this.state.committedPhysicalRows + subRowIndex, columnIndex),
             target: hyperlink.target,
@@ -966,6 +981,65 @@ class StreamTableBuilder<
     );
   }
 
+  /**
+   * Fits the auto widths to the summary and totals cells. The columns are written before those
+   * rows, so their stored values are worked out here, where only their values matter.
+   */
+  private widenColumnsForTrailers(
+    summaries: PlannedSummaryCell[],
+    totalsRowValue: (columnIndex: number, columnId: string) => CellData,
+  ) {
+    const defaults = this.state.defaults;
+    const widths = this.state.stats.columnWidths;
+    const columnById = new Map(this.state.columns.map((column) => [column.id, column]));
+    for (const summary of summaries) {
+      const column = columnById.get(summary.columnId);
+      const definition = column?.summary?.[summary.summaryIndex];
+      if (!column || !definition) continue;
+      const value = resolveSummaryValue({
+        definition,
+        value: summary.value,
+        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+        rangeStats: this.state.summaryRangeStatsByColumnId.has(column.id)
+          ? () => this.state.summaryRangeStatsByColumnId.get(column.id)!
+          : undefined,
+        formulaContext: {
+          startRow: 1,
+          endRow: this.state.committedPhysicalRows,
+          column: 0,
+          logicalRows: [],
+        },
+      });
+      const style = summary.unstyled
+        ? undefined
+        : withTableCellPadding(
+            defaults,
+            withTableDefaultSummaryStyle(defaults, summary.style),
+            summaryPaddingValue(summary.value),
+          );
+      widenColumnForTrailer(
+        widths,
+        column,
+        measureTrailerCellWidth(value, style, staticColumnNumFmt(column)),
+      );
+    }
+    this.state.columns.forEach((column, columnIndex) => {
+      const totalsRow = this.state.excelTable?.totalsRowColumns[columnIndex]?.totalsRow;
+      if (!totalsRow) return;
+      const value = totalsRowValue(columnIndex, column.id);
+      const style = withTableCellPadding(
+        defaults,
+        withTableDefaultSummaryStyle(defaults, excelTotalsRowCellStyle(column, totalsRow)),
+        value,
+      );
+      widenColumnForTrailer(
+        widths,
+        column,
+        measureTrailerCellWidth(value, style, staticColumnNumFmt(column)),
+      );
+    });
+  }
+
   getFinalization(): StreamTableFinalization {
     if (this.failure) this.assertWritable();
     const summaries = this.finalizeSummaries();
@@ -982,6 +1056,7 @@ class StreamTableBuilder<
         ? totalsRow.label
         : formulaCell("", totalsRowValuesByColumnId.get(columnId));
     };
+    this.widenColumnsForTrailers(summaries, totalsRowValue);
     return {
       tableId: this.state.tableId,
       title: this.state.title,
@@ -1006,6 +1081,7 @@ class StreamTableBuilder<
         headerNote: column.headerNote,
         sparkline: column.sparkline as ResolvedSparklineDefinition | undefined,
         style: typeof column.style === "function" ? undefined : column.style,
+        numFmt: staticColumnNumFmt(column) ?? undefined,
         totalsStyleIndex: this.styles.addStyle(
           withTableCellPadding(
             defaults,

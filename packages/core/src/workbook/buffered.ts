@@ -72,7 +72,10 @@ function collectPlannerHyperlinks<T extends object>(
     row.cells.forEach((cell, columnIndex) => {
       const hyperlink = cell.hyperlink;
       if (!hyperlink) return;
-      if (routeHyperlink(budget, hyperlink, sheetName, cell.columnId) === "link") {
+      if (
+        routeHyperlink(budget, hyperlink, sheetName, cell.columnId, row.physicalRowIndex + 1) ===
+        "link"
+      ) {
         hyperlinks.push({
           ref: toCellRef(row.physicalRowIndex + 1, columnIndex),
           target: hyperlink.target,

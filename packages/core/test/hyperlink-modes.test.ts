@@ -215,30 +215,8 @@ describe('hyperlinks with as: "formula"', () => {
     expect(cell(xml, "A4")).toContain(' t="b"');
   });
 
-  it("splits targets longer than 255 characters into joined literals", async () => {
-    const long = (length: number) => `https://example.com/${"a".repeat(length - 20)}`;
-    const schema = createExcelSchema<{ url: string }>()
-      .column("url", {
-        type: "hyperlink",
-        accessor: () => "go",
-        target: (row) => row.url,
-        as: "formula",
-      })
-      .build();
-    const xml = await formulaSheet(schema, [{ url: long(256) }, { url: long(2_000) }]);
-    const [first, second] = formulaCells(xml).map((match) =>
-      match[2]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&"),
-    );
-    const literals = (formula: string) =>
-      /^HYPERLINK\((.*),"go"\)$/.exec(formula)![1]!.split('"&"');
-    expect(literals(first!).map((part) => part.replaceAll('"', "").length)).toEqual([255, 1]);
-    expect(literals(second!).map((part) => part.replaceAll('"', "").length)).toEqual([
-      255, 255, 255, 255, 255, 255, 255, 215,
-    ]);
-    expect(literals(second!).join("").replaceAll('"', "")).toBe(long(2_000));
-  });
-
-  it("throws when the formula would pass 8,192 characters", () => {
+  it("throws for a target longer than the 255 characters HYPERLINK() reads", () => {
+    // Excel shows #VALUE! for such a formula, even with its parts joined with &.
     const schema = createExcelSchema<{ url: string }>()
       .column("url", {
         type: "hyperlink",
@@ -250,7 +228,26 @@ describe('hyperlinks with as: "formula"', () => {
     expect(() =>
       createWorkbook()
         .sheet("S")
-        .table("t", { schema, rows: [{ url: `https://example.com/${"a".repeat(8_200)}` }] })
+        .table("t", { schema, rows: [{ url: `https://example.com/${"a".repeat(236)}` }] })
+        .toUint8ArraySync(),
+    ).toThrow(
+      /data row 1: the hyperlink target has 256 characters; HYPERLINK\(\) reads at most 255/,
+    );
+  });
+
+  it("throws when the formula would pass 8,192 characters", () => {
+    const schema = createExcelSchema<{ url: string }>()
+      .column("url", {
+        type: "hyperlink",
+        accessor: () => "g".repeat(8_200),
+        target: (row) => row.url,
+        as: "formula",
+      })
+      .build();
+    expect(() =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema, rows: [{ url: "https://example.com/a" }] })
         .toUint8ArraySync(),
     ).toThrow(
       /Column 'url' has a hyperlink whose HYPERLINK\(\) formula would be [\d,]+ characters; Excel allows 8,192/,
