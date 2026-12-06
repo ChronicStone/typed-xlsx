@@ -1430,6 +1430,7 @@ class StreamTableBuilder<
     this.sharedStrings.rollback(checkpoint.sharedStrings);
     this.styles.rollback(checkpoint.styles);
     this.bodyStyles.forgetStylesFrom(checkpoint.styles.xfs);
+    this.grouper?.forgetStylesFrom(checkpoint.styles.xfs);
     this.noteCount = checkpoint.noteCount;
     if (checkpoint.noteAuthors !== undefined) this.notes?.authors.rollback(checkpoint.noteAuthors);
   }

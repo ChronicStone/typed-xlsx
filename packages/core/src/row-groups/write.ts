@@ -34,6 +34,14 @@ export function rowGroupLabelColumn(columns: ReadonlyArray<{ hidden?: boolean }>
 export class RowGroupStyles {
   private readonly cache = new Map<string, number>();
 
+  /**
+   * Forgets the style ids from `xfCount` on, after a rejected stream batch dropped the styles it
+   * added: a later style may take the same id.
+   */
+  forgetStylesFrom(xfCount: number) {
+    for (const [key, index] of this.cache) if (index >= xfCount) this.cache.delete(key);
+  }
+
   constructor(
     private readonly styles: StylesCollector,
     private readonly defaults: TableStyleDefaults | undefined,

@@ -68,6 +68,11 @@ export class StreamRowGrouper<T extends object> {
   private readonly formulaColumns: Set<string>;
   private readonly columnsForWrite: RowGroupColumn[];
 
+  /** See {@link RowGroupStyles.forgetStylesFrom}. */
+  forgetStylesFrom(xfCount: number) {
+    this.params.styles.forgetStylesFrom(xfCount);
+  }
+
   constructor(
     private readonly params: {
       tableId: string;
