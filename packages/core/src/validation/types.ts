@@ -296,10 +296,14 @@ class ValidationBuilderImpl<
   }
 }
 
+/**
+ * A standalone rule to reuse across columns. The defaults fit any schema: a rule that reads no
+ * group and no schema context can be given to a column of any table.
+ */
 export function validation<
   TColumnId extends string = string,
-  TGroupId extends string = string,
-  TTextContext = void,
+  TGroupId extends string = never,
+  TTextContext = unknown,
 >() {
   return new ValidationBuilderImpl<TColumnId, TGroupId, TTextContext>() as ValidationBuilder<
     TColumnId,
