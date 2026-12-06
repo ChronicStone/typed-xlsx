@@ -71,6 +71,7 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 | `rightToLeft`                                   | mirrored sheet for RTL languages                                                                                                                                       |
 | `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `"1F6FEB"`                                                                                                                                      |
 | `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                                                                                     |
+| `place`                                         | `{ before: "Data" }` or `{ after: "Data" }`: show the tab next to an earlier sheet (a stream also takes its handle)                                                    |
 | `print`                                         | page setup, see below                                                                                                                                                  |
 | `protection`                                    | `true` or permissions                                                                                                                                                  |
 

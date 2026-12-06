@@ -383,7 +383,7 @@ export const movements = createExcelSchema<Movement>()
 ## Hierarchies and sections
 
 - **A tree** (categories, an org chart): flatten it depth-first with a `depth` field, and indent the label with `style: ({ row }) => ({ alignment: { indent: row.depth } })`. Bold the parents the same way.
-- **Sections with their own totals** (one block per region, then per customer): `groupBy` on one report table. Each group gets a label row and, with `subtotals: true`, a copy of the schema's summary rows over its records. Summary formulas (`sum`, `average`, `count`, `min`, `max`) are written as `SUBTOTAL()`, so the grand total skips the subtotals and follows filters. Groups fold with Excel's outline buttons (`collapsed: true` writes them folded). Streamed rows must arrive sorted by every level.
+- **Sections with their own totals** (one block per region, then per customer): `groupBy` on one report table. Each group gets a label row and, with `subtotals: true`, a copy of the schema's summary rows over its records. Summary formulas (`sum`, `average`, `count`, `min`, `max`) are written as `SUBTOTAL()`, so the grand total skips the subtotals and follows filters. Groups fold with Excel's outline buttons (`collapsed: true` writes them folded). `subtotalLabel` (a string or `({ key, count, level, ctx }) => string`) replaces the summary's `s.label()` text in that level's subtotal rows, such as `` ({ key }) => `${key} total` ``; the grand total keeps the schema's label, and it needs `subtotals: true`. Streamed rows must arrive sorted by every level.
 - **Separate blocks with their own titles**: one table per section on the same sheet, each with a `title` and summary rows. Tables stack top to bottom.
 - **One sheet per entity** (one tab per customer or preset): loop over the entities and call `.sheet(name).table(...)` for each. Excel limits sheet names to 31 characters: longer names are cut, and a repeated name gets a ` (2)` suffix. Build short unique names yourself so charts, pivots and `#'Sheet'!A1` links can find them.
 
@@ -405,7 +405,12 @@ export function groupedByRegion(rows: Invoice[]) {
       schema: invoices,
       rows,
       groupBy: [
-        { column: "region", sort: "asc", subtotals: true },
+        {
+          column: "region",
+          sort: "asc",
+          subtotals: true,
+          subtotalLabel: ({ key }) => `${key} total`,
+        },
         {
           column: "customer",
           label: ({ key, count }) => `${key} (${count})`,
