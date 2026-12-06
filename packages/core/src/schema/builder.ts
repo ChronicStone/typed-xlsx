@@ -230,7 +230,7 @@ type FormulaLikeReference<TCurrentColumnId extends string, TColumnId extends str
  * - `"auto"` (default): a worksheet hyperlink while the sheet holds fewer than 65,530 of them
  *   (Excel's limit), then a `HYPERLINK()` formula cell.
  * - `"link"`: always a worksheet hyperlink; throws past 65,530 on one sheet.
- * - `"formula"`: always a `HYPERLINK("<target>", <value>)` formula cell, with no limit. A formula
+ * - `"formula"`: always a `HYPERLINK("<target>", <value>)` formula cell, with no count limit; its target must fit HYPERLINK()'s 255 characters. A formula
  *   link has no tooltip and shows rich text as plain text.
  */
 export type HyperlinkMode = "auto" | "link" | "formula";

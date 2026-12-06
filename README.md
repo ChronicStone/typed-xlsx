@@ -39,7 +39,7 @@ npm install typed-xlsx
 
 No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. `await workbook.toUint8Array()` and `await workbook.toBlob()` compress with Node's zlib where it exists and with the Web `CompressionStream` elsewhere, so the file is the same size in every runtime. See [Installation](https://typed-xlsx.chronicstone.dev/getting-started/installation).
 
-Requires Node.js 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later. The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it.
+Requires Node.js 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later with `strictNullChecks` on (it is part of `strict`). The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it.
 
 Upgrading from 5.x? The [v5 to v6 guide](https://typed-xlsx.chronicstone.dev/migration/v5-to-v6) lists each breaking change with the code before and after.
 
@@ -214,6 +214,8 @@ With `strings: "shared"`, 200,000 rows take 2.3 s and peak at 390 MiB. The 500,0
 - Columns shown before or after another one, so a formula column can sit left of the columns it reads (`place: { before | after }`)
 - Sheet tabs in any order, whatever order they are declared in (`.sheet(name, { place })`)
 - Whole-row styles, icon sets
+- No green "number stored as text" triangle on text columns of postcodes, SKUs or phone numbers (`errorIndicator: true` keeps it)
+- Validation alerts that block a wrong value or only warn (`.error({ style })`)
 - Password-to-open encryption (`typed-xlsx/encrypt`)
 
 ## Examples
