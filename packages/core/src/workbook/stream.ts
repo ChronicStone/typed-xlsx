@@ -1,4 +1,8 @@
 import {
+  collectingFutureFunctionNames,
+  futureFunctionDefinedNames,
+} from "../ooxml/future-functions";
+import {
   assertWorkbookProperties,
   serializeDocumentProperties,
   type WorkbookProperties,
@@ -2232,6 +2236,8 @@ export class StreamWorkbookBuilder {
     );
     const workbookSheetDefs: WorkbookSheetEntry[] = [];
     const definedNames: WorkbookDefinedName[] = [];
+    // Filled as the worksheets are written; workbook.xml, written last, declares them.
+    const futureFunctions = new Set<string>();
     const worksheetParts: StreamWorksheetPart[] = [];
     const worksheetRelationshipParts: StreamWorksheetPart[] = [];
     const tableParts: StreamWorksheetPart[] = [];
@@ -2486,7 +2492,7 @@ export class StreamWorkbookBuilder {
       );
       worksheetParts.push({
         path: `xl/worksheets/sheet${worksheetIndex}.xml`,
-        source: worksheetXml,
+        source: collectingFutureFunctionNames(worksheetXml, futureFunctions),
       });
 
       if (
@@ -2510,7 +2516,7 @@ export class StreamWorkbookBuilder {
       tableParts.push(
         ...worksheetTableParts.map((part) => ({
           path: part.path,
-          source: resolveTables(part.xml),
+          source: collectingFutureFunctionNames(resolveTables(part.xml), futureFunctions),
         })),
       );
       if (drawing) {
@@ -2543,16 +2549,18 @@ export class StreamWorkbookBuilder {
     }
 
     const hasFeaturePropertyBag = this.styles.hasFeaturePropertyBag();
-    const parts = [
-      {
-        path: "xl/workbook.xml",
-        source: writeWorkbookXml({
+    const protection = this.protection;
+    async function* workbookXml() {
+      yield encodeXml(
+        writeWorkbookXml({
           sheets: workbookSheetDefs,
-          protection: this.protection,
-          definedNames,
+          protection,
+          definedNames: [...futureFunctionDefinedNames(futureFunctions), ...definedNames],
           pivotCount,
         }),
-      },
+      );
+    }
+    const parts = [
       {
         path: "xl/styles.xml",
         source: this.styles.toXml(),
@@ -2581,6 +2589,8 @@ export class StreamWorkbookBuilder {
       ...pivotParts,
       ...noteParts,
       ...mediaParts,
+      // Last: it lists the newer functions the worksheets call, known once they are written.
+      { path: "xl/workbook.xml", source: workbookXml() },
     ];
 
     await writeXlsxPackageToSink(

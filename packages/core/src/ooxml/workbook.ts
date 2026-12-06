@@ -3,6 +3,7 @@ import { createSharedStringsCollector, writeSharedStringsXml } from "./shared-st
 import { serializeWorksheet } from "./worksheet";
 import { StylesCollector } from "../styles/collector";
 import { formulaText, xmlDocument, xmlElement, xmlSelfClosing, xstring } from "./xml";
+import { collectFutureFunctionNames, futureFunctionDefinedNames } from "./future-functions";
 import type { SheetVisibility } from "../print/types";
 import {
   assertVisibleSheet,
@@ -331,6 +332,12 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       xml: lookupLists.worksheetXml(plan.textOverflow),
     });
   }
+
+  const futureFunctions = new Set<string>();
+  for (const part of [...worksheetParts, ...tableParts]) {
+    collectFutureFunctionNames(part.xml, futureFunctions);
+  }
+  definedNames.unshift(...futureFunctionDefinedNames(futureFunctions));
 
   const featurePropertyBagParts: WorkbookXmlPart[] = styles.hasFeaturePropertyBag()
     ? [
