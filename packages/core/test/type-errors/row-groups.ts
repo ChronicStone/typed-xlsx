@@ -137,7 +137,7 @@ export async function stream() {
 
   await workbook.sheet("Sorted").table("invoices", {
     schema: invoices,
-    // @error sort: Object literal may only specify known properties, and 'sort' does not exist
+    // @error sort: 'sort' is not available on a streamed table: its rows are not kept
     groupBy: [{ column: "customer", sort: "asc" }],
   });
 }

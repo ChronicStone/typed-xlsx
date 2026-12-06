@@ -23,4 +23,4 @@ line 135 at count }) => String(count) }],
 Property 'count' does not exist on type 'StreamRowGroupLabelContext<string, unknown>'.
 
 line 141 at sort: "asc" }],
-Object literal may only specify known properties, and 'sort' does not exist in type 'StreamRowGroupLevel<"customer", string, unknown>'.
+Type '"asc"' is not assignable to type '"'sort' is not available on a streamed table: its rows are not kept, so they must arrive sorted by every groupBy level​"'.

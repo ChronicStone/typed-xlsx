@@ -69,6 +69,8 @@ export interface StreamRowGroupLevel<
 > extends RowGroupLevelBase<TColumnId> {
   /** Text of the group's label row. Default: the key as text, `(blank)` for empty values. */
   label?: (context: StreamRowGroupLabelContext<TKey, TContext>) => string;
+  /** Reported with its reason, rather than as an unknown key: streamed rows are not kept. */
+  sort?: ErrorMessage<"'sort' is not available on a streamed table: its rows are not kept, so they must arrive sorted by every groupBy level">;
 }
 
 /** Excel folds rows in at most 7 outline levels. */
