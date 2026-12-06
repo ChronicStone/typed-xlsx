@@ -5,7 +5,6 @@ import type { CountLine } from "./data";
 const input = { protection: { locked: false }, fill: { color: "#FEF9C3" } } as const;
 
 export const countSchema = createExcelSchema<CountLine>()
-  .column("zone", { accessor: "zone", hidden: true })
   .column("bin", { header: "Bin", accessor: "bin", width: 9, summary: (s) => [s.label("Zone total")] })
   .column("sku", { header: "SKU", accessor: "sku", width: 9 })
   .column("ean", { header: "EAN", accessor: "ean", width: 16 })
@@ -49,6 +48,9 @@ export const countSchema = createExcelSchema<CountLine>()
     summary: (s) => [s.formula("sum")],
   })
   .column("initials", { header: "Counter", accessor: () => "", width: 9, style: input })
+  // Grouping key, hidden: the group label rows show it. Kept last so a header block above
+  // the table never lands on a hidden column.
+  .column("zone", { accessor: "zone", hidden: true })
   .rows({
     // A recount: more than 5 units or 2% off, flagged live as figures are typed in.
     conditionalStyle: (c) =>

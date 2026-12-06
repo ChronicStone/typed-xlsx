@@ -12,7 +12,6 @@ export const servicesSchema = createExcelSchema<CarrierService>()
 /** One line per parcel. The same schema works with createWorkbook() and createWorkbookStream(). */
 export const shipmentsSchema = createExcelSchema<Shipment>()
   .uses({ services: servicesSchema })
-  .column("warehouse", { header: "Warehouse", accessor: "warehouse", hidden: true })
   .column("shipmentId", {
     header: "Shipment",
     accessor: "shipmentId",
@@ -53,4 +52,7 @@ export const shipmentsSchema = createExcelSchema<Shipment>()
     iconSet: { icons: "3-symbols", steps: [1, 2], reverse: true },
     summary: (s) => [s.formula("sum")],
   })
+  // Grouping key, hidden: the group label rows show it. Kept last so a header block above
+  // the table never lands on a hidden column.
+  .column("warehouse", { header: "Warehouse", accessor: "warehouse", hidden: true })
   .build();

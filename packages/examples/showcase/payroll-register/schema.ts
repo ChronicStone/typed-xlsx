@@ -19,7 +19,6 @@ const withholding = (row: Employee, ctx: PayrollContext) =>
  * TypeScript with the month's rates (`ctx`), the way the payroll engine computed it.
  */
 export const payrollSchema = createExcelSchema<Employee, PayrollContext>()
-  .column("department", { header: "Department", accessor: "department", hidden: true })
   .column("employeeNo", {
     header: "Employee no.",
     accessor: "employeeNo",
@@ -72,4 +71,7 @@ export const payrollSchema = createExcelSchema<Employee, PayrollContext>()
     summary: (s) => [s.formula("sum")],
   })
   .column("iban", { header: "Paid to", accessor: (row) => `FR76 •••• ${row.ibanLast4}`, width: 15 })
+  // Grouping key, hidden: the group label rows show it. Kept last so a header block above
+  // the table never lands on a hidden column.
+  .column("department", { header: "Department", accessor: "department", hidden: true })
   .build();

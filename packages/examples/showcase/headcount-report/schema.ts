@@ -21,9 +21,6 @@ export const employeesSchema = createExcelSchema<Employee>()
 
 /** The same people grouped division › department › team, with a subtotal per group. */
 export const orgSchema = createExcelSchema<Employee>()
-  .column("division", { accessor: "division", hidden: true })
-  .column("department", { accessor: "department", hidden: true })
-  .column("team", { accessor: "team", hidden: true })
   .column("name", { header: "Name", accessor: "name", width: 26, summary: (s) => [s.label("Total")] })
   .column("employeeNo", { header: "Employee no.", accessor: "employeeNo", width: 13 })
   .column("location", { header: "Location", accessor: "location", width: 10 })
@@ -42,6 +39,11 @@ export const orgSchema = createExcelSchema<Employee>()
     width: 11,
     summary: (s) => [s.formula("average", { format: "0.0" })],
   })
+  // Grouping key, hidden: the group label rows show it. Kept last so a header block above
+  // the table never lands on a hidden column.
+  .column("division", { accessor: "division", hidden: true })
+  .column("department", { accessor: "department", hidden: true })
+  .column("team", { accessor: "team", hidden: true })
   .build();
 
 /** One line per department, every figure a COUNTIF, SUMIF or AVERAGEIF over the employee list. */

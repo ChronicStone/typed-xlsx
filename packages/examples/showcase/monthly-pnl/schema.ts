@@ -9,9 +9,6 @@ const pct = "+0.0%;[Red]-0.0%;0.0%";
  * TypeScript with the month's rates (`ctx`); the variances are Excel formulas over those columns.
  */
 export const pnlSchema = createExcelSchema<LedgerLine, ConsolidationContext>()
-  // Grouping keys: the group label rows already show them.
-  .column("section", { accessor: "section", hidden: true })
-  .column("department", { accessor: "department", hidden: true })
   .column("account", {
     header: "Account",
     accessor: "account",
@@ -88,4 +85,8 @@ export const pnlSchema = createExcelSchema<LedgerLine, ConsolidationContext>()
       ),
     ],
   })
+  // Grouping keys, hidden: the group label rows show them. Kept last so a header block
+  // above the table never lands on a hidden column.
+  .column("section", { accessor: "section", hidden: true })
+  .column("department", { accessor: "department", hidden: true })
   .build();

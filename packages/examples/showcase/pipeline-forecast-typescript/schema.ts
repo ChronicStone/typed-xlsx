@@ -27,8 +27,6 @@ const total = (value: (row: Opportunity) => number) => ({
  * stage. That is what a snapshot sent to the board needs.
  */
 export const pipelineSchema = createExcelSchema<Opportunity, ForecastContext>()
-  // The grouping key: the group label rows show it.
-  .column("owner", { header: "Owner", accessor: "owner", hidden: true })
   .column("id", { header: "Opportunity", accessor: "id", width: 13, summary: (s) => [s.label("Total")] })
   .column("account", { header: "Account", accessor: "account", width: 28 })
   .column("product", { header: "Product", accessor: "product", width: 16 })
@@ -57,6 +55,9 @@ export const pipelineSchema = createExcelSchema<Opportunity, ForecastContext>()
     width: 12,
   })
   .column("nextStep", { header: "Next step", accessor: "nextStep", width: 30 })
+  // The grouping key, hidden: the group label rows show it. Kept last so the header block
+  // above the table never lands on a hidden column.
+  .column("owner", { header: "Owner", accessor: "owner", hidden: true })
   .rows({
     // Decided in TypeScript, once per row, when the file is written.
     style: ({ row }) =>
