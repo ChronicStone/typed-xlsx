@@ -1683,11 +1683,21 @@ type ColumnValueOfKind<
   ? FormulaColumnValue<TResult>
   : TKind extends "checkbox"
     ? boolean
-    : TKind extends "image" | "image-url" | "sparkline"
-      ? never
-      : TKind extends "badge"
-        ? ColumnCellValue<AccessorValue<T, TAccessor>>
-        : AccessorColumnValue<AccessorValue<T, TAccessor>, TTransformed, TDefault>;
+    : TKind extends "sparkline"
+      ? SparklineColumnValue
+      : TKind extends "image" | "image-url"
+        ? never
+        : TKind extends "badge"
+          ? ColumnCellValue<AccessorValue<T, TAccessor>>
+          : AccessorColumnValue<AccessorValue<T, TAccessor>, TTransformed, TDefault>;
+
+/**
+ * The value type of a sparkline column: it holds no cell value, and the brand lets
+ * `typed-xlsx/core`, which has no sparklines, refuse the schema when it is given to `.table()`.
+ */
+export interface SparklineColumnValue {
+  readonly "~sparkline": true;
+}
 
 type BooleanColumnIdOf<TDef, TId extends string> =
   ColumnKindOf<TDef> extends "checkbox" ? TId : never;

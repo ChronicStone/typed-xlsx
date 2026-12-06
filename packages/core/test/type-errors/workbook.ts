@@ -1,4 +1,5 @@
 import { createExcelSchema, createWorkbook, createWorkbookStream } from "typed-xlsx";
+import { createWorkbook as createCoreWorkbook } from "typed-xlsx/core";
 
 type Sale = {
   month: string;
@@ -272,3 +273,13 @@ book().pivot("p", ({ refs }) =>
   // @error rows: Pivot fields are a list
   refs.table("sales").pivot({ rows: "region", values: { revenue: "sum" } }),
 );
+
+// ── typed-xlsx/core has no sparklines ───────────────────────────────────────
+
+const trend = createExcelSchema<{ jan: number; feb: number }>()
+  .column("jan", { accessor: "jan" })
+  .column("feb", { accessor: "feb" })
+  .column("spark", { type: "sparkline", source: ["jan", "feb"] })
+  .build();
+// @error {: ✗ column 'spark' is a sparkline, which typed-xlsx/core does not include
+createCoreWorkbook().sheet("S").table("t", { schema: trend, rows: [] });

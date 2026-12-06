@@ -10,7 +10,9 @@ import type {
   SchemaDynamicId,
   SchemaGroupId,
   SchemaKind,
+  SchemaColumnValues,
   SchemaTablesOf,
+  SparklineColumnValue,
 } from "./schema/builder";
 import { ExcelTableSchemaBuilder, SchemaBuilder } from "./schema/builder";
 import { BufferedWorkbookBuilder } from "./workbook/buffered";
@@ -445,6 +447,23 @@ export interface CoreWorkbook {
  * the same registry of declared tables, which blocks read through `refs` and the `tables` option
  * binds.
  */
+/** Sparkline columns of a schema: `typed-xlsx/core` has no sparklines, so it refuses them. */
+type SparklineColumnIds<TSchema> = {
+  [K in keyof SchemaColumnValues<TSchema>]: [SchemaColumnValues<TSchema>[K]] extends [never]
+    ? never
+    : SchemaColumnValues<TSchema>[K] extends SparklineColumnValue
+      ? K
+      : never;
+}[keyof SchemaColumnValues<TSchema>] &
+  string;
+type CoreSparklineGuard<TSchema> = [SparklineColumnIds<TSchema>] extends [never]
+  ? unknown
+  : {
+      readonly [
+        P in `✗ column '${SparklineColumnIds<TSchema>}' is a sparkline, which typed-xlsx/core does not include: import createWorkbook from "typed-xlsx"`
+      ]: true;
+    };
+
 export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string = string> {
   table<
     TSchema extends AnySchemaDefinition,
@@ -454,7 +473,8 @@ export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string
     const TBound = unknown,
   >(
     id: TTableId,
-    input: WorkbookTableTablesField<TSchema, TBook, TSheet, TBound> &
+    input: CoreSparklineGuard<TSchema> &
+      WorkbookTableTablesField<TSchema, TBook, TSheet, TBound> &
       WorkbookTableOptions<TSchema, TSelection> &
       ChartTableIdGuard<TTableId, TBook, TSheet> &
       TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {

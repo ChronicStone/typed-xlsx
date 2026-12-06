@@ -165,6 +165,7 @@ value SparklineAxisBound
 value SparklineAxisStyle
 value SparklineAxisType
 value SparklineColorSet
+value SparklineColumnValue
 value SparklineDefaults
 value SparklineDefinition
 value SparklineEmptyCells

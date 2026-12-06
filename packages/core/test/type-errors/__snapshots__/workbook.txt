@@ -1,100 +1,105 @@
-line 56 at freezPane: { rows: 1 } });
+line 57 at freezPane: { rows: 1 } });
 Object literal may only specify known properties, but 'freezPane' does not exist in type 'WorkbookSheetOptions'. Did you mean to write 'freezePane'?
 
-line 59 at titel: "Sales" });
+line 60 at titel: "Sales" });
 Type '"Sales"' is not assignable to type '"'titel' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
-line 62 at totalsRow: true });
+line 63 at totalsRow: true });
 Type 'true' is not assignable to type '"'totalsRow' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
-line 67 at { month: "Jan" }] });
+line 68 at { month: "Jan" }] });
 Type '{ month: string; }' is missing the following properties from type 'Sale': and, closed, orders, region, revenue 2 more.
 
-line 72 at "revenu"] } });
+line 73 at "revenu"] } });
 Type '"revenu"' is not assignable to type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'. Did you mean '"revenue"'?
 
-line 78 at titel: "Revenue",
+line 79 at titel: "Revenue",
 Type '"Revenue"' is not assignable to type '"'titel' is not a chart option. Options: at, axes, colors, legend, marks, size, title​"'.
 
-line 84 at y: "region" })],
+line 85 at y: "region" })],
 Type '"region"' is not assignable to type '"'region' is not a numeric column. Numeric columns: orders, revenue​"'.
 
-line 89 at y: "revenu" })],
+line 90 at y: "revenu" })],
 Type '"revenu"' is not assignable to type '"orders" | "revenue"'. Did you mean '"revenue"'?
 
-line 94 at "region"] })],
+line 95 at "region"] })],
 Type '"region"' is not assignable to type '"'region' is not a numeric column. Numeric columns: orders, revenue​"'.
 
-line 99 at gapp: 10 })],
+line 100 at gapp: 10 })],
 Type 'number' is not assignable to type '"'gapp' is not an option of this mark. Options: axis, color, gap, horizontal, labels, name, series, stack, x, y​"'.
 
-line 104 at "tables").bar({ x: "month", y: "revenue"
+line 105 at "tables").bar({ x: "month", y: "revenue"
 Argument of type '"tables"' is not assignable to parameter of type '"sales"'.
 
-line 111 at month: "sum" } }),
+line 112 at month: "sum" } }),
 Type '"sum"' is not assignable to type '"'month' is not numeric, so it can only be counted (\"count\"). Numeric columns: orders, revenue​"'.
 
-line 116 at revenue: "summ" } }),
+line 117 at revenue: "summ" } }),
 Type '"summ"' is not assignable to type '"average" | "count" | "max" | "min" | "sum"'. Did you mean '"sum"'?
 
-line 121 at "regoin"], values: { revenue: "sum" } })
+line 122 at "regoin"], values: { revenue: "sum" } })
 Type '"regoin"' is not assignable to type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'. Did you mean '"region"'?
 
-line 127 at field: "shippedAt", by: "month" }],
+line 128 at field: "shippedAt", by: "month" }],
 Type '"shippedAt"' is not assignable to type '"'shippedAt' can be blank, and Excel can't group a blank date by year, quarter or month. Give the column a defaultValue, or use a column that always has a date​"'.
 
-line 135 at field: "region", by: "year" }],
+line 136 at field: "region", by: "year" }],
 Type '"region"' is not assignable to type '"'region' is not a date column. Date columns: orderedAt​"'.
 
-line 145 at sorted: "ascending",
+line 146 at sorted: "ascending",
 Type '"ascending"' is not assignable to type '"'sorted' is not a pivot option. Options: at, banded, columns, filters, grandTotalLabel, rows, sort, style, theme, totals, values​"'.
 
-line 191 at titel: "Sales" }));
+line 192 at titel: "Sales" }));
 Type '"Sales"' is not assignable to type '"'titel' is not a block option. Options: fields, kpis, kpisPerRow, logo, place, style, subtitle, theme, title, width​"'.
 
-line 195 at fromat: "0" }],
+line 196 at fromat: "0" }],
 Type '"0"' is not assignable to type '"'fromat' is not a KPI option. Options: format, label, style, value​"'.
 
-line 200 at fromat: "@" }],
+line 201 at fromat: "@" }],
 Type '"@"' is not assignable to type '"'fromat' is not a field option. Options: format, label, style, value​"'.
 
-line 204 at above: "orders" }, title: "x" }));
+line 205 at above: "orders" }, title: "x" }));
 Type '"orders"' is not assignable to type '"sales"'.
 
-line 208 at refs.table("sales").column("region").sum
+line 209 at refs.table("sales").column("region").sum
 The 'this' context of type 'FormulaTableColumn<{ closed: boolean; month: string; orderedAt: Date; orders: number; region: string; revenue: number; shippedAt: AccessorColumnValue<Date | null, never, never>; }, "region", never, never>' is not assignable to method's 'this' of type '"'region' is not a number column, so sum() can't add it up. Use count() or countIf() on it, or sum() on a number column​"'.
 
-line 213 at "revenu").sum() }],
+line 214 at "revenu").sum() }],
 Argument of type '"revenu"' is not assignable to parameter of type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.
 
-line 218 at "tables").column("revenue").sum() }],
+line 219 at "tables").column("revenue").sum() }],
 Argument of type '"tables"' is not assignable to parameter of type '"sales"'.
 
-line 222 at "sales", () => ({ title: "x" }));
+line 223 at "sales", () => ({ title: "x" }));
 Argument of type '"sales"' is not assignable to parameter of type '"sales" & { readonly "\u2717 \"sales\" is already used on this sheet": true; }'.
   Type 'string' is not assignable to type '{ readonly "\u2717 \"sales\" is already used on this sheet": true; }'.
 
-line 230 at month: 1 }] });
+line 231 at month: 1 }] });
 Type 'number' is not assignable to type 'string'.
 
-line 234 at titel: "x",
+line 235 at titel: "x",
 Type '"x"' is not assignable to type '"'titel' is not a chart option. Options: at, axes, colors, legend, marks, size, title​"'.
 
-line 245 at titel: "x",
+line 246 at titel: "x",
 Type '"x"' is not assignable to type '"'titel' is not a block option. Options: fields, kpis, kpisPerRow, logo, place, style, subtitle, theme, title, width​"'.
 
-line 250 at table.column("month").sum() }],
+line 251 at table.column("month").sum() }],
 The 'this' context of type 'FormulaTableColumn<{ closed: boolean; month: string; orderedAt: Date; orders: number; region: string; revenue: number; shippedAt: AccessorColumnValue<Date | null, never, never>; }, "month", never, never>' is not assignable to method's 'this' of type '"'month' is not a number column, so sum() can't add it up. Use count() or countIf() on it, or sum() on a number column​"'.
 
-line 258 at x: 123, y: "revenue" })],
+line 259 at x: 123, y: "revenue" })],
 Type 'number' is not assignable to type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.
 
-line 263 at rows: [], values: { revenue: "sum" } }),
+line 264 at rows: [], values: { revenue: "sum" } }),
 Type 'never[]' is not assignable to type '"A pivot needs at least one row field, such as rows: [\"region\"]​"'.
 
-line 268 at revenue: {} } }),
+line 269 at revenue: {} } }),
 Type '{}' is not assignable to type 'CheckValueOptions<{}, PivotAggregate>'.
   Property 'aggregate' is missing in type '{}' but required in type '{ aggregate: PivotAggregate; }'.
 
-line 273 at rows: "region", values: { revenue: "sum"
+line 274 at rows: "region", values: { revenue: "sum"
 Type '"region"' is not assignable to type '"Pivot fields are a list, such as [\"region\"]​"'.
+
+line 285 at { schema: trend, rows: [] });
+Argument of type '{ rows: never[]; schema: ReportSchemaDefinition<{ feb: number; jan: number; }, "feb" | "jan" | "spark", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "jan", number>, "feb", number>, "spark", SparklineColumnValue>, NoFormulaTables>; }' is not assignable to parameter of type '({ readonly "\u2717 column 'spark' is a sparkline, which typed-xlsx/core does not include: import createWorkbook from \"typed-xlsx\"": true; } & WorkbookReportTableOptions<ReportSchemaDefinition<{ feb: number; jan: number; }, "jan" | ... 1 more ... | "spark", ... 4 more ..., NoFormulaTables>, undefined>) & ValidateK...'.
+  Type '{ rows: never[]; schema: ReportSchemaDefinition<{ feb: number; jan: number; }, "feb" | "jan" | "spark", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "jan", number>, "feb", number>, "spark", SparklineColumnValue>, NoFormulaTables>; }' is not assignable to type '{ readonly "\u2717 column 'spark' is a sparkline, which typed-xlsx/core does not include: import createWorkbook from \"typed-xlsx\"": true; } & WorkbookReportTableInput<ReportSchemaDefinition<{ feb: number; jan: number; }, "feb" | "jan" | "spark", ... 4 more ..., NoFormulaTables>, undefined> & { ...; } & ValidateKey...'.
+    Property '"✗ column 'spark' is a sparkline, which typed-xlsx/core does not include: import createWorkbook from \"typed-xlsx\""' is missing in type '{ rows: never[]; schema: ReportSchemaDefinition<{ feb: number; jan: number; }, "feb" | "jan" | "spark", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "jan", number>, "feb", number>, "spark", SparklineColumnValue>, NoFormulaTables>; }' but required in type '{ readonly "\u2717 column 'spark' is a sparkline, which typed-xlsx/core does not include: import createWorkbook from \"typed-xlsx\"": true; }'.

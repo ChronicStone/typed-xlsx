@@ -68,8 +68,13 @@ describe('"typed-xlsx/core"', () => {
       .column("revenue", { accessor: "revenue" })
       .column("spark", { type: "sparkline", source: ["revenue"] })
       .build();
+    // A type error in TypeScript (see type-errors/workbook.ts); JavaScript callers get this.
     expect(() =>
-      core.createWorkbook().sheet("S").table("t", { schema: withTrend, rows }).toUint8ArraySync(),
+      core
+        .createWorkbook()
+        .sheet("S")
+        .table("t", { schema: withTrend, rows } as never)
+        .toUint8ArraySync(),
     ).toThrow('Sparkline columns are not part of "typed-xlsx/core"');
     const full = createFullWorkbook()
       .sheet("S")

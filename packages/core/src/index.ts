@@ -248,6 +248,7 @@ export type {
   RowStyleContext,
   SchemaBuilder,
   SchemaRowsDefinition,
+  SparklineColumnValue,
 } from "./schema/builder";
 export type { ChartTableShape, ChartTableShapeOf, GroupedChartTableShape } from "./chart/types";
 export type { BlockShape } from "./block/types";
