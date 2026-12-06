@@ -1760,6 +1760,12 @@ export interface SchemaDefinition<
    * always asks for `tables`. Written as a function parameter so the check goes that way only.
    */
   readonly "~tables"?: ((tables: TTables) => void) | undefined;
+  /**
+   * The same check without `strictFunctionTypes`, which makes function parameters bivariant: the
+   * names of the tables read. `"rates"[]` is not assignable to `never[]`, and `any` tables still
+   * accept every schema.
+   */
+  readonly "~reads"?: readonly (keyof TTables)[] | undefined;
 }
 
 export type ReportSchemaDefinition<
