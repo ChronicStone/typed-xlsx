@@ -184,19 +184,128 @@ interface CriteriaTotals {
 const NUMBER_LIKE = /^\s*[+-]?(?:\d[\d\s,.]*|[\d\s,]*\.\d+)(?:e[+-]?\d+)?\s*%?\s*$/i;
 /** A digit next to a date or time separator: `-`, `/`, `:`, `.` or a space. */
 const DATE_SEPARATOR_DIGIT = /\d[\s/\-:.]|[\s/\-:.]\d/;
-const MONTH_NAME =
-  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+/**
+ * Month names Excel may read in a date, in English, French, German, Spanish, Italian, Portuguese
+ * and Dutch, lowercase and without accents. A word counts as a month when it is 3 letters or more
+ * of the start of one of these, so "janv", "févr", "Mär", "dez", "ene", "gen" and "okt" do; a
+ * code that happens to read as one, such as "MAR-12", is taken as a possible date.
+ */
+const MONTH_NAMES = [
+  // English
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  // French
+  "janvier",
+  "fevrier",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "aout",
+  "septembre",
+  "octobre",
+  "novembre",
+  "decembre",
+  // German, with the Austrian "Jänner"
+  "januar",
+  "janner",
+  "februar",
+  "marz",
+  "april",
+  "mai",
+  "juni",
+  "juli",
+  "august",
+  "september",
+  "oktober",
+  "november",
+  "dezember",
+  // Spanish
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "setiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+  // Italian
+  "gennaio",
+  "febbraio",
+  "marzo",
+  "aprile",
+  "maggio",
+  "giugno",
+  "luglio",
+  "agosto",
+  "settembre",
+  "ottobre",
+  "novembre",
+  "dicembre",
+  // Portuguese
+  "janeiro",
+  "fevereiro",
+  "marco",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+  // Dutch
+  "januari",
+  "februari",
+  "maart",
+  "april",
+  "mei",
+  "juni",
+  "juli",
+  "augustus",
+  "september",
+  "oktober",
+  "november",
+  "december",
+];
+const MONTH_WORDS = new Set([
+  // Dutch abbreviates "maart" as "mrt".
+  "mrt",
+  ...MONTH_NAMES.flatMap((name) =>
+    Array.from({ length: name.length - 2 }, (_, index) => name.slice(0, index + 3)),
+  ),
+]);
+function isMonthWord(word: string) {
+  return MONTH_WORDS.has(word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase());
+}
 const TIME_SUFFIX = /^(?:am|pm|a|p)$/i;
 
 /**
  * Text Excel may read as a date or a time: a digit next to a separator, and no letters other than
- * English month names and, right after a digit, am/pm. "Jan-26", "5 Jan", "1-2" and "12:30 pm"
+ * month names (see {@link MONTH_NAMES}) and, right after a digit, am/pm. "Jan-26", "5 Jan", "1-2" and "12:30 pm"
  * are date-like; "P-2611" and "INV-2026-001" are plain text.
  */
 export function textMayReadAsDate(text: string) {
   if (!DATE_SEPARATOR_DIGIT.test(text)) return false;
   for (const word of text.matchAll(/\p{L}+/gu)) {
-    if (MONTH_NAME.test(word[0])) continue;
+    if (isMonthWord(word[0])) continue;
     const before = text.slice(0, word.index).trimEnd();
     if (TIME_SUFFIX.test(word[0]) && /\d$/.test(before)) continue;
     return false;

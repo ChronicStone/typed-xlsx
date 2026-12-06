@@ -912,6 +912,38 @@ describe("subtotalLabel", () => {
     expect(rows.some((row) => Object.values(row.cells).includes("Region total"))).toBe(false);
   });
 
+  // A summary that reads the label cell with refs.summary() sees the text the cell shows.
+  const echo = createExcelSchema<Invoice>()
+    .column("id", { header: "Invoice", accessor: "id", summary: (s) => [s.label("Total")] })
+    .column("customer", { accessor: "customer" })
+    .column("region", { accessor: "region" })
+    .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+    .column("echo", {
+      accessor: () => "",
+      summary: (s) => [s.formula(({ refs }) => refs.summary("id"))],
+    })
+    .build();
+  const regionTotal = [
+    {
+      column: "region",
+      subtotals: true,
+      subtotalLabel: ({ key }: { key: string | null }) => `${key} total`,
+    },
+  ];
+  it.each([
+    ["buffered", async () => buffered(regionTotal, echo)],
+    ["stream", async () => streamed(regionTotal, echo)],
+  ] as const)("refs.summary() reads the subtotal label the cell shows (%s)", async (_, build) => {
+    const rows = sheetRows(unzipWorkbookEntries(await build()));
+    // Header 1, North 2, records 3-5, North subtotal 6, South 7, record 8, subtotal 9, total 10.
+    const cells = (r: number) => rows.find((row) => row.r === r)!.cells;
+    expect(cells(6).A).toBe("North total");
+    expect(cells(6).E).toBe("=A6 → North total");
+    expect(cells(9).E).toBe("=A9 → South total");
+    expect(cells(10).A).toBe("Total");
+    expect(cells(10).E).toBe("=A10 → Total");
+  });
+
   it("throws when subtotalLabel is set without subtotals, or returns no text", () => {
     expect(() => buffered([{ column: "region", subtotalLabel: "Region total" }])).toThrow(
       "Table 't': groupBy[0] ('region') sets subtotalLabel without subtotals: true, so it has no subtotal row to label.",

@@ -187,7 +187,19 @@ export function writeRowGroupSubtotalCells(params: {
         });
   const fallbackLabelColumn =
     labelCells?.length === 0 ? rowGroupLabelColumn(params.columns) : undefined;
+  // What each cell shows, label included, so `refs.summary(id)` reads the same text.
   const valueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+    const columnIndex = params.columns.findIndex((candidate) => candidate.id === columnId);
+    const value = computedValueOf(columnId);
+    if (
+      labelCells?.includes(columnIndex) ||
+      (columnIndex === fallbackLabelColumn && (value === null || value === ""))
+    ) {
+      return subtotalLabel!;
+    }
+    return value;
+  });
+  const computedValueOf = (columnId: string): SummaryResolvedValue | undefined => {
     const columnIndex = params.columns.findIndex((candidate) => candidate.id === columnId);
     const column = params.columns[columnIndex];
     const summary = summaries.get(columnId);
@@ -212,7 +224,7 @@ export function writeRowGroupSubtotalCells(params: {
         ...(params.tables ? { tables: params.tables } : {}),
       },
     });
-  });
+  };
   return params.columns.map((column, columnIndex) => {
     const sheetColumn = params.columnOffset + columnIndex;
     const summary = summaries.get(column.id);
@@ -228,13 +240,7 @@ export function writeRowGroupSubtotalCells(params: {
         params.textOverflow,
       );
     }
-    let value = valueOf(column.id)!;
-    if (
-      labelCells?.includes(columnIndex) ||
-      (columnIndex === fallbackLabelColumn && (value === null || value === ""))
-    ) {
-      value = subtotalLabel!;
-    }
+    const value = valueOf(column.id)!;
     if (summary.conditionalFormatting) {
       params.conditionalFormatting?.(summary.conditionalFormatting, params.row, sheetColumn);
     }

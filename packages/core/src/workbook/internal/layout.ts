@@ -223,6 +223,73 @@ export function layoutSheet<TTable extends LayoutTableLike>(
   };
   bands.forEach(placeBand);
 
+  // A sheet column is hidden only when every table that uses it hides it.
+  let hidden = new Map<number, boolean>();
+  const findHidden = () => {
+    hidden = new Map();
+    for (const item of tableItems) {
+      const start = columnOf(item);
+      item.table.planner.columns.forEach((column, index) => {
+        hidden.set(start + index, (hidden.get(start + index) ?? true) && column.hidden === true);
+      });
+    }
+  };
+  const isHidden = (column: number) => hidden.get(column) === true;
+  /** Visible sheet columns of `[start, start + width)`. */
+  const visibleIn = (start: number, width: number) => {
+    const visible: number[] = [];
+    for (let column = start; column < start + width; column += 1) {
+      if (!isHidden(column)) visible.push(column);
+    }
+    return visible;
+  };
+  /** Sheet columns from `start` that hold `count` visible ones. */
+  const spanOfVisible = (start: number, count: number) => {
+    let width = 0;
+    for (let seen = 0; seen < count; width += 1) {
+      if (!isHidden(start + width)) seen += 1;
+    }
+    return width;
+  };
+
+  // Blocks write in visible columns only: a KPI or field in a hidden column would not show. A
+  // block's column count (its content's, its `width`, or the visible columns of the item it sits
+  // above or below) counts visible columns, so its sheet width also takes the hidden ones among
+  // them. A wider block moves the items after it in its band, which can move hidden columns:
+  // widths are settled again until they stop changing.
+  for (let pass = 0; pass < 8; pass += 1) {
+    findHidden();
+    let changed = false;
+    for (const item of blockItems.values()) {
+      const place = item.block.place;
+      const target =
+        place && (place.side === "above" || place.side === "below")
+          ? byId.get(place.target)
+          : undefined;
+      let count: number;
+      if (target) {
+        const targetVisible = visibleIn(columnOf(target), widthOf(target)).length;
+        if (targetVisible === 0) {
+          throw new Error(
+            `Block "${item.id}" is placed ${place!.side} ${describeItem(target)}, whose columns are all hidden, so it has no visible column to write in. Show one of those columns, or place the block elsewhere.`,
+          );
+        }
+        count = blockColumnCount(item.block, targetVisible);
+      } else {
+        count = blockColumnCount(item.block, undefined);
+      }
+      const width = spanOfVisible(columnOf(item), count);
+      if (width !== item.width) {
+        item.width = width;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+    columns.clear();
+    bands.forEach(placeBand);
+  }
+  findHidden();
+
   // Widths of the sheet columns tables use, which blocks lay their tiles out on.
   const columnWidth = params.columnWidth ?? defaultColumnWidth;
   const sheetWidths = new Map<number, number>();
@@ -234,59 +301,11 @@ export function layoutSheet<TTable extends LayoutTableLike>(
       sheetWidths.set(start + index, Math.max(sheetWidths.get(start + index) ?? 0, width));
     }
   }
-  // A sheet column is hidden only when every table that uses it hides it.
-  const hidden = new Map<number, boolean>();
-  for (const item of tableItems) {
-    const start = columnOf(item);
-    item.table.planner.columns.forEach((column, index) => {
-      hidden.set(start + index, (hidden.get(start + index) ?? true) && column.hidden === true);
-    });
-  }
-  const isHidden = (column: number) => hidden.get(column) === true;
-  /** Visible sheet columns of `[start, start + width)`. */
-  const visibleIn = (start: number, width: number) => {
-    const visible: number[] = [];
-    for (let column = start; column < start + width; column += 1) {
-      if (!isHidden(column)) visible.push(column);
-    }
-    return visible;
-  };
 
-  // Blocks write their content in visible columns only: a KPI or field in a hidden column would
-  // not show. A block above or below an item spans that item's visible columns.
   const grids = new Map<LayoutItem<TTable>, BlockGrid>();
   for (const item of blockItems.values()) {
     const start = columnOf(item);
-    const place = item.block.place;
-    const target =
-      place && (place.side === "above" || place.side === "below")
-        ? byId.get(place.target)
-        : undefined;
-    let visible: number[];
-    if (target) {
-      const targetVisible = visibleIn(columnOf(target), widthOf(target)).length;
-      if (targetVisible === 0) {
-        throw new Error(
-          `Block "${item.id}" is placed ${place!.side} ${describeItem(target)}, whose columns are all hidden, so it has no visible column to write in. Show one of those columns, or place the block elsewhere.`,
-        );
-      }
-      const count = blockColumnCount(item.block, targetVisible);
-      visible = [];
-      for (let column = start; visible.length < count; column += 1) {
-        if (!isHidden(column)) visible.push(column);
-      }
-    } else {
-      visible = visibleIn(start, widthOf(item));
-      if (visible.length === 0) {
-        const under = tableItems.filter((table) => {
-          const tableStart = columnOf(table);
-          return tableStart < start + widthOf(item) && start < tableStart + table.width;
-        });
-        throw new Error(
-          `Block "${item.id}" has no visible column to write in: every column it spans is hidden by ${under.map(describeItem).join(" and ")}. Show one of those columns, or place the block elsewhere.`,
-        );
-      }
-    }
+    const visible = visibleIn(start, item.width);
     const grid = layoutBlockGrid(
       item.block,
       visible.length,
@@ -297,7 +316,6 @@ export function layoutSheet<TTable extends LayoutTableLike>(
       grid,
       visible.map((column) => column - start),
     );
-    item.width = spread.width;
     grids.set(item, spread);
   }
   const heightOf = (item: LayoutItem<TTable>) =>

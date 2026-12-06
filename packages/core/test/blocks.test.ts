@@ -1473,18 +1473,51 @@ describe("sheet blocks: hidden columns", () => {
     await expect(streamed(all)).rejects.toThrow(message);
   });
 
-  it("throws for a block in the flow whose columns a table below hides", () => {
-    const narrow = createExcelSchema<Invoice>()
-      .column("id", { accessor: "id", hidden: true })
-      .build();
-    expect(() =>
-      createWorkbook()
-        .sheet("S")
-        .block("intro", () => ({ title: "Intro" }))
-        .table("t", { schema: narrow, rows })
-        .toUint8ArraySync(),
-    ).toThrow(
-      "Block \"intro\" has no visible column to write in: every column it spans is hidden by table 't'.",
-    );
-  });
+  // Without place, the block takes as many visible columns as its content needs, like a block
+  // placed above a table: the hidden columns of a table below it are skipped, not counted.
+  const flow = {
+    title: "Report",
+    fields: [{ label: "Period", value: "Q1" }],
+    kpis: [
+      { label: "One", value: 1, format: "0" },
+      { label: "Two", value: 2, format: "0" },
+      { label: "Three", value: 3, format: "0" },
+    ],
+  };
+  it.each([
+    [
+      "buffered",
+      async () =>
+        createWorkbook()
+          .sheet("S")
+          .block("intro", () => flow)
+          .table("t", { schema: hiding(["customer", "total"]), rows })
+          .toUint8ArraySync(),
+    ],
+    [
+      "stream",
+      async () => {
+        const workbook = createWorkbookStream({ tempStorage: "memory" });
+        const sheet = workbook.sheet("S");
+        sheet.block("intro", flow);
+        const table = await sheet.table("t", { schema: hiding(["customer", "total"]) });
+        await table.commit({ rows });
+        return readStream(workbook.toReadableStream());
+      },
+    ],
+  ] as const)(
+    "gives a block without place its visible columns over hidden ones below it (%s)",
+    async (_, build) => {
+      const sheet = readSheet(await build());
+      // Columns B and C are hidden: the block's three columns are A, D and E.
+      expect(textAt(sheet, "A1")).toBe("Report");
+      expect(textAt(sheet, "A2")).toBe("Period");
+      expect(textAt(sheet, "D2")).toBe("Q1");
+      expect(["A4", "D4", "E4"].map((ref) => textAt(sheet, ref))).toEqual(["One", "Two", "Three"]);
+      expect(sheet.merges).toEqual(expect.arrayContaining(["A1:E1", "D2:E2"]));
+      for (const ref of ["B1", "C1", "B2", "C2", "B4", "C4", "B5", "C5"]) {
+        expect(textAt(sheet, ref) ?? sheet.cells.get(ref)?.value, ref).toBeUndefined();
+      }
+    },
+  );
 });

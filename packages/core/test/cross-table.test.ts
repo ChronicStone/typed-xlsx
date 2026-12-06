@@ -846,7 +846,7 @@ describe("cross-table criteria and lookup keys over 255 characters", () => {
 });
 
 describe("criteria text that Excel may read as a date", () => {
-  it("treats codes with letters as plain text, and month names and am/pm as dates", () => {
+  it("treats codes with letters as plain text, and month names in 7 languages and am/pm as dates", () => {
     for (const plain of [
       "P-2611",
       "INV-2026-001",
@@ -854,6 +854,9 @@ describe("criteria text that Excel may read as a date", () => {
       "v1.2",
       "Q1 2026",
       "PO-12:30",
+      "SKU-12",
+      "A-1",
+      "Ma-12",
     ]) {
       expect(textMayReadAsDate(plain), plain).toBe(false);
     }
@@ -868,6 +871,27 @@ describe("criteria text that Excel may read as a date", () => {
       "5 SEPT 2026",
       "december 31",
       "3.14",
+      // Other languages Excel reads dates in: French, German, Spanish, Italian, Portuguese, Dutch.
+      "5-janv",
+      "5 janv.",
+      "12-mai",
+      "3-févr",
+      "1 août",
+      "3-Dez",
+      "14 Mär",
+      "2-Jänner",
+      "5-ene",
+      "9 dic",
+      "4-gen",
+      "7 ott",
+      "11-out",
+      "8 okt",
+      "6 mrt",
+      "10-mei",
+      "1-setembro",
+      // Codes that read as a month stay possible dates: no value rather than a wrong one.
+      "MAR-12",
+      "DEC-5",
     ]) {
       expect(textMayReadAsDate(date), date).toBe(true);
     }
