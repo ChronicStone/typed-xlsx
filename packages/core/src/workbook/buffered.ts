@@ -99,16 +99,16 @@ function collectPlannerHyperlinks<T extends object>(
   planner: ReturnType<typeof planRows<T>>,
   budget: SheetHyperlinkBudget,
   sheetName: string,
+  /** A grouped table's input position of each record, which errors name instead of its sheet row. */
+  recordOrder?: readonly number[],
 ): WorksheetHyperlink[] {
   const hyperlinks: WorksheetHyperlink[] = [];
   for (const row of planner.rows) {
+    const dataRow = recordOrder ? recordOrder[row.logicalRowIndex]! + 1 : row.physicalRowIndex + 1;
     row.cells.forEach((cell, columnIndex) => {
       const hyperlink = cell.hyperlink;
       if (!hyperlink) return;
-      if (
-        routeHyperlink(budget, hyperlink, sheetName, cell.columnId, row.physicalRowIndex + 1) ===
-        "link"
-      ) {
+      if (routeHyperlink(budget, hyperlink, sheetName, cell.columnId, dataRow) === "link") {
         hyperlinks.push({
           ref: toCellRef(row.physicalRowIndex + 1, columnIndex),
           target: hyperlink.target,
@@ -293,7 +293,7 @@ function planTable<
     theme: table.theme ?? table.schema.theme,
     summaries,
     storeFormulaValues,
-    hyperlinks: collectPlannerHyperlinks(planner, hyperlinkBudget, sheetName),
+    hyperlinks: collectPlannerHyperlinks(planner, hyperlinkBudget, sheetName, grouped?.order),
     images: collectPlannerImages(planner),
     notes: collectPlannerNotes(planner),
     conditionalFormatting: buildWorksheetConditionalFormatting({

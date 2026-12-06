@@ -293,6 +293,8 @@ export function planRowGroups<T extends object>(params: {
   };
 
   const ordered: T[] = [];
+  /** Input position of each ordered record, so errors can name the record as given. */
+  const order: number[] = [];
   const markersBefore: Array<RowGroupMarker[] | undefined> = [];
   let pending: RowGroupMarker[] = [];
   const groups: PlannedRowGroup[] = [];
@@ -330,6 +332,7 @@ export function planRowGroups<T extends object>(params: {
             pending = [];
           }
           ordered.push(rows[rowIndex]!);
+          order.push(rowIndex);
         }
       }
       pending.push({ kind: "end", group });
@@ -350,7 +353,7 @@ export function planRowGroups<T extends object>(params: {
     markersBefore,
     markersAfter: pending,
   };
-  return { rows: ordered, layout, groups };
+  return { rows: ordered, order, layout, groups };
 }
 
 /** Rows a grouped table adds, as a count, for row limits. */

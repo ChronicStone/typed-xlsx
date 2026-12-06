@@ -1347,7 +1347,10 @@ class StreamTableBuilder<
             hyperlink,
             this.sheetName,
             column.id,
-            this.state.committedPhysicalRows + subRowIndex + 1,
+            // A grouped table's sheet rows include its label and subtotal rows: name the record.
+            this.grouper
+              ? this.state.committedLogicalRows + 1
+              : this.state.committedPhysicalRows + subRowIndex + 1,
           ) === "link"
         ) {
           this.state.hyperlinks.push({

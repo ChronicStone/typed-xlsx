@@ -68,3 +68,45 @@ describe("cell hyperlink targets over Excel's 2,079 characters", () => {
     expect(() => buffered("auto", url(2079))).not.toThrow();
   });
 });
+
+describe("errors in a grouped table name the record as given", () => {
+  type Linked = { id: string; g: string; url: string };
+  const linked = createExcelSchema<Linked>()
+    .column("id", { accessor: "id", hyperlink: ({ row }) => ({ target: row.url }) })
+    .column("g", { accessor: "g" })
+    .build();
+  // The 5th record has the target that is too long.
+  const records = Array.from({ length: 6 }, (_, i) => ({
+    id: `r${i}`,
+    g: `G${Math.floor(i / 2)}`,
+    url: i === 4 ? url(2080) : "https://example.com",
+  }));
+
+  it.each([
+    ["no groupBy", undefined],
+    ["groupBy", [{ column: "g" }]],
+    ["groupBy, sorted descending", [{ column: "g", sort: "desc" }]],
+  ] as const)("buffered, %s: data row 5", (_, groupBy) => {
+    expect(() =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", {
+          schema: linked,
+          rows: records,
+          ...(groupBy ? { groupBy: [...groupBy] } : {}),
+        })
+        .toUint8ArraySync(),
+    ).toThrow("Sheet 'S', column 'id', data row 5:");
+  });
+
+  it("stream, groupBy: data row 5", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook
+      .sheet("S")
+      .table("t", { schema: linked, groupBy: [{ column: "g" }] });
+    await expect(table.commit({ rows: records })).rejects.toThrow(
+      "Sheet 'S', column 'id', data row 5:",
+    );
+    await workbook.dispose();
+  });
+});
