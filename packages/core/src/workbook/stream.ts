@@ -376,7 +376,11 @@ interface StreamTableFinalization {
   conditionalFormatting: import("../styles/conditional-runtime").WorksheetConditionalFormattingBlock[];
   dataValidations: import("../validation/runtime").WorksheetDataValidation[];
   planner: {
-    columns: Array<{ id: string; groupPath: Array<{ id: string; headerLabel: string }> }>;
+    columns: Array<{
+      id: string;
+      groupPath: Array<{ id: string; headerLabel: string }>;
+      hidden?: boolean;
+    }>;
     merges: PlannedMergeRange[];
     rows: { length: number };
     stats: {
@@ -1750,6 +1754,7 @@ class StreamTableBuilder<
         columns: this.state.columns.map((column) => ({
           id: column.id,
           groupPath: column.groupPath,
+          ...(column.hidden ? { hidden: true } : {}),
         })),
         merges: [...this.state.merges],
         rows: { length: this.state.committedPhysicalRows },

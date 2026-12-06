@@ -254,7 +254,7 @@ export function renderSheetBlocks(params: {
     if (block.logo) {
       rendered.images.push({
         row: rowOffset,
-        column: columnOffset,
+        column: columnOffset + (grid.logo?.col ?? 0),
         data: block.logo.data,
         mediaType: block.logo.mediaType,
         ...(block.logo.alt ? { alt: block.logo.alt } : {}),

@@ -10,6 +10,7 @@ import {
   blockColumnCount,
   defaultBlockPartStyles,
   layoutBlockGrid,
+  spreadBlockGrid,
   type BlockGrid,
 } from "../../block/grid";
 
@@ -22,7 +23,11 @@ export interface LayoutTableLike {
   title?: string | RichText;
   render?: { groupHeaders?: boolean };
   planner: {
-    columns: Array<{ id: string; groupPath?: Array<{ id: string; headerLabel: string }> }>;
+    columns: Array<{
+      id: string;
+      groupPath?: Array<{ id: string; headerLabel: string }>;
+      hidden?: boolean;
+    }>;
     merges: PlannedMergeRange[];
     /** Only the body row count is read. */
     rows: { length: number };
@@ -229,18 +234,71 @@ export function layoutSheet<TTable extends LayoutTableLike>(
       sheetWidths.set(start + index, Math.max(sheetWidths.get(start + index) ?? 0, width));
     }
   }
+  // A sheet column is hidden only when every table that uses it hides it.
+  const hidden = new Map<number, boolean>();
+  for (const item of tableItems) {
+    const start = columnOf(item);
+    item.table.planner.columns.forEach((column, index) => {
+      hidden.set(start + index, (hidden.get(start + index) ?? true) && column.hidden === true);
+    });
+  }
+  const isHidden = (column: number) => hidden.get(column) === true;
+  /** Visible sheet columns of `[start, start + width)`. */
+  const visibleIn = (start: number, width: number) => {
+    const visible: number[] = [];
+    for (let column = start; column < start + width; column += 1) {
+      if (!isHidden(column)) visible.push(column);
+    }
+    return visible;
+  };
+
+  // Blocks write their content in visible columns only: a KPI or field in a hidden column would
+  // not show. A block above or below an item spans that item's visible columns.
   const grids = new Map<LayoutItem<TTable>, BlockGrid>();
   for (const item of blockItems.values()) {
     const start = columnOf(item);
-    grids.set(
-      item,
-      layoutBlockGrid(
-        item.block,
-        widthOf(item),
-        (column) => sheetWidths.get(start + column),
-        item.block.partStyles ?? defaultBlockPartStyles(),
-      ),
+    const place = item.block.place;
+    const target =
+      place && (place.side === "above" || place.side === "below")
+        ? byId.get(place.target)
+        : undefined;
+    let visible: number[];
+    if (target) {
+      const targetVisible = visibleIn(columnOf(target), widthOf(target)).length;
+      if (targetVisible === 0) {
+        throw new Error(
+          `Block "${item.id}" is placed ${place!.side} ${describeItem(target)}, whose columns are all hidden, so it has no visible column to write in. Show one of those columns, or place the block elsewhere.`,
+        );
+      }
+      const count = blockColumnCount(item.block, targetVisible);
+      visible = [];
+      for (let column = start; visible.length < count; column += 1) {
+        if (!isHidden(column)) visible.push(column);
+      }
+    } else {
+      visible = visibleIn(start, widthOf(item));
+      if (visible.length === 0) {
+        const under = tableItems.filter((table) => {
+          const tableStart = columnOf(table);
+          return tableStart < start + widthOf(item) && start < tableStart + table.width;
+        });
+        throw new Error(
+          `Block "${item.id}" has no visible column to write in: every column it spans is hidden by ${under.map(describeItem).join(" and ")}. Show one of those columns, or place the block elsewhere.`,
+        );
+      }
+    }
+    const grid = layoutBlockGrid(
+      item.block,
+      visible.length,
+      (index) => sheetWidths.get(visible[index]!),
+      item.block.partStyles ?? defaultBlockPartStyles(),
     );
+    const spread = spreadBlockGrid(
+      grid,
+      visible.map((column) => column - start),
+    );
+    item.width = spread.width;
+    grids.set(item, spread);
   }
   const heightOf = (item: LayoutItem<TTable>) =>
     item.kind === "table" ? getTableHeight(item.table) : grids.get(item)!.height;
@@ -277,6 +335,10 @@ export function layoutSheet<TTable extends LayoutTableLike>(
       };
     }),
   };
+}
+
+function describeItem<TTable>(item: LayoutItem<TTable>) {
+  return item.kind === "table" ? `table '${item.id}'` : `block "${item.id}"`;
 }
 
 export function layoutTables<TTable extends LayoutTableLike>(params: SheetLayoutParams<TTable>) {

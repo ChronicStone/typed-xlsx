@@ -40,8 +40,28 @@ export interface BlockGrid {
   cells: BlockGridCell[];
   /** Widths of the columns no table uses, which the block sizes itself. By block column. */
   ownedWidths: Map<number, number>;
-  /** The logo sits on the first row, in the first column. */
-  logo?: { widthPx: number; heightPx: number };
+  /** The logo sits on the first row, in the first visible column (`col`, 0 by default). */
+  logo?: { widthPx: number; heightPx: number; col?: number };
+}
+
+/**
+ * Puts a grid laid out on a block's visible columns onto its sheet columns: `columns[i]` is the
+ * block column (from its first, hidden ones included) of visible column `i`. A cell starts on a
+ * visible column; one that spans several is merged over the hidden columns between them.
+ */
+export function spreadBlockGrid(grid: BlockGrid, columns: readonly number[]): BlockGrid {
+  const at = (index: number) => columns[index]!;
+  return {
+    ...grid,
+    width: at(columns.length - 1) + 1,
+    cells: grid.cells.map((cell) =>
+      cell.span === 0
+        ? { ...cell, col: at(cell.col) }
+        : { ...cell, col: at(cell.col), span: at(cell.col + cell.span - 1) - at(cell.col) + 1 },
+    ),
+    ownedWidths: new Map([...grid.ownedWidths].map(([column, width]) => [at(column), width])),
+    ...(grid.logo ? { logo: { ...grid.logo, col: at(0) } } : {}),
+  };
 }
 
 const BASE_FONT_SIZE = 11;

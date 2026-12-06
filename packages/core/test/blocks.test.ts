@@ -1335,3 +1335,156 @@ describe("sheet blocks: values computed in TypeScript with reduce()", () => {
     expect(build(core.createWorkbook as never)).toEqual(build(createWorkbook));
   });
 });
+
+describe("sheet blocks: hidden columns", () => {
+  type Column = "id" | "customer" | "total" | "issuedAt";
+  const hiding = (hidden: Column[]) =>
+    createExcelSchema<Invoice>()
+      .column("id", { header: "Invoice", accessor: "id", hidden: hidden.includes("id") })
+      .column("customer", {
+        header: "Customer",
+        accessor: "customer",
+        hidden: hidden.includes("customer"),
+      })
+      .column("total", { header: "Total", accessor: "total", hidden: hidden.includes("total") })
+      .column("issuedAt", {
+        header: "Issued",
+        accessor: "issuedAt",
+        hidden: hidden.includes("issuedAt"),
+      })
+      .build();
+  const spec = (total: any) => ({
+    place: { above: "t" } as const,
+    title: "Report",
+    fields: [{ label: "Period", value: "Q1" }],
+    kpis: [
+      { label: "Total", value: total, format: "#,##0.00" },
+      { label: "Invoices", value: 3 },
+    ],
+  });
+  const buffered = (hidden: Column[]) =>
+    createWorkbook()
+      .sheet("S")
+      .table("t", { schema: hiding(hidden), rows })
+      .block("head", ({ refs }) => spec(refs.table("t").column("total").sum()))
+      .toUint8ArraySync();
+  async function streamed(hidden: Column[]) {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: hiding(hidden) });
+    sheet.block("head", spec(table.column("total").sum()));
+    await table.commit({ rows });
+    return readStream(workbook.toReadableStream());
+  }
+  /** The block's rows: everything above the table's header, which follows a gap row. */
+  function blockContent(bytes: Uint8Array) {
+    const sheet = readSheet(bytes);
+    const hiddenColumns = [...sheet.xml.matchAll(/<col min="(\d+)"[^>]*hidden="1"/g)].map(
+      ([, column]) => String.fromCharCode(64 + Number(column)),
+    );
+    const header = [...sheet.cells.values()].find((cell) => cell.text === "Issued")!;
+    const headerRow = Number(/\d+/.exec(header.ref)![0]);
+    const filled = [...sheet.cells.values()]
+      .filter((cell) => Number(/\d+/.exec(cell.ref)![0]) < headerRow - 1)
+      .filter((cell) => cell.text !== undefined || cell.formula !== undefined || cell.value)
+      .map((cell) => `${cell.ref}=${cell.text ?? cell.formula ?? cell.value}`);
+    const merges = sheet.merges.filter((merge) => Number(/\d+/.exec(merge)![0]) < headerRow - 1);
+    return { hiddenColumns, filled, merges };
+  }
+
+  it.each([
+    [
+      "the first column",
+      ["id"] as Column[],
+      {
+        hiddenColumns: ["A"],
+        filled: [
+          "B1=Report",
+          "B2=Period",
+          "C2=Q1",
+          "B4=Total",
+          "C4=Invoices",
+          "B5=SUM('S'!$C$8:$C$10)",
+          "C5=3",
+        ],
+        merges: ["B1:D1", "C2:D2"],
+      },
+    ],
+    [
+      "a middle column",
+      ["customer"] as Column[],
+      {
+        hiddenColumns: ["B"],
+        filled: [
+          "A1=Report",
+          "A2=Period",
+          "C2=Q1",
+          "A4=Total",
+          "C4=Invoices",
+          "A5=SUM('S'!$C$8:$C$10)",
+          "C5=3",
+        ],
+        merges: ["A1:D1", "C2:D2"],
+      },
+    ],
+    [
+      "the last two columns",
+      ["total", "issuedAt"] as Column[],
+      {
+        hiddenColumns: ["C", "D"],
+        filled: [
+          "A1=Report",
+          "A2=Period",
+          "B2=Q1",
+          "A4=Total",
+          "B4=Invoices",
+          "A5=SUM('S'!$C$8:$C$10)",
+          "B5=3",
+        ],
+        merges: ["A1:B1"],
+      },
+    ],
+  ])("writes nothing in hidden columns when the table hides %s", async (_, hidden, expected) => {
+    const fromBuffered = blockContent(buffered(hidden));
+    expect(fromBuffered).toEqual(expected);
+    // The streamed table writes the same block.
+    expect(blockContent(await streamed(hidden))).toEqual(expected);
+  });
+
+  it("anchors the logo in the first visible column", () => {
+    const bytes = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: hiding(["id"]), rows })
+      .block("head", () => ({
+        place: { above: "t" },
+        logo: { data: png(120, 40), height: 30 },
+        title: "Report",
+      }))
+      .toUint8ArraySync();
+    const drawing = readSheet(bytes).entries.get("xl/drawings/drawing1.xml")!;
+    expect(drawing).toMatch(/<xdr:from><xdr:col>1<\/xdr:col>/);
+  });
+
+  it("throws, naming the block and the table, when every column of the table is hidden", async () => {
+    const all: Column[] = ["id", "customer", "total", "issuedAt"];
+    const message =
+      "Block \"head\" is placed above table 't', whose columns are all hidden, so it has no visible column to write in.";
+    expect(() => buffered(all)).toThrow(message);
+    await expect(streamed(all)).rejects.toThrow(message);
+  });
+
+  it("throws for a block in the flow whose columns a table below hides", () => {
+    const narrow = createExcelSchema<Invoice>()
+      .column("id", { accessor: "id", hidden: true })
+      .build();
+    expect(() =>
+      createWorkbook()
+        .sheet("S")
+        .block("intro", () => ({ title: "Intro" }))
+        .table("t", { schema: narrow, rows })
+        .toUint8ArraySync(),
+    ).toThrow(
+      "Block \"intro\" has no visible column to write in: every column it spans is hidden by table 't'.",
+    );
+  });
+});
