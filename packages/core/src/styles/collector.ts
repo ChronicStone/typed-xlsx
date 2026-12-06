@@ -372,6 +372,9 @@ export class StylesCollector {
   }
 
   private addFill(fill?: FillStyle) {
+    // A fill without a color is Excel's default fill: a second "none" entry would read as an
+    // explicit fill and hide the banding of native table styles.
+    if (!fill?.color) return 0;
     const key = fillKey(fill);
     const existing = this.fillMap.get(key);
     if (existing !== undefined) return existing;

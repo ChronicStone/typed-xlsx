@@ -32,6 +32,16 @@ describe("table body styles", () => {
 });
 
 describe("styles collector", () => {
+  it("writes cells without a fill color on Excel's default fill, so table styles show through", () => {
+    const collector = new StylesCollector();
+    collector.addStyle({ border: { top: { style: "thin" } }, alignment: { horizontal: "left" } });
+    collector.addStyle({ fill: {}, numFmt: "0%" });
+    const xml = collector.toXml();
+    // the two reserved fills only: no second "none" fill that would override table banding
+    expect(xml).toContain('<fills count="2">');
+    expect(xml).not.toMatch(/<xf [^>]*fillId="[1-9]/);
+  });
+
   it("refuses styles that would be missing from an already written styles.xml", () => {
     const collector = new StylesCollector();
     const known = { fill: { color: { rgb: "FEE2E2" } } };
