@@ -1,0 +1,38 @@
+{
+  "id": "cycle-count-sheet",
+  "domain": "operations",
+  "title": "Warehouse Cycle Count Sheet",
+  "description": "The sheet a warehouse prints for a stock count: one page per zone, the expected quantity per bin, yellow cells to key the counts back in, and variances that turn red when a bin needs a recount.",
+  "developerHook": "groupBy with pageBreak gives each zone its own printed page, under a print area that names the header block and the table; the sheet is protected except the input cells.",
+  "tags": ["operations", "inventory", "printing"],
+  "features": [
+    "a printed page per group",
+    "print area by id",
+    "protected sheet with input cells",
+    "conditional row styles",
+    "numbers stored as text",
+    "header block KPIs"
+  ],
+  "covers": [
+    "group-subtotals",
+    "group-page-break",
+    "print-area",
+    "block-header",
+    "kpi-formula",
+    "row-conditional",
+    "numeric-text",
+    "validation",
+    "hex-colors",
+    "computed-excel"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/cycle-count-sheet.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "workflow",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Printing",
+    "playgroundSummary": "48 bins in four zones, each zone on its own printed page. SKUs and EAN barcodes are text without Excel's green triangle; the counted column is the only place a counter can type."
+  }
+}
