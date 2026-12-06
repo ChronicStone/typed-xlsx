@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { SHOWCASE_DOMAINS, SHOWCASE_FEATURES, type ShowcaseFeatureKey } from "typed-xlsx-examples";
 import {
   getArtifactCatalog,
   getArtifactWorkbookUrl,
@@ -75,34 +76,87 @@ onMounted(() => {
 });
 onBeforeUnmount(() => timer && clearTimeout(timer));
 
-/* ---------- catalog ---------- */
+/* ---------- catalog: grouped by domain, filtered by domain and feature ---------- */
 const has = (a: ArtifactCatalogEntry, ...features: string[]) =>
   features.some((f) => a.features.includes(f));
-const FILTERS: Array<{ key: string; label: string; test: (a: ArtifactCatalogEntry) => boolean }> = [
-  { key: "all", label: "All", test: () => true },
-  { key: "buffered", label: "Buffered", test: (a) => !has(a, "createWorkbookStream") },
-  { key: "streaming", label: "Streaming", test: (a) => has(a, "createWorkbookStream") },
-  { key: "table", label: "Excel table", test: (a) => has(a, "excel-table mode") },
-  { key: "subrows", label: "Sub-rows", test: (a) => has(a, "sub-row expansion") },
-  {
-    key: "renderers",
-    label: "Renderers",
-    test: (a) =>
-      has(a, "badge renderer", "image columns", "sparkline renderer", "renderer columns"),
-  },
-  {
-    key: "workflow",
-    label: "Workflow",
-    test: (a) => has(a, "validation DSL", "sheet protection", "conditional styles"),
-  },
-];
-const filter = ref("all");
+const route = useRoute();
+const router = useRouter();
 const { $posthog } = useNuxtApp();
-const activeTest = computed(() => FILTERS.find((f) => f.key === filter.value)!.test);
-function selectFilter(filterKey: string) {
-  filter.value = filterKey;
-  $posthog?.capture("artifact_catalog_filtered", { filter: filterKey });
+
+const DOMAIN_KEYS = new Set<string>(SHOWCASE_DOMAINS.map((d) => d.key));
+const domain = computed(() => {
+  const q = String(route.query.domain ?? "");
+  return DOMAIN_KEYS.has(q) ? q : "all";
+});
+const feature = computed(() => {
+  const q = String(route.query.feature ?? "");
+  return q in SHOWCASE_FEATURES ? (q as ShowcaseFeatureKey) : "";
+});
+const filtering = computed(() => domain.value !== "all" || feature.value !== "");
+
+function setFilter(next: { domain?: string; feature?: string }) {
+  const d = next.domain ?? domain.value;
+  const f = next.feature ?? feature.value;
+  void router.replace({
+    query: { ...(d !== "all" ? { domain: d } : {}), ...(f ? { feature: f } : {}) },
+  });
+  $posthog?.capture("artifact_catalog_filtered", { domain: d, feature: f || "all" });
 }
+
+const covers = (a: ArtifactCatalogEntry, key: string) =>
+  (a.covers as readonly string[]).includes(key);
+const inDomain = (a: ArtifactCatalogEntry, key: string) => key === "all" || a.domain === key;
+
+/** Domain buttons count the examples that also match the chosen feature. */
+const domainCounts = computed(() => {
+  const pool = catalog.filter((a) => !feature.value || covers(a, feature.value));
+  return [
+    { key: "all", label: "All", count: pool.length },
+    ...SHOWCASE_DOMAINS.map((d) => ({
+      key: d.key,
+      label: d.label,
+      count: pool.filter((a) => a.domain === d.key).length,
+    })),
+  ];
+});
+
+/** The feature picker groups its options and counts them in the chosen domain. */
+const featureGroups = computed(() => {
+  const pool = catalog.filter((a) => inDomain(a, domain.value));
+  const groups = new Map<string, Array<{ key: string; label: string; count: number }>>();
+  for (const [key, def] of Object.entries(SHOWCASE_FEATURES)) {
+    const list = groups.get(def.group) ?? [];
+    list.push({ key, label: def.label, count: pool.filter((a) => covers(a, key)).length });
+    groups.set(def.group, list);
+  }
+  return [...groups].map(([label, options]) => ({ label, options }));
+});
+const featureLabel = computed(() =>
+  feature.value ? SHOWCASE_FEATURES[feature.value].label : "",
+);
+const domainLabel = (key: string) => SHOWCASE_DOMAINS.find((d) => d.key === key)?.label ?? key;
+
+type Card = { a: ArtifactCatalogEntry; thumb: ReturnType<typeof getWorkbookThumb> };
+const toCard = (a: ArtifactCatalogEntry): Card => ({ a, thumb: getWorkbookThumb(a.id) });
+
+/** Unfiltered: one section per domain; the kitchen sink has its own drawer below. */
+const sections = SHOWCASE_DOMAINS.map((d) => ({
+  ...d,
+  cards: others.filter((a) => a.domain === d.key).map(toCard),
+})).filter((section) => section.cards.length);
+
+const results = computed(() =>
+  catalog
+    .filter((a) => inDomain(a, domain.value) && (!feature.value || covers(a, feature.value)))
+    .map(toCard),
+);
+const resultLine = computed(() => {
+  const n = results.value.length;
+  const what = `${n} example${n === 1 ? "" : "s"}`;
+  const where = domain.value === "all" ? "" : ` in ${domainLabel(domain.value)}`;
+  return feature.value ? `${what}${where} show ${featureLabel.value.toLowerCase()}` : `${what}${where}`;
+});
+
 function trackWorkbookDownload() {
   $posthog?.capture("workbook_downloaded", {
     artifact_id: "kitchen-sink",
@@ -117,7 +171,7 @@ const kindLabel = (a: ArtifactCatalogEntry) => {
   if (has(a, "image columns")) return 'type: "image"';
   return "createWorkbook()";
 };
-const cards = others.map((a) => ({ a, thumb: getWorkbookThumb(a.id) }));
+const sheetCount = (a: ArtifactCatalogEntry) => a.inspectSummary?.sheetNames.length ?? 1;
 const tourThumb = getWorkbookThumb("kitchen-sink");
 </script>
 
@@ -132,58 +186,146 @@ const tourThumb = getWorkbookThumb("kitchen-sink");
       </p>
     </section>
 
-    <section class="wrap cat">
+    <section id="examples" class="wrap cat">
       <div class="cat-head">
-        <h2 class="h3">Real-world reports</h2>
-        <div class="filters" role="group" aria-label="Filter exports">
-          <button
-            v-for="f in FILTERS"
-            :key="f.key"
-            type="button"
-            :class="{ on: filter === f.key }"
-            :aria-pressed="filter === f.key"
-            @click="selectFilter(f.key)"
-          >
-            {{ f.label }} <span>{{ others.filter(f.test).length }}</span>
-          </button>
+        <h2 class="h3">Reports by team</h2>
+        <div class="tools">
+          <div class="filters" role="group" aria-label="Show examples from">
+            <button
+              v-for="d in domainCounts"
+              :key="d.key"
+              type="button"
+              :class="{ on: domain === d.key }"
+              :aria-pressed="domain === d.key"
+              :disabled="d.count === 0 && domain !== d.key"
+              @click="setFilter({ domain: d.key })"
+            >
+              {{ d.label }} <span>{{ d.count }}</span>
+            </button>
+          </div>
+          <label class="pick">
+            <span class="pick-l">Feature</span>
+            <select
+              :value="feature"
+              @change="setFilter({ feature: ($event.target as HTMLSelectElement).value })"
+            >
+              <option value="">Any feature</option>
+              <optgroup v-for="g in featureGroups" :key="g.label" :label="g.label">
+                <option
+                  v-for="o in g.options"
+                  :key="o.key"
+                  :value="o.key"
+                  :disabled="o.count === 0 && feature !== o.key"
+                >
+                  {{ o.label }} ({{ o.count }})
+                </option>
+              </optgroup>
+            </select>
+            <UIcon name="i-lucide-chevrons-up-down" class="pick-i" />
+          </label>
         </div>
       </div>
-      <div class="agrid">
-        <NuxtLink
-          v-for="{ a, thumb } in cards"
-          :key="a.id"
-          :to="`/playground/${a.id}`"
-          class="acard"
-          :class="{ hide: !activeTest(a) }"
-        >
-          <div class="thumb">
-            <span class="corner tl" /><span class="corner br" />
-            <div class="mini">
-              <XlsxSheet
-                v-if="thumb && thumb.sheets[0]"
-                :sheet="thumb.sheets[0]"
-                :styles="thumb.styles"
-                :dxfs="thumb.dxfs"
-                compact
-                :zoom="0.62"
-                :clip-width="470"
-              />
+
+      <template v-if="filtering">
+        <div class="result" aria-live="polite">
+          <p>{{ resultLine }}</p>
+          <button type="button" class="clear" @click="setFilter({ domain: 'all', feature: '' })">
+            <UIcon name="i-lucide-x" /> Clear filters
+          </button>
+        </div>
+        <div v-if="results.length" class="agrid">
+          <NuxtLink
+            v-for="{ a, thumb } in results"
+            :key="a.id"
+            :to="`/playground/${a.id}`"
+            class="acard"
+          >
+            <div class="thumb">
+              <span class="corner tl" /><span class="corner br" />
+              <span v-if="a.encryption" class="lock" title="The download asks for a password"
+                ><UIcon name="i-lucide-lock" /> Password</span
+              >
+              <div class="mini">
+                <XlsxSheet
+                  v-if="thumb && thumb.sheets[0]"
+                  :sheet="thumb.sheets[0]"
+                  :styles="thumb.styles"
+                  :dxfs="thumb.dxfs"
+                  compact
+                  :zoom="0.62"
+                  :clip-width="470"
+                />
+              </div>
             </div>
-          </div>
-          <div class="ameta">
-            <div class="kind">{{ kindLabel(a) }}</div>
-            <h3>{{ a.title }}</h3>
-            <p>{{ a.description }}</p>
-            <div class="af">
-              <span
-                >{{ a.inspectSummary?.sheetNames.length ?? 1 }} sheet{{
-                  (a.inspectSummary?.sheetNames.length ?? 1) > 1 ? "s" : ""
-                }}, {{ kb(thumb?.fileSize) }}</span
-              ><UIcon name="i-lucide-arrow-right" class="ic" />
+            <div class="ameta">
+              <div class="kind">{{ kindLabel(a) }}</div>
+              <h3>{{ a.title }}</h3>
+              <p>{{ a.description }}</p>
+              <div class="af">
+                <span
+                  ><template v-if="domain === 'all'">{{ domainLabel(a.domain) }} · </template
+                  >{{ sheetCount(a) }} sheet{{ sheetCount(a) > 1 ? "s" : "" }},
+                  {{ kb(thumb?.fileSize) }}</span
+                ><UIcon name="i-lucide-arrow-right" class="ic" />
+              </div>
             </div>
+          </NuxtLink>
+        </div>
+        <div v-else class="empty">
+          <p>
+            No {{ domainLabel(domain) }} example shows {{ featureLabel.toLowerCase() }} yet.
+          </p>
+          <button type="button" class="btn btn-ghost sm" @click="setFilter({ domain: 'all' })">
+            Look in every team
+          </button>
+        </div>
+      </template>
+
+      <template v-else>
+        <section v-for="sec in sections" :key="sec.key" class="dom" :aria-labelledby="`d-${sec.key}`">
+          <h3 :id="`d-${sec.key}`" class="dom-h">
+            {{ sec.label }} <span>{{ sec.cards.length }}</span>
+          </h3>
+          <div class="agrid">
+            <NuxtLink
+            v-for="{ a, thumb } in sec.cards"
+            :key="a.id"
+            :to="`/playground/${a.id}`"
+            class="acard"
+          >
+            <div class="thumb">
+              <span class="corner tl" /><span class="corner br" />
+              <span v-if="a.encryption" class="lock" title="The download asks for a password"
+                ><UIcon name="i-lucide-lock" /> Password</span
+              >
+              <div class="mini">
+                <XlsxSheet
+                  v-if="thumb && thumb.sheets[0]"
+                  :sheet="thumb.sheets[0]"
+                  :styles="thumb.styles"
+                  :dxfs="thumb.dxfs"
+                  compact
+                  :zoom="0.62"
+                  :clip-width="470"
+                />
+              </div>
+            </div>
+            <div class="ameta">
+              <div class="kind">{{ kindLabel(a) }}</div>
+              <h3>{{ a.title }}</h3>
+              <p>{{ a.description }}</p>
+              <div class="af">
+                <span
+                  ><template v-if="false">{{ domainLabel(a.domain) }} · </template
+                  >{{ sheetCount(a) }} sheet{{ sheetCount(a) > 1 ? "s" : "" }},
+                  {{ kb(thumb?.fileSize) }}</span
+                ><UIcon name="i-lucide-arrow-right" class="ic" />
+              </div>
+            </div>
+          </NuxtLink>
           </div>
-        </NuxtLink>
-      </div>
+        </section>
+      </template>
     </section>
     <h2 v-if="tour" class="wrap h3 tour-h">Every feature in one workbook</h2>
     <section v-if="tour" class="wrap feat">
@@ -256,3 +398,134 @@ const tourThumb = getWorkbookThumb("kitchen-sink");
     </section>
   </div>
 </template>
+
+<style>
+.bp-pg .cat-head .tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.bp-pg .filters button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.bp-pg .pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.bp-pg .pick-l {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.bp-pg .pick select {
+  appearance: none;
+  height: 34px;
+  min-width: 260px;
+  max-width: 100%;
+  padding: 0 34px 0 13px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r);
+  background: var(--panel);
+  font: 500 12.5px/1 var(--mono);
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.bp-pg .pick select:focus-visible,
+.bp-pg .filters button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bp-pg .pick-i {
+  position: absolute;
+  right: 11px;
+  font-size: 14px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.bp-pg .result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: -8px 0 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-faint);
+}
+.bp-pg .result p {
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.bp-pg .result .clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 12.5px/1 var(--mono);
+  color: var(--accent);
+}
+.bp-pg .empty {
+  padding: 48px 0 24px;
+  color: var(--ink-2);
+}
+.bp-pg .empty p {
+  margin-bottom: 16px;
+  font-size: 15px;
+}
+.bp-pg .dom + .dom {
+  margin-top: 64px;
+}
+.bp-pg .dom-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-faint);
+  font-size: 20px;
+  font-weight: 750;
+  font-variation-settings: "wdth" 104;
+  letter-spacing: -0.012em;
+}
+.bp-pg .dom-h span {
+  font: 500 12.5px/1 var(--mono);
+  color: var(--ink-3);
+}
+.bp-pg .thumb .lock {
+  position: absolute;
+  z-index: 2;
+  top: 18px;
+  right: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 11px/1 var(--mono);
+}
+.bp-pg .acard {
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  /* 1fr alone lets the thumbnail's wide table set the card width */
+  .bp-pg .agrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bp-pg .cat-head .tools,
+  .bp-pg .pick,
+  .bp-pg .pick select {
+    width: 100%;
+    min-width: 0;
+  }
+  .bp-pg .dom + .dom {
+    margin-top: 48px;
+  }
+}
+</style>
