@@ -26,3 +26,15 @@
 
 - `packages/core/skills/typed-xlsx/` is the skill users install for their coding agents. Update it with any user-facing API change.
 - Every ``ts block in it is compiled by `packages/core/test/skill-examples.test.ts`. Fence a deliberately partial snippet as ``ts nocheck.
+
+## Changelog
+
+- `/changelog` on the docs site is written by hand, one file per version in `apps/docs/content/changelog/<x-y-z>.md` (dots become dashes: `6-1-0.md`). `packages/core/CHANGELOG.md` stays as changesets writes it; the docs show it only for versions before 5.0.0, on `/changelog/earlier`.
+- `bun run check:changelog` fails when the version in `packages/core/package.json` has no entry, or when an entry is malformed. It runs in PR CI and in the Release workflow before publish, so the release PR that changesets opens fails until its entry is added.
+- Add the entry in the release PR: check out `changeset-release/main`, copy the latest entry of the same type, write it from the changesets listed in the PR, run `bun run check:changelog`, and push. Changesets rebuilds that branch whenever another PR lands on main, which drops the commit; push it again, or land the entry on main first in its own `docs(changelog)` PR. The docs hide an entry until `packages/core/package.json` reaches its version, so an early entry does not show before the release.
+- Frontmatter: `title` ("typed-xlsx 6.1.0"), `description`, `version` (quoted), `date` (YYYY-MM-DD, the publish day), `type` (`major`, `minor` or `patch`, matching the version), `summary` (one plain sentence), `install` (`npm i typed-xlsx@6.1`, for major and minor), `migration` (the guide, for major).
+- Body: one or two `::changelog-feature` blocks for the headline features of a major or minor release, each with a `#code` Twoslash block and a real workbook (`artifact` and `sheet` props, from `packages/examples/showcase/changelog-<name>/` or an existing artifact) or an `#output` block with real output. Then a `::changelog-group{kind="new|breaking|changed|fixes"}` per kind, with one `:::changelog-change` per changeset. Patch releases only need a `fixes` group.
+- Every changeset of the release appears once. When one changeset covers several cases, split it into one item per case and say so in the group's `note`.
+- Write plainly: what changed and what the reader does about it, from the changeset and the code. No slogans, no "X, not Y" contrasts, no bold lead-ins, no sentence fragments as punchlines. Nothing that is not in the release.
+- MDC attributes that contain double quotes use single quotes: ``summary='`textOverflow: "truncate"` cuts text'``. A `\"` inside a double-quoted attribute breaks the block and shows raw text on the page.
+- The Release workflow then puts "Release notes with examples: <link>" at the top of the GitHub release (`.github/scripts/link-release-notes.mjs`). Try it with `DRY_RUN=1 PUBLISHED_PACKAGES='[{"name":"typed-xlsx","version":"6.0.0"}]' node .github/scripts/link-release-notes.mjs`.
