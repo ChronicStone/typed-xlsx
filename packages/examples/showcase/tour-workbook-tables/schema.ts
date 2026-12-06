@@ -76,7 +76,11 @@ export const metricsSchema = createExcelSchema<{
   activatedSeats: number;
   churnRisk: number;
 }>({ mode: "excel-table" })
-  .column("workspace", { header: "Workspace", accessor: "workspace", totalsRow: { label: "Totals" } })
+  .column("workspace", {
+    header: "Workspace",
+    accessor: "workspace",
+    totalsRow: { label: "Totals" },
+  })
   .column("plan", { header: "Plan", accessor: "plan", totalsRow: { function: "count" } })
   .column("mrr", {
     header: "MRR",

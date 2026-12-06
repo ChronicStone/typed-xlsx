@@ -31,50 +31,44 @@ export async function buildSheetsTour() {
   });
 
   // Building workbooks: table defaults on a protected sheet
-  workbook
-    .sheet("Renewals", { protection: true })
-    .table("renewals", {
-      schema: renewals,
-      rows: [
-        { account: "Acme", currentArr: 100000, targetArr: 112000 },
-        { account: "Globex", currentArr: 64000, targetArr: 60000 },
-      ],
-      defaults: {
-        rowHeight: 24,
-        header: { preset: "header.accent" },
-        summary: { preset: "summary.subtle" },
-        cells: {
-          unlocked: { preset: "cell.input" },
-          locked: { preset: "cell.locked" },
-          hidden: { preset: "cell.hidden" },
-        },
+  workbook.sheet("Renewals", { protection: true }).table("renewals", {
+    schema: renewals,
+    rows: [
+      { account: "Acme", currentArr: 100000, targetArr: 112000 },
+      { account: "Globex", currentArr: 64000, targetArr: 60000 },
+    ],
+    defaults: {
+      rowHeight: 24,
+      header: { preset: "header.accent" },
+      summary: { preset: "summary.subtle" },
+      cells: {
+        unlocked: { preset: "cell.input" },
+        locked: { preset: "cell.locked" },
+        hidden: { preset: "cell.hidden" },
       },
-    });
+    },
+  });
 
   // Sheet options: freeze the title, the header and the first column
-  workbook
-    .sheet("Revenue", { freezePane: { rows: "header", columns: 1 } })
-    .table("revenue", {
-      title: "Monthly revenue",
-      schema: revenue,
-      rows: [
-        { account: "Acme", jan: 4200, feb: 4400, mar: 4900 },
-        { account: "Globex", jan: 8750, feb: 8100, mar: 9300 },
-        { account: "Initech", jan: 1200, feb: 1300, mar: 1250 },
-      ],
-    });
+  workbook.sheet("Revenue", { freezePane: { rows: "header", columns: 1 } }).table("revenue", {
+    title: "Monthly revenue",
+    schema: revenue,
+    rows: [
+      { account: "Acme", jan: 4200, feb: 4400, mar: 4900 },
+      { account: "Globex", jan: 8750, feb: 8100, mar: 9300 },
+      { account: "Initech", jan: 1200, feb: 1300, mar: 1250 },
+    ],
+  });
 
   // Sheet options: no gridlines, 85% zoom, a blue tab
-  workbook
-    .sheet("Summary", { showGridLines: false, zoom: 85, tabColor: "1F6FEB" })
-    .table("kpis", {
-      title: "Q1",
-      schema: kpis,
-      rows: [
-        { metric: "MRR", value: 48000 },
-        { metric: "ARR", value: 576000 },
-      ],
-    });
+  workbook.sheet("Summary", { showGridLines: false, zoom: 85, tabColor: "1F6FEB" }).table("kpis", {
+    title: "Q1",
+    schema: kpis,
+    rows: [
+      { metric: "MRR", value: 48000 },
+      { metric: "ARR", value: 576000 },
+    ],
+  });
 
   return workbook.toUint8Array();
 }

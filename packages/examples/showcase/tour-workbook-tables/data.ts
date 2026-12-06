@@ -25,8 +25,36 @@ export const deals = [
 ];
 
 export const workspaces = [
-  { workspace: "acme-hq", plan: "Enterprise", mrr: 4200, seats: 120, activatedSeats: 112, churnRisk: 0.08 },
-  { workspace: "globex-ops", plan: "Team", mrr: 850, seats: 25, activatedSeats: 14, churnRisk: 0.62 },
-  { workspace: "initech-dev", plan: "Business", mrr: 2300, seats: 60, activatedSeats: 51, churnRisk: 0.21 },
-  { workspace: "umbrella-lab", plan: "Team", mrr: 640, seats: 20, activatedSeats: 9, churnRisk: 0.77 },
+  {
+    workspace: "acme-hq",
+    plan: "Enterprise",
+    mrr: 4200,
+    seats: 120,
+    activatedSeats: 112,
+    churnRisk: 0.08,
+  },
+  {
+    workspace: "globex-ops",
+    plan: "Team",
+    mrr: 850,
+    seats: 25,
+    activatedSeats: 14,
+    churnRisk: 0.62,
+  },
+  {
+    workspace: "initech-dev",
+    plan: "Business",
+    mrr: 2300,
+    seats: 60,
+    activatedSeats: 51,
+    churnRisk: 0.21,
+  },
+  {
+    workspace: "umbrella-lab",
+    plan: "Team",
+    mrr: 640,
+    seats: 20,
+    activatedSeats: 9,
+    churnRisk: 0.77,
+  },
 ];

@@ -62,8 +62,7 @@ const invoiceSchema = createExcelSchema<Invoice>()
   })
   .column("margin", {
     header: "Margin",
-    formula: ({ refs, fx }) =>
-      fx.safeDiv(refs.column("profitEur"), refs.column("revenueEur")),
+    formula: ({ refs, fx }) => fx.safeDiv(refs.column("profitEur"), refs.column("revenueEur")),
     format: "0.0%",
     summary: (s) => [
       // Total margin is total profit over total revenue, not the sum of row margins.

@@ -83,7 +83,11 @@ export async function buildPivotsTour() {
     )
     // Styling: the source table's theme, then a theme of its own with banded rows
     .sheet("Themes")
-    .table("sales", { schema: productSalesSchema, rows: productSales, theme: spreadsheetThemes.slate })
+    .table("sales", {
+      schema: productSalesSchema,
+      rows: productSales,
+      theme: spreadsheetThemes.slate,
+    })
     .pivot("byRegion", ({ refs }) =>
       refs
         .table("sales")
