@@ -706,21 +706,28 @@ class Engine {
     return n;
   }
 
+  skipSubtotals = false;
+
   cellValue(sheet: EvalSheet, r: number, c: number): Scalar {
     const k = key(r, c);
     const cell = sheet.cells.get(k);
     if (!cell) return null;
     if (cell.f != null) {
+      if (this.skipSubtotals && /^SUBTOTAL\(/i.test(cell.f)) return null;
       const memoKey = k;
       if (sheet.memo.has(memoKey)) return sheet.memo.get(memoKey)!;
       const stackKey = `${sheet.name}!${k}`;
       if (this.stack.has(stackKey)) return err("#REF!");
       this.stack.add(stackKey);
       let v: Scalar;
+      const outer = this.skipSubtotals;
+      this.skipSubtotals = false;
       try {
         v = this.scalar(this.evalNode(this.node(cell.f), { sheet, r, c, dr: 0, dc: 0 }));
       } catch {
         v = err("#NAME?");
+      } finally {
+        this.skipSubtotals = outer;
       }
       // A function this engine doesn't know (SUMIF, INDEX/MATCH, IFNA…): typed-xlsx stores the value
       // it computed at export next to the formula, which is what a reader that doesn't recalculate shows.
@@ -948,10 +955,17 @@ class Engine {
         };
         const agg = map[fn % 100];
         if (!agg) return err("#VALUE!");
-        return aggregate(
-          agg,
-          args.slice(1).map((_, i) => ev(i + 1)),
-        );
+        // As in Excel, SUBTOTAL skips the SUBTOTAL cells of its ranges: nested group subtotals.
+        const outer = this.skipSubtotals;
+        this.skipSubtotals = true;
+        try {
+          return aggregate(
+            agg,
+            args.slice(1).map((_, i) => ev(i + 1)),
+          );
+        } finally {
+          this.skipSubtotals = outer;
+        }
       }
       case "CONCAT":
       case "CONCATENATE":
