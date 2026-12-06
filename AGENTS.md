@@ -15,6 +15,16 @@
 - When docs UI or layout changes matter, use the browser agent to verify the rendered result.
 - Analytics: Vercel Web Analytics counts page views; PostHog (`apps/docs/app/plugins/posthog.client.ts`) records events, autocapture, session replay and browser errors. PostHog is off unless `NUXT_PUBLIC_POSTHOG_PROJECT_TOKEN` and `NUXT_PUBLIC_POSTHOG_HOST` are set at build time; production values live in the Vercel project. Track a new interaction with `useNuxtApp().$posthog?.capture("event_name", { ... })`.
 
+## Docs visuals
+
+- Every docs page shows what it describes. This is a hard requirement, not a nice-to-have: people need to see the sheet, not only read about it.
+- Put a visual in each page's intro, after the intro paragraph and before the first `## ` heading.
+- Prefer real output: a `::workbook-preview{artifact=... sheet=...}` of a generated example. For a focused example, add a sheet to `packages/examples/showcase/docs-figures` that runs the same code as the page. Use `::sheet-figure`, `::flow-figure` or `::layer-figure` for a concept no workbook shows, and keep it true to the code.
+- Put the output next to each main visual example, right after its code block.
+- A page with nothing to draw (installation, a comparison table) opts out in its frontmatter with `visual: false` and a `visualReason: "..."` saying why. Keep this rare.
+- `bun run --cwd apps/docs check:docs-visuals` enforces the intro visual and runs in CI. `apps/docs/scripts/docs-visuals-allowlist.json` lists pages not fixed yet; never add to it, and remove a page once it passes.
+- Check every preview in the browser, light and dark, desktop and 375px wide: nothing clipped or empty, and no horizontal page scroll.
+
 ## Examples
 
 - `packages/core/test/fixtures/kitchen-sink` must reflect the current user-facing feature surface.
