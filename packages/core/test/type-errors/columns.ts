@@ -175,3 +175,21 @@ const linked = createExcelSchema<Row>()
   })
   .build();
 export const linkValue: string = null! as SchemaColumnValues<typeof linked>["link"];
+
+// A row field named like a callback key: the callback key wins, as at runtime.
+type Clashing = { ctx: string; rowIndex: string; amount: number };
+createExcelSchema<Clashing, { currency: string }>().column("amount", {
+  accessor: "amount",
+  style: ({ ctx, rowIndex, row }) => {
+    const currency: string = ctx.currency;
+    const index: number = rowIndex;
+    const field: string = row.ctx;
+    return currency && index >= 0 && field ? undefined : undefined;
+  },
+});
+createExcelSchema<Clashing, { currency: string }>().column("amount", {
+  accessor: "amount",
+  // The row's `ctx: string` is not mixed into the schema context.
+  // @error toUpperCase: Property 'toUpperCase' does not exist on type '{ currency: string; }'
+  format: ({ ctx }) => ctx.toUpperCase(),
+});

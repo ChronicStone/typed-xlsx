@@ -71,7 +71,14 @@ export type SchemaTextContext<TContext extends SchemaContext = SchemaContext> = 
   ctx: TContext;
 };
 
-type RowBoundContext<T extends object, TExtra extends object> = T & TExtra;
+/**
+ * The argument of a `style`, `format`, `transform`, hyperlink or note callback: the row's fields,
+ * then `row`, `ctx`, `rowIndex` and the callback's own keys, which win over a row field with the
+ * same name, as they do at runtime.
+ */
+type RowBoundContext<T extends object, TExtra extends object> = {
+  [K in keyof T as K extends keyof TExtra ? never : K]: T[K];
+} & TExtra;
 
 export interface StructureConditionDefinition<TContext extends SchemaContext = SchemaContext> {
   ({ ctx }: { ctx: TContext }): boolean;
