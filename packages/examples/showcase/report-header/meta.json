@@ -2,8 +2,8 @@
   "id": "report-header",
   "domain": "finance",
   "title": "Report Header",
-  "description": "Open invoices under a header block: a title, the filters the export used, and KPIs that are live formulas over the table.",
-  "developerHook": "Declare the table, then a block that reads it and sits above it. The header stays frozen with the table's columns.",
+  "description": "Open invoices under a header block: a logo, a title, the filters the export used, and KPIs computed three ways: Excel formulas, TypeScript reduce, and a static count.",
+  "developerHook": "Declare the table, then a block that reads it and sits above it. Each KPI is a formula over a column, a reduce over the records, or a plain value; the header stays frozen with the table's columns.",
   "tags": [
     "finance",
     "reporting",
@@ -11,16 +11,24 @@
   ],
   "features": [
     "sheet blocks",
+    "logo",
     "KPI formulas",
+    "KPIs computed with reduce",
+    "static KPIs",
+    "row styles",
     "freeze panes",
-    "print titles",
-    "spreadsheet themes"
+    "print titles"
   ],
   "covers": [
     "block-header",
+    "block-logo",
     "kpi-formula",
+    "kpi-reduce",
+    "kpi-static",
     "row-style",
-    "computed-excel"
+    "hex-colors",
+    "computed-excel",
+    "computed-typescript"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/report-header.xlsx",
@@ -30,6 +38,6 @@
     "kind": "table",
     "accentClass": "artifact-accent-rose",
     "landingEyebrow": "Sheet blocks",
-    "playgroundSummary": "64 open invoices with a header block above them: title, filters and four KPIs computed by Excel from the table."
+    "playgroundSummary": "64 open invoices under a header block: a logo, the filters, three KPIs computed by Excel, two computed in TypeScript with reduce, and the invoice count."
   }
 }
