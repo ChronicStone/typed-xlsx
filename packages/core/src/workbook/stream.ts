@@ -1067,6 +1067,7 @@ class StreamTableBuilder<
         columnOffset: 0,
         mode: this.state.schema.kind,
         visualDefaults: this.state.defaults,
+        rowRules: this.state.schema.rows?.conditionalStyle,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: this.state.columns,

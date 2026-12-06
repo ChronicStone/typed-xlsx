@@ -7,6 +7,7 @@
 - [Number formats](#number-formats)
 - [Themes](#themes)
 - [Per-row styles](#per-row-styles)
+- [Whole-row styles](#whole-row-styles)
 - [Conditional styles](#conditional-styles)
 - [Data bars and color scales](#data-bars-and-color-scales)
 - [Table defaults](#table-defaults)
@@ -19,6 +20,7 @@
 | A number or date format                                          | `format` (or `style.numFmt`)                                 |
 | A fixed look for a column                                        | `style: CellStyle`, `headerStyle`                            |
 | A look decided by the row's data at export time                  | `style: ({ row, ctx }) => CellStyle`                         |
+| The same look on every cell of a row (highlight, zebra stripes)  | `.rows({ style, conditionalStyle })` on the schema           |
 | A look that follows edits in Excel, or styles a formula's result | `conditionalStyle`                                           |
 | In-cell bars or a heat map on a number column                    | `dataBar`, `colorScale`                                      |
 | Input cells vs locked cells, row height, one table's header      | table `defaults`                                             |
@@ -143,6 +145,36 @@ export const margins = createExcelSchema<Account>()
 ```
 
 Keep the number format in `format` next to a style function; both apply. Define style objects once outside the callback; identical styles are stored once in the file.
+
+## Whole-row styles
+
+`.rows()` styles every body cell of a row, instead of repeating a callback or rule on each column. Call it once per schema, after the columns. Not inside `group()`/`dynamic()` or on a `defineColumns` set (both throw).
+
+```ts
+import { createExcelSchema } from "typed-xlsx";
+
+type Order = { id: string; status: "open" | "overdue"; amount: number };
+
+export const orders = createExcelSchema<Order>()
+  .column("id", { accessor: "id" })
+  .column("status", { accessor: "status" })
+  .column("amount", { accessor: "amount", format: "#,##0.00" })
+  .rows({
+    // Export time, same arguments as a column's style. Zebra stripes add 2 formats per column.
+    style: ({ row, rowIndex }) =>
+      row.status === "overdue"
+        ? { fill: { color: "FEF2F2" } }
+        : rowIndex % 2 === 1
+          ? { fill: { color: "F8FAFC" } }
+          : undefined,
+    // Live in Excel: one rule over the whole body, written as ($B2="overdue").
+    conditionalStyle: (c) =>
+      c.when(({ refs }) => refs.column("status").eq("overdue"), { font: { bold: true } }),
+  })
+  .build();
+```
+
+Order, each layer winning property by property: theme, table `defaults`, row `style`, column `style`/`format`, hyperlink style, then conditional styles (a column's own rules before the row rules). Title, header, summary and totals rows are not covered.
 
 ## Conditional styles
 

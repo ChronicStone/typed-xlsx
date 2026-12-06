@@ -93,6 +93,11 @@ describe("kitchen sink examples", () => {
     expect(formulaColumnsSheet).toContain("<f>IFERROR(ROUNDUP((H3/E3),2),0)</f>");
     expect(formulaColumnsSheet).toContain("<f>COUNTIF(J3:J6,&quot;REVIEW&quot;)</f>");
     expect(formulaColumnsSheet).toContain("<f>MEDIAN(L3:L6)</f>");
+    // rows(): one rule over the whole body, the column fixed and the row relative.
+    expect(formulaColumnsSheet).toContain(
+      '<conditionalFormatting sqref="A3:L6"><cfRule type="expression" dxfId=',
+    );
+    expect(formulaColumnsSheet).toContain("<formula>($J3=&quot;REVIEW&quot;)</formula>");
     // Four conditional formats; the pivot styles add theirs after them.
     expect(Number(/<dxfs count="(\d+)"/.exec(styles)?.[1])).toBeGreaterThanOrEqual(4);
     expect(styles).toContain("FFFEE2E2");

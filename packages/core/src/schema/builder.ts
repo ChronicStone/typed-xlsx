@@ -173,6 +173,39 @@ export type StyleFn<T extends object, TContext extends SchemaContext = SchemaCon
   context: BoundRowStyleContext<T, TContext>,
 ) => CellStyle | undefined;
 
+/**
+ * Style for whole body rows, set once per schema with `.rows()`. Title, header and summary rows
+ * are not covered.
+ */
+export interface SchemaRowsDefinition<
+  T extends object,
+  TContext extends SchemaContext = SchemaContext,
+  TColumnId extends string = string,
+  TScopeId extends string = string,
+> {
+  /**
+   * Style of every cell in the row, computed when the file is built: a fixed style, or one per row
+   * from the same arguments as a column's `style`. A column's own `style` and `format` win over it,
+   * property by property, so a money format survives a row fill.
+   */
+  style?: CellStyle | StyleFn<T, TContext>;
+  /**
+   * Rules Excel evaluates live, written once for the whole table: a reference such as
+   * `refs.column("status")` is fixed on its column and moves with the row (`$B2`). A column's own
+   * `conditionalStyle` wins over these rules.
+   */
+  conditionalStyle?: ConditionalStyleInput<TColumnId, TScopeId>;
+}
+
+/** `.rows()` as stored on a built schema. */
+export interface ResolvedSchemaRows<
+  T extends object,
+  TContext extends SchemaContext = SchemaContext,
+> {
+  style?: CellStyle | StyleFn<T, TContext>;
+  conditionalStyle?: ConditionalStyleRule<string, string>[];
+}
+
 type FormulaLikeReference<TCurrentColumnId extends string, TColumnId extends string> =
   | TColumnId
   | TCurrentColumnId;
@@ -1520,6 +1553,8 @@ export interface SchemaDefinition<
   kind: TKind;
   columns: SchemaNode<T, TSchemaContext>[];
   theme?: SpreadsheetTheme;
+  /** Whole-row style and conditional rules, from `.rows()`. */
+  rows?: ResolvedSchemaRows<T, TSchemaContext>;
   readonly __columnIds?: TColumnId | undefined;
   readonly __columnValues?: TColumnValues | undefined;
   readonly __groupIds?: TGroupId | undefined;
@@ -2057,6 +2092,7 @@ abstract class BaseSchemaBuilder<
    */
   protected readonly ids = new Set<string>();
   protected currentTheme?: SpreadsheetTheme;
+  protected currentRows?: ResolvedSchemaRows<T, TSchemaContext>;
 
   protected abstract createChildBuilder(): this;
   protected abstract buildSchema(
@@ -2090,6 +2126,11 @@ abstract class BaseSchemaBuilder<
 
     const childBuilder = this.createChildBuilder();
     build(childBuilder);
+    if (childBuilder.currentRows) {
+      throw new Error(
+        `rows() was called inside group '${id}'. Row styles cover the whole table: call rows() on the schema, after its columns.`,
+      );
+    }
     this.addColumnNode(normalizeGroupNode<T, TSchemaContext>(id, options, childBuilder));
   }
 
@@ -2122,6 +2163,12 @@ abstract class BaseSchemaBuilder<
       );
     }
 
+    if (set.currentRows) {
+      throw new Error(
+        "This column set calls rows(). Row styles belong to the schema that owns the rows: call rows() on the schema instead of the set.",
+      );
+    }
+
     // The set's top-level nodes land at this level; ids nested in its groups follow the same
     // rule as any group's.
     for (const node of set.nodes as SchemaNode<T, TSchemaContext>[]) {
@@ -2133,6 +2180,22 @@ abstract class BaseSchemaBuilder<
   theme(theme: SpreadsheetTheme) {
     this.currentTheme = theme;
     return this;
+  }
+
+  /** `rows()`; public on each builder, so the base keeps column ids out of a parameter. */
+  protected rowsImpl(definition: SchemaRowsDefinition<T, TSchemaContext, string, string>) {
+    if (this.currentRows) {
+      throw new Error(
+        "rows() was already called on this schema. Put the style and the conditional rules in one rows() call.",
+      );
+    }
+    const conditionalStyle = normalizeConditionalStyleInput(definition.conditionalStyle) as
+      | ConditionalStyleRule<string, string>[]
+      | undefined;
+    this.currentRows = {
+      ...(definition.style ? { style: definition.style } : {}),
+      ...(conditionalStyle ? { conditionalStyle } : {}),
+    };
   }
 
   group<const TId extends string, TResult>(
@@ -2309,6 +2372,7 @@ export class SchemaBuilder<
       kind: "report" as const,
       columns: [...this.nodes],
       theme: this.currentTheme,
+      ...(this.currentRows ? { rows: this.currentRows } : {}),
     } satisfies ReportSchemaDefinition<
       T,
       TColumnId,
@@ -2352,6 +2416,19 @@ export class SchemaBuilder<
   >;
   columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
     this.columnsImpl(set);
+    return this;
+  }
+
+  /**
+   * Styles whole body rows: `style` is computed when the file is built, with the same arguments as
+   * a column's `style`; `conditionalStyle` is one rule Excel evaluates live over the whole table.
+   * Call it once, after the columns, so `refs` knows them. A column's own `style`, `format` and
+   * `conditionalStyle` win over it.
+   */
+  rows(
+    definition: SchemaRowsDefinition<T, TSchemaContext, TColumnId, TGroupId | TDynamicId>,
+  ): this {
+    this.rowsImpl(definition as never);
     return this;
   }
 
@@ -2569,6 +2646,7 @@ export class ExcelTableSchemaBuilder<
       kind: "excel-table" as const,
       columns: [...this.nodes],
       theme: this.currentTheme,
+      ...(this.currentRows ? { rows: this.currentRows } : {}),
     } satisfies ExcelTableSchemaDefinition<
       T,
       TColumnId,
@@ -2610,6 +2688,19 @@ export class ExcelTableSchemaBuilder<
   >;
   columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
     this.columnsImpl(set);
+    return this;
+  }
+
+  /**
+   * Styles whole body rows: `style` is computed when the file is built, with the same arguments as
+   * a column's `style`; `conditionalStyle` is one rule Excel evaluates live over the whole table.
+   * Call it once, after the columns, so `refs` knows them. A column's own `style`, `format` and
+   * `conditionalStyle` win over it.
+   */
+  rows(
+    definition: SchemaRowsDefinition<T, TSchemaContext, TColumnId, TGroupId | TDynamicId>,
+  ): this {
+    this.rowsImpl(definition as never);
     return this;
   }
 

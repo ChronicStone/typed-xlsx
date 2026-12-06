@@ -70,4 +70,8 @@ export const invoiceSchema = createExcelSchema<Invoice>()
     minWidth: 30,
     style: { font: { italic: true, color: "475569" } },
   })
+  // Invoices over 90 days late get a pale red row, whatever the column.
+  .rows({
+    style: ({ row }) => (row.bucket === "90+" ? { fill: { color: "FEF2F2" } } : undefined),
+  })
   .build();

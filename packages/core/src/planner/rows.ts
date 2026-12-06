@@ -7,6 +7,7 @@ import type {
   HyperlinkMode,
   PrimitiveCellValue,
   ResolvedExcelTableTotalsRowDefinition,
+  ResolvedSchemaRows,
   SchemaContext,
   SchemaDefinition,
   SchemaNode,
@@ -29,6 +30,7 @@ import {
 } from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
+import { deepMerge } from "../styles/merge";
 import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
@@ -91,6 +93,8 @@ export interface ResolvedColumn<T extends object> extends Omit<
   validation?: ResolvedValidationRule<string, string>;
   /** Set when the column's Date values are written in a zone other than UTC. */
   wallClock?: WallClock;
+  /** The schema's `.rows({ style })`, which the column's own style wins over. */
+  rowStyle?: NonNullable<ResolvedSchemaRows<T, any>["style"]>;
 }
 
 export interface PlannedCell<T extends object> {
@@ -227,7 +231,100 @@ function invokeRowFormat<T extends object>(params: {
 // The merged style of a column whose style and number format do not depend on the row.
 const staticColumnStyles = new WeakMap<object, CellStyle | undefined>();
 
+// Row styles a schema's rows() returns, merged under one column's style, by row style content.
+// Bounded like the body style cache: a row style that varies per row stops growing it.
+const MAX_ROW_STYLE_KEYS_PER_COLUMN = 256;
+const rowMergedColumnStyles = new WeakMap<object, Map<string, CellStyle | undefined>>();
+
+interface RowStyleEntry {
+  key: string;
+  style: CellStyle;
+}
+
+// The row style of the last row seen, by rows() style: every column of a row asks for it, and
+// the callback runs once per row.
+const lastRowStyles = new WeakMap<
+  object,
+  {
+    row: unknown;
+    rowIndex: number;
+    subRowIndex: number;
+    ctx: SchemaContext | undefined;
+    entry: RowStyleEntry | undefined;
+  }
+>();
+
+function resolveRowStyleEntry<T extends object>(params: {
+  rowStyle: NonNullable<ResolvedColumn<T>["rowStyle"]>;
+  row: T;
+  rowIndex: number;
+  subRowIndex: number;
+  ctx?: SchemaContext;
+}): RowStyleEntry | undefined {
+  const last = lastRowStyles.get(params.rowStyle);
+  if (
+    last &&
+    last.row === params.row &&
+    last.rowIndex === params.rowIndex &&
+    last.subRowIndex === params.subRowIndex &&
+    last.ctx === params.ctx
+  ) {
+    return last.entry;
+  }
+
+  const style =
+    typeof params.rowStyle === "function"
+      ? invokeRowStyle({
+          ctx: params.ctx,
+          row: params.row,
+          rowIndex: params.rowIndex,
+          style: params.rowStyle,
+          subRowIndex: params.subRowIndex,
+        })
+      : params.rowStyle;
+  const entry = style ? { key: JSON.stringify(style), style } : undefined;
+  lastRowStyles.set(params.rowStyle, {
+    row: params.row,
+    rowIndex: params.rowIndex,
+    subRowIndex: params.subRowIndex,
+    ctx: params.ctx,
+    entry,
+  });
+  return entry;
+}
+
 export function resolveColumnCellStyle<T extends object>(params: {
+  column: ResolvedColumn<T>;
+  row: T;
+  rowIndex: number;
+  subRowIndex: number;
+  ctx?: SchemaContext;
+}): CellStyle | undefined {
+  const columnStyle = resolveOwnColumnCellStyle(params);
+  if (!params.column.rowStyle) return columnStyle;
+
+  const rowStyle = resolveRowStyleEntry({ ...params, rowStyle: params.column.rowStyle });
+  if (!rowStyle) return columnStyle;
+
+  // The column's style wins over the row's, property by property.
+  const isStatic =
+    typeof params.column.style !== "function" && typeof params.column.format !== "function";
+  if (!isStatic) return deepMerge<CellStyle>(rowStyle.style, columnStyle);
+
+  // A fixed column style merges to one style per distinct row style: zebra stripes add two.
+  let byRowStyle = rowMergedColumnStyles.get(params.column);
+  if (!byRowStyle) {
+    byRowStyle = new Map();
+    rowMergedColumnStyles.set(params.column, byRowStyle);
+  }
+  const cached = byRowStyle.get(rowStyle.key);
+  if (cached) return cached;
+  const merged = reuseCellStyle(deepMerge<CellStyle>(rowStyle.style, columnStyle));
+  if (byRowStyle.size < MAX_ROW_STYLE_KEYS_PER_COLUMN) byRowStyle.set(rowStyle.key, merged);
+  return merged;
+}
+
+function resolveOwnColumnCellStyle<T extends object>(params: {
   column: ResolvedColumn<T>;
   row: T;
   rowIndex: number;
@@ -539,6 +636,7 @@ export function resolveColumns<T extends object>(
           ...(totalsRow ? { totalsRow } : {}),
           ...(validation ? { validation: resolveValidationRule(validation, textContext) } : {}),
           ...(ancestorHidden ? { hidden: true } : {}),
+          ...(schema.rows?.style ? { rowStyle: schema.rows.style } : {}),
         } as ResolvedColumn<T>);
         continue;
       }
@@ -568,8 +666,14 @@ export function resolveColumns<T extends object>(
             ? ExcelTableSchemaBuilder.create<T, any>()
             : SchemaBuilder.create<T, any>();
         node.build(dynamicBuilder as never, { ctx: context as never });
+        const built = dynamicBuilder.build();
+        if (built.rows) {
+          throw new Error(
+            `rows() was called inside dynamic block '${node.id}'. Row styles cover the whole table: call rows() on the schema, after its columns.`,
+          );
+        }
         visitNodes(
-          dynamicBuilder.build().columns as SchemaNode<T, any>[],
+          built.columns as SchemaNode<T, any>[],
           groupPath,
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),

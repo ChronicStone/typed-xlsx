@@ -797,6 +797,12 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
     headerStyle,
     summary: (summary) => [summary.formula(({ column, fx }) => fx.call("MEDIAN", column.cells()))],
   })
+  // Whole rows: zebra stripes computed at export, and one live rule over every column.
+  .rows({
+    style: ({ rowIndex }) => (rowIndex % 2 === 1 ? { fill: { color: "F8FAFC" } } : undefined),
+    conditionalStyle: (c) =>
+      c.when(({ refs }) => refs.column("riskFlag").eq("REVIEW"), { font: { italic: true } }),
+  })
   .build();
 
 export const kitchenSinkGroupedFormulaSchema = createExcelSchema<
