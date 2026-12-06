@@ -1,23 +1,35 @@
 {
   "id": "streaming-fulfillment-export",
   "domain": "operations",
-  "title": "Streaming Fulfillment Export",
-  "description": "A high-volume operational export that proves the same schema model scales cleanly from buffered demos to streaming production workloads.",
-  "developerHook": "Keep the same schema and authoring style when your export grows from hundreds to hundreds of thousands of rows.",
+  "title": "Streaming Fulfillment Export, 10,000 Rows",
+  "description": "November's 10,000 parcels from three warehouses, streamed in pages of 500: each parcel's SLA looked up from the carrier contracts, warehouses folded on their subtotals, and KPIs on top.",
+  "developerHook": "createWorkbookStream() with a cross-table lookup between two streamed tables, a streamed groupBy, and a header whose formulas and reduce values are declared before the first commit.",
   "tags": [
+    "operations",
     "streaming",
-    "scale",
-    "fulfillment"
+    "large export"
   ],
   "features": [
     "createWorkbookStream",
-    "batch commit",
-    "temp storage",
-    "large dataset",
-    "same schema as buffered"
+    "10,000 rows in pages of 500",
+    "streamed groupBy, collapsed",
+    "lookup between streamed tables",
+    "header block with formula and reduce KPIs",
+    "icon sets",
+    "same schema as the buffered builder"
   ],
   "covers": [
-    "streaming"
+    "streaming",
+    "group-subtotals",
+    "group-collapsed",
+    "cross-lookup",
+    "block-header",
+    "kpi-formula",
+    "kpi-reduce",
+    "icon-set",
+    "numeric-text",
+    "computed-excel",
+    "computed-typescript"
   ],
   "datasetProfile": "large",
   "artifactFile": "artifact/streaming-fulfillment-export.xlsx",
@@ -26,7 +38,7 @@
   "preview": {
     "kind": "stream",
     "accentClass": "artifact-accent-violet",
-    "landingEyebrow": "Streaming export",
-    "playgroundSummary": "A high-volume export that keeps the same schema surface while switching to batch commits and bounded-memory workbook generation."
+    "landingEyebrow": "Streaming",
+    "playgroundSummary": "10,000 shipments in three folded warehouse groups. The preview shows the first 120 rows and the last ones; the download has them all, with an SLA lookup on every row."
   }
 }
