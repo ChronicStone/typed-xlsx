@@ -43,16 +43,14 @@ export const invoices = createExcelSchema<Invoice, Context>()
   })
   .column("eur", {
     formula: ({ refs, tables }) =>
-      refs
-        .column("amount")
-        .mul(
-          tables.rates.lookup({
-            where: "code",
-            is: refs.column("region"),
-            take: "rate",
-            fallback: 1,
-          }),
-        ),
+      refs.column("amount").mul(
+        tables.rates.lookup({
+          where: "code",
+          is: refs.column("region"),
+          take: "rate",
+          fallback: 1,
+        }),
+      ),
     place: { before: "customer" },
   })
   .column("status", {

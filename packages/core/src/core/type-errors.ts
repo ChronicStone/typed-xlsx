@@ -115,7 +115,10 @@ export type ValidateAccessor<
           ? [TReturn] extends [TValue]
             ? TAccessor
             : ErrorMessage<`The accessor function must return ${TValueLabel}`>
-          : ErrorMessage<"The accessor function receives the row: write (row) => … without a parameter type, or type it as the row type">
+          : [TAccessor] extends [(row: T, ctx: any) => unknown]
+            ? // The row fits: the second parameter is the one that can't take the schema context.
+              ErrorMessage<"The accessor function's second parameter receives the schema context (ctx), and this one can't take it. Wrap a helper with its own second parameter: (row) => helper(row)">
+            : ErrorMessage<"The accessor function receives the row: write (row) => … without a parameter type, or type it as the row type">
         : FittingPaths<T, TValue> | AccessorFn<T, TContext, TValue>;
 
 /**
