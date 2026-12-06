@@ -41,6 +41,8 @@ No runtime dependencies. Works on Node.js, Bun, Deno, browsers and Workers. `awa
 
 Requires Node.js 22.12+ (or Bun, or Deno) and TypeScript 5.7 or later. The type declarations do not need `@types/node`. The package is ESM; CommonJS projects can `require()` it.
 
+Upgrading from 5.x? The [v5 to v6 guide](https://typed-xlsx.chronicstone.dev/migration/v5-to-v6) lists each breaking change with the code before and after.
+
 ## Basic export
 
 ```ts
@@ -71,7 +73,7 @@ Dates are written as real Excel dates with the format you give, and column width
 
 ## Formulas, totals and styles
 
-Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in JS and writes the value. Each formula cell also stores the value computed at export, so file previews and libraries that read stored values (pandas, openpyxl with `data_only=True`) show the result; Excel recalculates on open either way. Formulas whose result can't be computed safely (`fx.call`, `TODAY`, `TEXT`, and a few others) are stored without a value. `createWorkbook({ formulaValues: "excel-table" })` limits stored values to Excel table formula columns and totals rows, as before 5.4.
+Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in TypeScript at export and writes the value. Every computed value works both ways: a formula Excel computes, or a value your code computes when the file is built. Each formula cell also stores the value computed at export, so file previews and libraries that read stored values (pandas, openpyxl with `data_only=True`) show the result; Excel recalculates on open either way. Formulas whose result can't be computed safely (`fx.call`, `TODAY`, `TEXT`, and a few others) are stored without a value. `createWorkbook({ formulaValues: "excel-table" })` limits stored values to Excel table formula columns and totals rows, as before 5.4.
 
 ```ts
 import { createExcelSchema, createWorkbook } from "typed-xlsx";
@@ -124,6 +126,50 @@ await workbook.writeToFile("./invoices.xlsx"); // or toBuffer() for an HTTP resp
 
 Typos like `accessor: "customer.nam"` or `refs.column("totl")` are type errors.
 
+## Report header over grouped rows
+
+A block above the table holds the title and KPIs. `groupBy` puts the rows under one label row per region, with a subtotal row per group that Excel can fold.
+
+```ts
+type Sale = { region: string; rep: string; amount: number; late: boolean };
+
+const schema = createExcelSchema<Sale>()
+  .column("region", { header: "Region", accessor: "region" })
+  .column("rep", { header: "Rep", accessor: "rep", summary: (s) => [s.label("Total")] })
+  .column("amount", {
+    header: "Amount",
+    accessor: "amount",
+    format: "#,##0",
+    summary: (s) => [s.formula("sum")], // SUBTOTAL() per group and for the grand total
+  })
+  .build();
+
+await createWorkbook()
+  .sheet("Sales")
+  .table("sales", {
+    schema,
+    rows: sales,
+    groupBy: [{ column: "region", subtotals: true, subtotalLabel: ({ key }) => `${key} total` }],
+  })
+  .block("head", ({ refs }) => ({
+    place: { above: "sales" },
+    title: "Sales by region",
+    kpis: [
+      // An Excel formula over the record rows: =SUM(...)
+      { label: "Revenue", value: refs.table("sales").column("amount").sum(), format: "#,##0" },
+      // Computed in TypeScript when the file is built
+      {
+        label: "Late",
+        value: refs
+          .table("sales")
+          .reduce({ init: () => 0, step: (n, row) => n + (row.late ? 1 : 0) }),
+        format: "0",
+      },
+    ],
+  }))
+  .writeToFile("./sales.xlsx");
+```
+
 ## Streaming large exports
 
 When the rows come from a database cursor and don't fit in memory, use `createWorkbookStream()` with the same schema. Each batch is written to a temp file as sheet XML, then zipped into the .xlsx at the end, so memory doesn't grow with the number of rows.
@@ -158,12 +204,15 @@ With `strings: "shared"`, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,0
 - Badges, checkboxes, hyperlinks, sparklines, images
 - Cell notes and rich text (a font per run of text)
 - Dropdowns and data validation, locked columns, freeze panes, themes, cell padding
-- Print setup: orientation, paper size, fit to page, margins, headers and footers, repeated header rows
+- Print setup: orientation, paper size, fit to page, margins, headers and footers, repeated header rows, print area and page breaks by table or block
 - Dynamic columns, grouped headers, reusable column sets, one row expanding into several sub-rows that fold into an outline
 - Streaming from any page source with `table.commitPages()`: arrays, generators, paginated APIs, `ReadableStream`s, database cursors
-- Grouped rows with subtotals that fold (`groupBy`)
-- Report headers above a table: title, filter lines, live KPI formulas (`sheet.block()`)
-- Formulas, totals and dropdowns that read other tables (`.uses()`)
+- Grouped rows with subtotals that fold, up to 7 levels, each with its own subtotal label (`groupBy`, `subtotalLabel`)
+- Report headers around a table: logo, title, filter lines, KPIs as Excel formulas or computed in TypeScript (`sheet.block()`, `reduce`)
+- Totals and KPIs that read other totals (`refs.summary()`)
+- Formulas, totals and lookups that read other tables (`.uses()`), and dropdowns that list another table's column
+- Columns shown before or after another one, so a formula column can sit left of the columns it reads (`place: { before | after }`)
+- Sheet tabs in any order, whatever order they are declared in (`.sheet(name, { place })`)
 - Whole-row styles, icon sets
 - Password-to-open encryption (`typed-xlsx/encrypt`)
 
@@ -174,22 +223,32 @@ Click a screenshot to open the workbook and its code in the playground.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="https://typed-xlsx.chronicstone.dev/playground/executive-board-pack"><img alt="Executive board pack: two grouped report tables with totals and averages" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/board-overview.png" /></a>
-      <br /><b>Executive board pack</b><br />Grouped headers, summary rows, several sheets
+      <a href="https://typed-xlsx.chronicstone.dev/playground/customer-statement"><img alt="Customer statement: a letterhead block with logo above the ledger lines" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/customer-statement.png" /></a>
+      <br /><b>Customer statement</b><br />Header block with logo, row styles, print area
     </td>
     <td width="50%" valign="top">
-      <a href="https://typed-xlsx.chronicstone.dev/playground/deal-desk-quote-review"><img alt="Deal desk quote review: each quote expands into its line items" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/subrow-quote-review.png" /></a>
-      <br /><b>Deal desk quote review</b><br />Each quote expanded into its line items
+      <a href="https://typed-xlsx.chronicstone.dev/playground/headcount-report"><img alt="Headcount report: KPI tiles over a summary per department" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/headcount-report.png" /></a>
+      <br /><b>Headcount report</b><br />KPIs as formulas, reduce and static values, groupBy in three levels
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="https://typed-xlsx.chronicstone.dev/playground/streaming-fulfillment-export"><img alt="Streaming fulfillment export" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/streaming-fulfillment.png" /></a>
-      <br /><b>Streaming fulfillment export</b><br />Written in batches with the stream builder
+      <a href="https://typed-xlsx.chronicstone.dev/playground/monthly-pnl"><img alt="Monthly P&amp;L: header block and KPIs over accounts grouped by section" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/monthly-pnl.png" /></a>
+      <br /><b>Monthly P&amp;L</b><br />Grouped rows with subtotals, totals that read other totals
     </td>
     <td width="50%" valign="top">
-      <a href="https://typed-xlsx.chronicstone.dev/playground/renewal-ops-workbook"><img alt="Renewal ops workbook with editable, validated inputs" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/workflow-safe-renewals.png" /></a>
-      <br /><b>Renewal ops workbook</b><br />Editable inputs, validation, locked formula columns
+      <a href="https://typed-xlsx.chronicstone.dev/playground/project-budget-tracker"><img alt="Project budget tracker: budget used and remaining per project" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/project-budget-tracker.png" /></a>
+      <br /><b>Project budget tracker</b><br />Lookups and SUMIF across sheets, column and sheet place
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://typed-xlsx.chronicstone.dev/playground/streaming-fulfillment-export"><img alt="Streaming fulfillment export: 10,000 parcels grouped by warehouse under KPI tiles" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/streaming-fulfillment.png" /></a>
+      <br /><b>Streaming fulfillment export</b><br />Written in batches with the stream builder, streamed groupBy
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://typed-xlsx.chronicstone.dev/playground/deal-desk-quote-review"><img alt="Deal desk quote review: each quote expands into its line items" src="https://raw.githubusercontent.com/ChronicStone/typed-xlsx/main/.github/assets/gallery/subrow-quote-review.png" /></a>
+      <br /><b>Deal desk quote review</b><br />Each quote expanded into its line items
     </td>
   </tr>
 </table>
