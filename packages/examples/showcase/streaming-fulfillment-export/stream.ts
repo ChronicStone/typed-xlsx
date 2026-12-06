@@ -8,7 +8,12 @@ import { servicesSchema, shipmentsSchema } from "./schema";
  */
 export async function buildStreamingFulfillmentExport() {
   const theme = spreadsheetThemes.slate;
-  const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const workbook = createWorkbookStream({
+    tempStorage: "memory",
+    // Each cell holds its own text, so no string table grows in memory as pages arrive. The cost
+    // is size: 846 KB here, against 755 KB when repeated customers and services are shared.
+    strings: "inline",
+  });
 
   const services = await workbook.sheet("Carrier SLAs").table("services", {
     title: "Carrier services and SLAs",
@@ -35,7 +40,11 @@ export async function buildStreamingFulfillmentExport() {
       // Formulas over the 10,000 rows: Excel computes them.
       { label: "Units shipped", value: shipments.column("units").sum(), format: "#,##0" },
       { label: "Freight", value: shipments.column("freight").sum(), format: "#,##0" },
-      { label: "Avg transit (days)", value: shipments.column("transitDays").average(), format: "0.0" },
+      {
+        label: "Avg transit (days)",
+        value: shipments.column("transitDays").average(),
+        format: "0.0",
+      },
       // TypeScript, stepped as pages are committed: the rows are never all in memory.
       {
         label: "On time",

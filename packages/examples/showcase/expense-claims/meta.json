@@ -16,7 +16,8 @@
     "row styles and conditional row styles",
     "numbers stored as text",
     "header block KPIs",
-    "sheet place"
+    "sheet place",
+    "notes on a header and on late-claim cells"
   ],
   "covers": [
     "block-header",
@@ -31,7 +32,8 @@
     "hex-colors",
     "row-ctx",
     "computed-excel",
-    "computed-typescript"
+    "computed-typescript",
+    "cell-notes"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/expense-claims.xlsx",

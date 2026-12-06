@@ -16,7 +16,8 @@
     "lookup between streamed tables",
     "header block with formula and reduce KPIs",
     "icon sets",
-    "same schema as the buffered builder"
+    "same schema as the buffered builder",
+    "strings: \"inline\" (no string table in memory)"
   ],
   "covers": [
     "streaming",
@@ -29,7 +30,8 @@
     "icon-set",
     "numeric-text",
     "computed-excel",
-    "computed-typescript"
+    "computed-typescript",
+    "stream-strings"
   ],
   "datasetProfile": "large",
   "artifactFile": "artifact/streaming-fulfillment-export.xlsx",

@@ -4,14 +4,20 @@
   "title": "Customer Statement of Account",
   "description": "A statement a credit controller emails at month end: the letterhead, every invoice, payment and credit note, the balance due below the lines, and a remittance slip on a second printed page.",
   "developerHook": "Three blocks around one table: a letterhead above, the amount due below that reads the table's totals, and a print area with a page break after the amount due, so the slip prints on its own page.",
-  "tags": ["finance", "collections", "printing"],
+  "tags": [
+    "finance",
+    "collections",
+    "printing"
+  ],
   "features": [
     "header block with logo",
     "block below a table",
     "print area and page break by block id",
     "KPIs from the table's totals",
     "row styles and conditional row styles",
-    "numbers stored as text"
+    "numbers stored as text",
+    "collector notes in Paris time (column timeZone)",
+    "rich text: bold invoice number in a note"
   ],
   "covers": [
     "block-header",
@@ -26,7 +32,9 @@
     "row-conditional",
     "numeric-text",
     "hex-colors",
-    "computed-excel"
+    "computed-excel",
+    "rich-text",
+    "time-zone"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/customer-statement.xlsx",

@@ -16,11 +16,22 @@ export type StatementLine = {
 
 export type RemittanceLine = { document: string; amount: number; paying: string };
 
-export type CollectorNote = { on: Date; by: string; note: string };
+/** A collector's log entry. `at` is the instant the CRM stored, in UTC. */
+export type CollectorNote = { at: Date; by: string; invoice: string; note: string };
 
 export const NOTES: CollectorNote[] = [
-  { on: new Date(Date.UTC(2026, 10, 18)), by: "Ana Ruiz", note: "Called AP: INV-26-09104 approved, in the 5 Dec payment run." },
-  { on: new Date(Date.UTC(2026, 10, 26)), by: "Ana Ruiz", note: "INV-26-09377 waiting for a signed delivery note." },
+  {
+    at: new Date(Date.UTC(2026, 10, 18, 8, 42)),
+    by: "Ana Ruiz",
+    invoice: "INV-26-09104",
+    note: "Called AP: approved, in the 5 Dec payment run.",
+  },
+  {
+    at: new Date(Date.UTC(2026, 10, 26, 15, 5)),
+    by: "Ana Ruiz",
+    invoice: "INV-26-09377",
+    note: "Waiting for a signed delivery note.",
+  },
 ];
 
 /** Settled by the payments of 30 Sep and 28 Oct (with the credit note of 9 Oct). */
@@ -57,8 +68,21 @@ export function createStatementLines(): StatementLine[] {
   let balance = OPENING_BALANCE;
   return LEDGER.map(([postedOn, document, type, poNumber, dueOn, debit, credit]) => {
     balance = Math.round((balance + debit - credit) * 100) / 100;
-    const late = dueOn && !SETTLED.has(document) ? Math.round((STATEMENT_DATE.getTime() - dueOn.getTime()) / 86_400_000) : 0;
-    return { postedOn, document, type, poNumber, dueOn, debit, credit, balance, daysOverdue: Math.max(0, late) };
+    const late =
+      dueOn && !SETTLED.has(document)
+        ? Math.round((STATEMENT_DATE.getTime() - dueOn.getTime()) / 86_400_000)
+        : 0;
+    return {
+      postedOn,
+      document,
+      type,
+      poNumber,
+      dueOn,
+      debit,
+      credit,
+      balance,
+      daysOverdue: Math.max(0, late),
+    };
   });
 }
 

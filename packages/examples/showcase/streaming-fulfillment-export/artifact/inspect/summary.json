@@ -13,7 +13,8 @@
     "lookup between streamed tables",
     "header block with formula and reduce KPIs",
     "icon sets",
-    "same schema as the buffered builder"
+    "same schema as the buffered builder",
+    "strings: \"inline\" (no string table in memory)"
   ],
   "sheetNames": [
     "Carrier SLAs",
@@ -23,7 +24,6 @@
     "content-types.xml",
     "workbook.xml",
     "styles.xml",
-    "shared-strings.xml",
     "sheet1.xml",
     "sheet2.xml"
   ]

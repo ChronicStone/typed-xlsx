@@ -7,7 +7,12 @@ const eur = "#,##0.00";
 /** The expense policy: one line per category, the table the claims read. */
 export const policySchema = createExcelSchema<Policy>()
   .column("category", { header: "Category", accessor: "category", width: 22 })
-  .column("limit", { header: "Limit per line (EUR)", accessor: "limit", format: "#,##0", width: 18 })
+  .column("limit", {
+    header: "Limit per line (EUR)",
+    accessor: "limit",
+    format: "#,##0",
+    width: 18,
+  })
   .column("needsReceipt", { header: "Receipt required", accessor: "needsReceipt", width: 16 })
   .column("glAccount", { header: "GL account", accessor: "glAccount", width: 11 })
   .build();
@@ -33,6 +38,12 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
     header: "Payroll run",
     accessor: (row) => (row.submittedOn > CUTOFF ? "December" : "November"),
     width: 12,
+    headerNote: "Claims submitted after 25 November are paid in the December run.",
+    // Shown when the pointer rests on a late claim's cell; no note on the others.
+    note: ({ row }) =>
+      row.submittedOn > CUTOFF
+        ? `Submitted ${row.submittedOn.toISOString().slice(0, 10)}, after the cut-off.`
+        : undefined,
   })
   .column("employeeId", { header: "Employee no.", accessor: "employeeId", width: 12 })
   .column("employee", { header: "Employee", accessor: "employee", width: 22 })
@@ -45,7 +56,11 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
     validation: (v, { tables }) =>
       v
         .list(tables.policy.column("category"))
-        .error({ style: "warning", title: "Not in the policy", message: "Pick a policy category." }),
+        .error({
+          style: "warning",
+          title: "Not in the policy",
+          message: "Pick a policy category.",
+        }),
   })
   .column("merchant", { header: "Merchant", accessor: "merchant", width: 24 })
   .column("currency", { header: "Cur.", accessor: "currency", width: 6 })
@@ -65,10 +80,19 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
   .column("limit", {
     header: "Policy limit",
     formula: ({ refs, tables }) =>
-      tables.policy.lookup({ where: "category", is: refs.column("category"), take: "limit", fallback: 0 }),
+      tables.policy.lookup({
+        where: "category",
+        is: refs.column("category"),
+        take: "limit",
+        fallback: 0,
+      }),
     format: "#,##0",
     width: 12,
     style: { font: { color: "#64748B" } },
+    headerNote: {
+      text: "Looked up on the Policy sheet. 0 when the category is not in the policy.",
+      author: "Finance",
+    },
   })
   // Reads the columns above, and is shown right after the claim number.
   .column("status", {
@@ -81,7 +105,12 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
         fx.if(
           fx.and(
             tables.policy
-              .lookup({ where: "category", is: refs.column("category"), take: "needsReceipt", fallback: "No" })
+              .lookup({
+                where: "category",
+                is: refs.column("category"),
+                take: "needsReceipt",
+                fallback: "No",
+              })
               .eq("Yes"),
             refs.column("receipt").eq("No"),
           ),
