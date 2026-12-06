@@ -1125,6 +1125,157 @@ describe("sheet blocks: values computed in TypeScript with reduce()", () => {
     expect(written.cells.get("A2")?.value).toBe("500");
   });
 
+  /** Each row of the sheet: its cells' text, value or formula. */
+  const rowsOf = (written: ReturnType<typeof readSheet>) => {
+    const byRow = new Map<number, string[]>();
+    for (const cell of written.cells.values()) {
+      const row = Number(/\d+/.exec(cell.ref)![0]);
+      const shown = cell.formula ? `=${cell.formula}` : (cell.text ?? cell.value);
+      if (shown !== undefined) byRow.set(row, [...(byRow.get(row) ?? []), shown]);
+    }
+    return [...byRow.entries()].map(([row, cells]) => `${row}: ${cells.join(" | ")}`);
+  };
+
+  it("undoes the group rows of a batch whose step throws, so a retry writes the same groups", async () => {
+    type Line = { region: string; id: string; amount: number };
+    const lines = createExcelSchema<Line>()
+      .column("region", { accessor: "region" })
+      .column("id", { accessor: "id" })
+      .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+      .build();
+    const written = async (failFirst: boolean) => {
+      const workbook = createWorkbookStream({ tempStorage: "memory" });
+      const sheet = workbook.sheet("S");
+      const table = await sheet.table("t", {
+        schema: lines,
+        groupBy: [{ column: "region", subtotals: true }],
+      });
+      sheet.block("h", {
+        place: { above: "t" },
+        kpis: [
+          {
+            label: "Amount",
+            value: table.reduce({
+              init: () => 0,
+              step: (total: number, row: Line) => {
+                if (row.id === "bad") throw new Error("bad row");
+                return total + row.amount;
+              },
+            }),
+          },
+        ],
+      });
+      await table.commit({ rows: [{ region: "N", id: "n1", amount: 1 }] });
+      const batch = [
+        { region: "S", id: "s1", amount: 2 },
+        { region: "S", id: "s2", amount: 4 },
+      ];
+      if (failFirst) {
+        await expect(
+          table.commit({ rows: [batch[0]!, { ...batch[1]!, id: "bad" }] }),
+        ).rejects.toThrow('Block "h": kpis[0] ("Amount"): bad row');
+      }
+      await table.commit({ rows: batch });
+      return rowsOf(readSheet(await readStream(workbook.toReadableStream())));
+    };
+    const retried = await written(true);
+    expect(retried).toEqual(await written(false));
+    expect(retried).toContain("7: =SUBTOTAL(9,C6:C6)");
+    expect(retried).toContain("11: =SUBTOTAL(9,C9:C10)");
+    expect(retried).toContain("2: 7");
+  });
+
+  it("stops a grouped table when a step throws after a group reducer kept an object", async () => {
+    type Line = { region: string; amount: number };
+    const lines = createExcelSchema<Line>()
+      .column("region", { accessor: "region" })
+      .column("amount", {
+        accessor: "amount",
+        summary: (s) => [
+          s.cell({
+            init: () => ({ total: 0 }),
+            step: (sum, row) => {
+              sum.total += row.amount;
+              return sum;
+            },
+            finalize: (sum) => sum.total,
+          }),
+        ],
+      })
+      .build();
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", {
+      schema: lines,
+      groupBy: [{ column: "region", subtotals: true }],
+    });
+    sheet.block("h", {
+      kpis: [
+        {
+          label: "n",
+          value: table.reduce({
+            init: () => 0,
+            step: (n: number, row: Line) => {
+              if (row.amount < 0) throw new Error("negative");
+              return n + 1;
+            },
+          }),
+        },
+      ],
+    });
+    await table.commit({ rows: [{ region: "N", amount: 1 }] });
+    await expect(table.commit({ rows: [{ region: "N", amount: -1 }] })).rejects.toThrow("negative");
+    await expect(table.commit({ rows: [{ region: "N", amount: 2 }] })).rejects.toThrow(
+      "may have changed its accumulator in place",
+    );
+    await workbook.dispose();
+  });
+
+  it("names the block and the value when init, step or finalize throws (buffered)", () => {
+    const build = (definition: any) => () =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema: invoices, rows })
+        .block("head", ({ refs }) => ({
+          kpis: [{ label: "x", value: refs.table("t").reduce(definition) }],
+        }))
+        .toUint8ArraySync();
+    const boom = () => {
+      throw new Error("boom");
+    };
+    for (const definition of [
+      { init: boom, step: (n: number) => n },
+      { init: () => 0, step: boom },
+      { init: () => 0, step: (n: number) => n, finalize: boom },
+    ]) {
+      let thrown: unknown;
+      try {
+        build(definition)();
+      } catch (error) {
+        thrown = error;
+      }
+      expect((thrown as Error).message).toBe('Block "head": kpis[0] ("x"): boom');
+      expect(((thrown as Error).cause as Error).message).toBe("boom");
+    }
+  });
+
+  it("names the value that reads a table the workbook does not have (buffered)", () => {
+    const build = (value: (refs: any) => unknown) => () =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema: invoices, rows })
+        .block("head", ({ refs }) => ({
+          fields: [{ label: "x", value: value(refs) as never }],
+        }))
+        .toUint8ArraySync();
+    expect(build((refs) => refs.sheet("Other").table("t").reduce(overHundred))).toThrow(
+      'Block "head": fields[0] reads refs.sheet("Other").table("t"), which is not a table of the workbook. Check the sheet name and the table id.',
+    );
+    expect(build((refs) => refs.sheet("Other").table("t").column("total").sum())).toThrow(
+      'Block "head": fields[0] reads refs.sheet("Other").table("t"), which is not a table of the workbook. Check the sheet name and the table id.',
+    );
+  });
+
   it("names the block and the slot when reduce() gives a value a cell cannot hold", () => {
     expect(() =>
       createWorkbook()

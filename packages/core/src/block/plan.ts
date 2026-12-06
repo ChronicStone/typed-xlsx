@@ -259,7 +259,12 @@ export function finishBlockReducer(
   reducer: BlockReducer,
   accumulator: unknown,
 ): PrimitiveCellValue {
-  const value = reducer.finalize ? reducer.finalize(accumulator) : accumulator;
+  let value: unknown;
+  try {
+    value = reducer.finalize ? reducer.finalize(accumulator) : accumulator;
+  } catch (error) {
+    throw blockReducerError(blockId, slot, label, error);
+  }
   if (value === undefined) return null;
   if (!isStaticValue(value)) {
     fail(
@@ -268,6 +273,24 @@ export function finishBlockReducer(
     );
   }
   return value;
+}
+
+/** An error a reducer's `init`, `step` or `finalize` threw, naming the block and the value. */
+export function blockReducerError(
+  blockId: string,
+  slot: BlockValueSlot,
+  label: string,
+  error: unknown,
+) {
+  return new Error(
+    `Block "${blockId}": ${slot} ("${label}"): ${error instanceof Error ? error.message : String(error)}`,
+    { cause: error },
+  );
+}
+
+/** The message for a field or KPI that reads a table the workbook does not have. */
+export function missingBlockTableMessage(blockId: string, slot: BlockValueSlot, table: string) {
+  return `Block "${blockId}": ${slot} reads ${table}, which is not a table of the workbook. Check the sheet name and the table id.`;
 }
 
 function describeValue(value: unknown) {

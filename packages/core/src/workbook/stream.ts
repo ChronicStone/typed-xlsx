@@ -20,7 +20,13 @@ import { writeXlsxPackageToSink } from "../ooxml/package";
 import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
 import { resolveStreamWorkbookObjects, type StreamPivotPlan } from "./internal/charts";
-import { blockValues, planBlock, type BlockPlan, type BlockValueSlot } from "../block/plan";
+import {
+  blockReducerError,
+  blockValues,
+  planBlock,
+  type BlockPlan,
+  type BlockValueSlot,
+} from "../block/plan";
 import {
   blockFormulaTables,
   blockTableName,
@@ -596,6 +602,7 @@ class StreamTableBuilder<
   private readonly blockReducers: Array<{
     blockId: string;
     slot: BlockValueSlot;
+    label: string;
     reducer: BlockReducer;
     runtime: { accumulator: unknown };
   }> = [];
@@ -607,12 +614,13 @@ class StreamTableBuilder<
   attachBlockReducer(
     blockId: string,
     slot: BlockValueSlot,
+    label: string,
     reducer: BlockReducer,
     accumulator: unknown,
   ) {
     this.assertNoRowsForBlock(blockId);
     const runtime = { accumulator };
-    this.blockReducers.push({ blockId, slot, reducer, runtime });
+    this.blockReducers.push({ blockId, slot, label, reducer, runtime });
     return runtime;
   }
 
@@ -1279,7 +1287,7 @@ class StreamTableBuilder<
       throw error;
     }
 
-    this.stepSummaries(batch.rows, checkpoint);
+    this.stepSummaries(batch.rows, checkpoint, grouperCheckpoint);
     if (foldedRows) for (const cells of foldedRows) this.bound!.data.feed(cells);
 
     const write = this.writes.then(async () => {
@@ -1312,11 +1320,16 @@ class StreamTableBuilder<
    * copy: when one throws, a value accumulator (number, string, ...) is restored and the batch can
    * be retried, but an object accumulator may be half updated, so the table stops accepting rows.
    */
-  private stepSummaries(rows: readonly T[], checkpoint: ReturnType<typeof this.checkpoint>) {
+  private stepSummaries(
+    rows: readonly T[],
+    checkpoint: ReturnType<typeof this.checkpoint>,
+    grouperCheckpoint: ReturnType<StreamRowGrouper<T>["checkpoint"]> | undefined,
+  ) {
     const bindings = this.state.summaryBindings;
     if (bindings.length === 0 && this.blockReducers.length === 0) return;
     const firstRowIndex = checkpoint.committedLogicalRows;
     let current: string | undefined;
+    let block: (typeof this.blockReducers)[number] | undefined;
     try {
       for (const binding of bindings) {
         current = `a summary reducer of column '${binding.columnId}'`;
@@ -1326,7 +1339,9 @@ class StreamTableBuilder<
         }
         binding.runtime.accumulator = accumulator;
       }
-      for (const { blockId, slot, reducer, runtime } of this.blockReducers) {
+      for (const entry of this.blockReducers) {
+        const { blockId, slot, reducer, runtime } = entry;
+        block = entry;
         current = `reduce() of block "${blockId}" (${slot})`;
         let accumulator = runtime.accumulator;
         for (let index = 0; index < rows.length; index += 1) {
@@ -1335,10 +1350,15 @@ class StreamTableBuilder<
         runtime.accumulator = accumulator;
       }
     } catch (error) {
-      const unsafe = [...checkpoint.accumulators, ...checkpoint.blockAccumulators].some(
-        (accumulator) => typeof accumulator === "object" && accumulator !== null,
-      );
+      // The batch's group rows and group reducers ran before these reducers: undo them too. A group
+      // reducer that kept an object may have changed it in place, which cannot be undone.
+      const isObject = (accumulator: unknown) =>
+        typeof accumulator === "object" && accumulator !== null;
+      const unsafe =
+        [...checkpoint.accumulators, ...checkpoint.blockAccumulators].some(isObject) ||
+        (grouperCheckpoint?.stack.some((open) => open.accumulators?.some(isObject)) ?? false);
       this.restore(checkpoint);
+      if (grouperCheckpoint) this.grouper!.restore(grouperCheckpoint);
       if (unsafe) {
         this.failure ??= {
           error: new Error(
@@ -1347,7 +1367,7 @@ class StreamTableBuilder<
           ),
         };
       }
-      throw error;
+      throw block ? blockReducerError(block.blockId, block.slot, block.label, error) : error;
     }
   }
 
@@ -1947,6 +1967,7 @@ class StreamSheetBuilder {
     };
     const formulaBindings = new Map<BlockValueSlot, Map<string, BoundTable>>();
     const reducers: Array<{
+      label: string;
       slot: BlockValueSlot;
       builder: StreamTableBuilder<any, string, any>;
       reducer: BlockReducer;
@@ -1954,6 +1975,7 @@ class StreamSheetBuilder {
     for (const { slot, item } of blockValues(plan)) {
       if (item.reducer) {
         reducers.push({
+          label: item.label,
           slot,
           builder: findTable(slot, item.reducer.table, "sales.reduce({ init, step })"),
           reducer: item.reducer,
@@ -1987,10 +2009,19 @@ class StreamSheetBuilder {
     // Attached last, and only once every check and init() passed: a block that throws leaves no
     // reducer stepping on the tables.
     for (const { builder } of reducers) builder.assertNoRowsForBlock(id);
-    const starts = reducers.map(({ reducer }) => reducer.init());
+    const starts = reducers.map(({ slot, label, reducer }) => {
+      try {
+        return reducer.init();
+      } catch (error) {
+        throw blockReducerError(id, slot, label, error);
+      }
+    });
     const reducerRuntimes = new Map<BlockValueSlot, { accumulator: unknown }>();
-    reducers.forEach(({ slot, builder, reducer }, index) => {
-      reducerRuntimes.set(slot, builder.attachBlockReducer(id, slot, reducer, starts[index]));
+    reducers.forEach(({ slot, label, builder, reducer }, index) => {
+      reducerRuntimes.set(
+        slot,
+        builder.attachBlockReducer(id, slot, label, reducer, starts[index]),
+      );
     });
     plan.formulaBindings = formulaBindings;
     plan.reducerRuntimes = reducerRuntimes;

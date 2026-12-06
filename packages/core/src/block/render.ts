@@ -19,8 +19,10 @@ import type { PositionedBlock, PositionedMergeRange } from "../workbook/internal
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import type { WorksheetImage } from "../workbook/types";
 import {
+  blockReducerError,
   blockValues,
   finishBlockReducer,
+  missingBlockTableMessage,
   type BlockKpiCell,
   type BlockPlan,
   type BlockValueSlot,
@@ -85,7 +87,7 @@ export function prepareSheetBlocks(params: {
             expr: item.formula,
             bindings:
               block.formulaBindings?.get(slot) ??
-              bindBlockTables(block.id, params.sheet, item.formula, params.tables),
+              bindBlockTables(block.id, slot, params.sheet, item.formula, params.tables),
             nonce: params.nonce,
             formulaValues: params.formulaValues,
           }),
@@ -101,12 +103,20 @@ export function prepareSheetBlocks(params: {
           const records = params.records?.(sheet, table);
           if (!records) {
             throw new Error(
-              `Block "${block.id}": ${slot} reduces ${describeBlockTable(reducer.table, params.sheet)}, which is not a table of the workbook. Declare the table before the block.`,
+              missingBlockTableMessage(
+                block.id,
+                slot,
+                describeBlockTable(reducer.table, params.sheet),
+              ),
             );
           }
-          accumulator = reducer.init();
-          for (let index = 0; index < records.length; index += 1) {
-            accumulator = reducer.step(accumulator, records[index], index);
+          try {
+            accumulator = reducer.init();
+            for (let index = 0; index < records.length; index += 1) {
+              accumulator = reducer.step(accumulator, records[index], index);
+            }
+          } catch (error) {
+            throw blockReducerError(block.id, slot, item.label, error);
           }
         }
         reduced.set(slot, finishBlockReducer(block.id, slot, item.label, reducer, accumulator));
@@ -120,6 +130,7 @@ export function prepareSheetBlocks(params: {
 /** The bound table behind each table a KPI formula reads. */
 export function bindBlockTables(
   blockId: string,
+  slot: BlockValueSlot,
   currentSheet: string,
   expr: FormulaExpr<string, string>,
   tables: BlockTableLookup | undefined,
@@ -130,7 +141,7 @@ export function bindBlockTables(
     const bound = tables?.(sheet, table);
     if (!bound) {
       throw new Error(
-        `Block "${blockId}": ${describeBlockTable(name, currentSheet)} is not a table of the workbook. Declare the table before the block.`,
+        missingBlockTableMessage(blockId, slot, describeBlockTable(name, currentSheet)),
       );
     }
     bindings.set(name, bound);
