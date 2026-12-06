@@ -43,6 +43,9 @@ jobs:
       - name: Run workspace checks
         run: bunx turbo run check --filter=!typed-xlsx-benchmark
 
+      - name: Check docs visuals
+        run: bun run --cwd apps/docs check:docs-visuals
+
       - name: Verify docs Twoslash
         run: bunx turbo run twoslash:verify --filter=typed-xlsx-docs
 
