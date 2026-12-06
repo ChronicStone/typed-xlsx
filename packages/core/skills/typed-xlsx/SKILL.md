@@ -83,8 +83,8 @@ Complete worked reports are in [recipes](references/recipes.md).
 
 Each computed value can take either path, column by column:
 
-- **TypeScript, at export time**: accessor functions, `transform`, `style` callbacks, `summary.cell()` reducers. Any JavaScript works (lookups, dates, your helpers). The file holds plain values.
-- **Excel, live**: `formula`, `summary.formula()`, `conditionalStyle`, `validation`. The file holds real formulas that recalculate when someone edits a cell. Each formula also stores the value computed at export when it is certain, so previews and pandas show it (`formulaValues: "excel-table"` turns this off for report tables).
+- **TypeScript, at export time**: accessor functions, `transform`, `style` callbacks, `summary.cell()` reducers, and block `refs.table(id).reduce()`. Any JavaScript works (lookups, dates, your helpers). The file holds plain values.
+- **Excel, live**: `formula`, `summary.formula()`, `conditionalStyle`, `validation`, and block formula KPIs (`refs.table(id).column(c).sum()` etc.). The file holds real formulas that recalculate when someone edits a cell. Each formula also stores the value computed at export when it is certain, so previews and pandas show it (`formulaValues: "excel-table"` turns this off for report tables).
 
 Use formulas when the sheet is a working document (people change inputs) or when readers expect to see how a number is computed. Use TypeScript for everything else; it is simpler and can use data that is not in the sheet.
 
@@ -122,7 +122,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 ## Browser bundles
 
-`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 56 kB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
+`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 56 kB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column is a compile-time error (and throws in JavaScript). Streaming is only in `typed-xlsx`.
 
 ## Pitfalls
 

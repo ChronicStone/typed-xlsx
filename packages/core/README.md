@@ -210,7 +210,7 @@ createWorkbook()
   }));
 ```
 
-Pivot tables use the same refs: `refs.table("sales").pivot({ rows: ["region"], values: { revenue: "sum" } })`. See the [charts](https://typed-xlsx.chronicstone.dev/charts/overview) and [pivot tables](https://typed-xlsx.chronicstone.dev/charts/pivot-tables) docs.
+Pivot tables use the same refs: `refs.table("sales").pivot({ rows: ["region"], values: { revenue: "sum" } })`. See the [charts](https://typed-xlsx.chronicstone.dev/charts/overview) and [pivot tables](https://typed-xlsx.chronicstone.dev/pivots/overview) docs.
 
 ## Not the right tool?
 
