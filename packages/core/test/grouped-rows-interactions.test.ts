@@ -255,7 +255,8 @@ describe("block KPIs over a grouped table with many groups", () => {
     expect(unzipWorkbookEntries(bytes).get("xl/workbook.xml")).toMatch(
       /<definedName name="_xlfn\.AGGREGATE" hidden="1">#NAME\?<\/definedName>/,
     );
-    expect(libreOfficeCsvRows(bytes)[1]![0]).toBe("1000");
+    // LibreOffice is not installed in CI.
+    if (SOFFICE) expect(libreOfficeCsvRows(bytes)[1]![0]).toBe("1000");
   });
 });
 
