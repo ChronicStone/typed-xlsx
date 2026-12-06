@@ -93,6 +93,7 @@ export function computeSummaries<T extends object>(
   context?: unknown,
 ): PlannedSummaryCell[] {
   const summaryBindings = createSummaryBindings(columns);
+  const stepContext = { ctx: context };
 
   for (const [rowIndex, row] of rows.entries()) {
     for (const binding of summaryBindings) {
@@ -100,6 +101,7 @@ export function computeSummaries<T extends object>(
         binding.runtime.accumulator,
         row,
         rowIndex,
+        stepContext,
       );
     }
   }

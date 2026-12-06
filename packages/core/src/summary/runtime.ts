@@ -161,7 +161,8 @@ export type SummaryResolvedValue = SummaryCellValue | FormulaCell;
 export interface SummaryDefinition<T, TAcc = unknown, TContext = unknown> {
   label?: string;
   init: () => TAcc;
-  step: (accumulator: TAcc, row: T, rowIndex: number) => TAcc;
+  /** `context.ctx` is the table's context, the same one `finalize` and accessors receive. */
+  step: (accumulator: TAcc, row: T, rowIndex: number, context: { ctx: TContext }) => TAcc;
   finalize: (accumulator: TAcc, context: { ctx: TContext }) => SummaryCellValue;
   formula?: SummaryFormulaDefinition;
   spacer?: SummarySpacerDefinition;
@@ -187,8 +188,9 @@ export function stepSummaryRuntime<T, TAcc, TContext>(
   runtime: SummaryRuntime<TAcc>,
   row: T,
   rowIndex: number,
+  context: { ctx: TContext } = { ctx: undefined as TContext },
 ) {
-  runtime.accumulator = definition.step(runtime.accumulator, row, rowIndex);
+  runtime.accumulator = definition.step(runtime.accumulator, row, rowIndex, context);
 }
 
 export function finalizeSummaryRuntime<T, TAcc, TContext>(

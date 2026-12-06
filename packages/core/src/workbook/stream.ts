@@ -1328,6 +1328,7 @@ class StreamTableBuilder<
     const bindings = this.state.summaryBindings;
     if (bindings.length === 0 && this.blockReducers.length === 0) return;
     const firstRowIndex = checkpoint.committedLogicalRows;
+    const stepContext = { ctx: this.state.context };
     let current: string | undefined;
     let block: (typeof this.blockReducers)[number] | undefined;
     try {
@@ -1335,7 +1336,12 @@ class StreamTableBuilder<
         current = `a summary reducer of column '${binding.columnId}'`;
         let accumulator = binding.runtime.accumulator;
         for (let index = 0; index < rows.length; index += 1) {
-          accumulator = binding.definition.step(accumulator, rows[index]!, firstRowIndex + index);
+          accumulator = binding.definition.step(
+            accumulator,
+            rows[index]!,
+            firstRowIndex + index,
+            stepContext,
+          );
         }
         binding.runtime.accumulator = accumulator;
       }

@@ -241,6 +241,7 @@ export class StreamRowGrouper<T extends object> {
               binding.runtime.accumulator,
               row,
               logicalRowIndex,
+              { ctx: this.params.ctx },
             );
           }
         } catch (error) {
