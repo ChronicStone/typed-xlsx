@@ -37,6 +37,8 @@ export interface ChartTableLocation {
   columns: readonly ChartTableColumnLocation[];
   physicalRowCount: number;
   logicalRowCount: number;
+  /** The table groups its rows (`groupBy`): label and subtotal rows sit between records. */
+  grouped?: boolean;
   /** Body cell values, when the workbook still holds them (buffered output). */
   value?: (row: number, column: number) => PrimitiveCellValue;
   /** Name of the native Excel table, for pivot sources. */
@@ -272,6 +274,11 @@ class TableReader {
     readonly source: ChartMark["source"],
     readonly location: ChartTableLocation,
   ) {
+    if (location.grouped) {
+      throw new Error(
+        `Chart "${chartId}": table "${sourceLabel(source)}" groups its rows (groupBy), and its label and subtotal rows are not records a chart can plot.`,
+      );
+    }
     if (location.physicalRowCount !== location.logicalRowCount) {
       throw new Error(
         `Chart "${chartId}": table "${sourceLabel(source)}" expands rows into sub-rows, which charts do not support.`,

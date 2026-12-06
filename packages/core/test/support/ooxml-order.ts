@@ -20,6 +20,8 @@ const WORKSHEET_CHILD_ORDER = [
   "pageMargins",
   "pageSetup",
   "headerFooter",
+  "rowBreaks",
+  "colBreaks",
   "ignoredErrors",
   "drawing",
   "legacyDrawing",

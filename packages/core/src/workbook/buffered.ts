@@ -1,7 +1,16 @@
 import { storesFormulaValues, type WorkbookFormulaValues } from "./internal/formula-values";
 import { assertWorkbookProperties, type WorkbookProperties } from "../ooxml/doc-props";
 import { applyColumnTimeZones, createWallClock, type TimeZone } from "../time-zone";
-import { planRows, resolveColumns } from "../planner/rows";
+import { planRows, resolveColumns, type ResolvedColumn } from "../planner/rows";
+import {
+  assertRowGroupReducersNotCounted,
+  planRowGroups,
+  recordRowRanges,
+  resolveRowGroupLevels,
+  rowGroupSubtotalIndexes,
+} from "../row-groups/plan";
+import type { AnyRowGroupLevel } from "../row-groups/types";
+import { normalizeSummaryInput } from "../summary/builder";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
 import { buildBufferedWorkbookXlsx, buildBufferedWorkbookXlsxAsync } from "../ooxml/package";
@@ -169,6 +178,8 @@ function planTable<
     ? resolveExcelTableName(table.name, id)
     : undefined;
   const storeFormulaValues = storesFormulaValues(formulaValues, table.schema.kind);
+  const grouped = planTableRowGroups(id, table, resolvedColumns, context);
+  const rows = grouped?.rows ?? table.rows;
   const planner = planRows(
     {
       kind: table.schema.kind,
@@ -178,9 +189,12 @@ function planTable<
       textOverflow,
       paddingWidths: cellPadding.widths,
       storeFormulaValues,
+      ...(grouped ? { rowGroups: grouped.layout } : {}),
     },
-    table.rows,
+    rows,
   );
+  // A grouped table's conditional formats and validations skip its label and subtotal rows.
+  const rowRanges = grouped ? recordRowRanges(planner.rows) : undefined;
 
   if (isBufferedExcelTableInput(table)) {
     // `title` and `render` are not Excel table options since 6.0; still checked for JavaScript callers.
@@ -246,7 +260,7 @@ function planTable<
 
   const reportTable = table;
   const title = resolveLazyRichText(reportTable.title, { ctx: context as never });
-  const summaries = computeSummaries(resolvedColumns, table.rows, context);
+  const summaries = computeSummaries(resolvedColumns, rows, context);
   return {
     id,
     title,
@@ -266,6 +280,7 @@ function planTable<
       columns: resolvedColumns,
       rowStart: 1,
       rowEnd: planner.rows.length,
+      rowRanges,
       columnOffset: 0,
       mode: table.schema.kind,
       visualDefaults: defaults,
@@ -275,6 +290,7 @@ function planTable<
       columns: resolvedColumns,
       rowStart: 1,
       rowEnd: planner.rows.length,
+      rowRanges,
       columnOffset: 0,
       mode: table.schema.kind,
     }),
@@ -287,6 +303,7 @@ function planTable<
     ...(reportTable.groupSubRows
       ? { subRowGroups: resolveSubRowGroups(reportTable.groupSubRows) }
       : {}),
+    ...(grouped ? { rowGroups: grouped.levels } : {}),
   };
 }
 
@@ -342,6 +359,46 @@ function prepareBufferedBlocks(
     });
   }
   return sources;
+}
+
+/** Orders a grouped table's records and lists its label and subtotal rows. */
+function planTableRowGroups<T extends object>(
+  id: string,
+  table: BufferedTableInput<T, string, any>,
+  columns: ResolvedColumn<T>[],
+  context: SchemaContext | undefined,
+) {
+  const groupBy = (table as { groupBy?: readonly AnyRowGroupLevel[] }).groupBy;
+  if (!groupBy || groupBy.length === 0) return undefined;
+  if (isBufferedExcelTableInput(table)) {
+    throw new Error(
+      `Table '${id}': an Excel table cannot hold label or subtotal rows, so it has no groupBy. Use a report schema (createSchema) to group rows.`,
+    );
+  }
+  const subRows = table.groupSubRows ? resolveSubRowGroups(table.groupSubRows) : undefined;
+  const levels = resolveRowGroupLevels({ tableId: id, levels: groupBy, columns, subRows })!;
+  const summaryDefinitions = columns.map((column) => normalizeSummaryInput(column.summary));
+  const plan = planRowGroups({
+    tableId: id,
+    levels,
+    sortBy: groupBy.map((level) => level.sort),
+    columns,
+    rows: table.rows,
+    ctx: context,
+    subtotalIndexes: rowGroupSubtotalIndexes(summaryDefinitions),
+    ...(subRows ? { subRows } : {}),
+    summarize: (records) => computeSummaries(columns, records, context),
+  });
+  assertRowGroupReducersNotCounted({
+    tableId: id,
+    groups: plan.groups,
+    formulaColumns: new Set(
+      columns
+        .filter((_, index) => summaryDefinitions[index]?.some((definition) => definition.formula))
+        .map((column) => column.id),
+    ),
+  });
+  return { ...plan, levels };
 }
 
 class BufferedSheetBuilder {

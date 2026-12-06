@@ -4,14 +4,37 @@ import { invoiceSchema } from "./schema";
 
 export function buildReceivablesAging() {
   const theme = spreadsheetThemes.rose;
+  const invoices = createInvoices();
   return (
     createWorkbook()
       .sheet("Open invoices", { freezePane: { rows: 2, columns: 1 } })
       .table("invoices", {
         title: "Accounts receivable as of 31 October 2026",
         schema: invoiceSchema,
-        rows: createInvoices(),
+        rows: invoices,
         theme,
+      })
+      // The same invoices for each collector's follow-up: one printed page per collector, a
+      // subtotal per customer, customers folded until the collector opens them.
+      .sheet("By collector", {
+        freezePane: { rows: "header" },
+        print: { area: ["byCollector"], orientation: "landscape", fitTo: "width" },
+      })
+      .table("byCollector", {
+        title: "Open invoices by collector",
+        schema: invoiceSchema,
+        rows: invoices,
+        theme,
+        groupBy: [
+          { column: "collector", sort: "asc", subtotals: true, pageBreak: true },
+          {
+            column: "customer",
+            sort: "asc",
+            label: ({ key, count }) => `${key} · ${count} ${count === 1 ? "invoice" : "invoices"}`,
+            subtotals: true,
+            collapsed: true,
+          },
+        ],
       })
       // One row per customer, one column per bucket: the aging grid collectors work from.
       .sheet("Aging by customer")

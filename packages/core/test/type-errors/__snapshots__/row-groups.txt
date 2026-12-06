@@ -1,0 +1,26 @@
+line 55 at column: "custmer" }],
+Type '"custmer"' is not assignable to type '"amount" | "customer" | "id" | "issuedOn" | "region"'. Did you mean '"customer"'?
+
+line 67 at column: "region" }],
+Type '"region"' is not assignable to type '"amount" | "customer" | "id" | "issuedOn"'.
+
+line 86 at { column: "id" },
+Type '{ column: string; }' is not assignable to type '"groupBy takes at most 7 levels: Excel folds rows in 7 outline levels​"'.
+
+line 98 at groupBy: [{ column: "customer" }],
+Type '{ column: string; }[]' is not assignable to type '"'groupBy' is not a table option. Options: autoFilter, context, defaults, name, rows, schema, select, style, theme, totalsRow​"'.
+
+line 108 at bar({ x: "region", y: "amount" })],
+Property 'bar' does not exist on type 'GroupedChartTable'.
+
+line 118 at pivot({ rows: ["region"], values: { amou
+Property 'pivot' does not exist on type 'GroupedChartTable'.
+
+line 130 at line({ x: "customer", y: "amount" });
+Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice>'.
+
+line 135 at count }) => String(count) }],
+Property 'count' does not exist on type 'StreamRowGroupLabelContext<string, unknown>'.
+
+line 141 at sort: "asc" }],
+Object literal may only specify known properties, and 'sort' does not exist in type 'StreamRowGroupLevel<"customer", string, unknown>'.

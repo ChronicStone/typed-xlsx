@@ -305,14 +305,15 @@ export function positionTableMerges<TTable extends LayoutTableLike>(
 }
 
 /**
- * Row outlines apply to whole sheet rows: a table grouping its sub-rows would fold the rows of a
- * table beside it too. Such a table must have its sheet rows to itself.
+ * Row outlines apply to whole sheet rows: a table grouping its rows or sub-rows would fold the rows
+ * of a table beside it too. Such a table must have its sheet rows to itself.
  */
 export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
   sheetName: string,
   positionedTables: PositionedTable<TTable>[],
   tableIdOf: (table: TTable) => string,
-  groupsSubRows: (table: TTable) => boolean,
+  /** What the table folds ("groups its sub-rows"), or `false` when it folds nothing. */
+  foldsRows: (table: TTable) => string | false,
   positionedBlocks: readonly PositionedBlock[] = [],
 ) {
   const others = [
@@ -320,7 +321,8 @@ export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
     ...positionedBlocks.map((entry) => ({ entry, label: `block '${entry.block.id}'` })),
   ];
   for (const grouped of positionedTables) {
-    if (!groupsSubRows(grouped.table)) continue;
+    const folds = foldsRows(grouped.table);
+    if (!folds) continue;
     const neighbour = others.find(
       ({ entry: other }) =>
         other !== grouped &&
@@ -329,7 +331,7 @@ export function assertSubRowGroupsOwnTheirRows<TTable extends LayoutTableLike>(
     );
     if (neighbour) {
       throw new Error(
-        `Table '${tableIdOf(grouped.table)}' on sheet '${sheetName}' groups its sub-rows, but ${neighbour.label} sits beside it on the same rows. Excel folds whole sheet rows, so it would hide that ${neighbour.label.split(" ")[0]}'s rows too. Stack them (tablesPerRow: 1, or place the block above or below) or put them on separate sheets.`,
+        `Table '${tableIdOf(grouped.table)}' on sheet '${sheetName}' ${folds}, but ${neighbour.label} sits beside it on the same rows. Excel folds whole sheet rows, so it would hide that ${neighbour.label.split(" ")[0]}'s rows too. Stack them (tablesPerRow: 1, or place the block above or below) or put them on separate sheets.`,
       );
     }
   }

@@ -2,10 +2,10 @@ line 56 at freezPane: { rows: 1 } });
 Object literal may only specify known properties, but 'freezPane' does not exist in type 'WorkbookSheetOptions'. Did you mean to write 'freezePane'?
 
 line 59 at titel: "Sales" });
-Type '"Sales"' is not assignable to type '"'titel' is not a table option. Options: autoFilter, context, defaults, groupSubRows, render, rows, schema, select, theme, title​"'.
+Type '"Sales"' is not assignable to type '"'titel' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
 line 62 at totalsRow: true });
-Type 'true' is not assignable to type '"'totalsRow' is not a table option. Options: autoFilter, context, defaults, groupSubRows, render, rows, schema, select, theme, title​"'.
+Type 'true' is not assignable to type '"'totalsRow' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
 line 67 at { month: "Jan" }] });
 Type '{ month: string; }' is missing the following properties from type 'Sale': and, closed, orders, region, revenue 2 more.
@@ -62,7 +62,7 @@ line 182 at above: "orders" }, title: "x" }));
 Type '"orders"' is not assignable to type '"sales"'.
 
 line 186 at refs.table("sales").column("region").sum
-The 'this' context of type 'BlockCountColumn<"region", { revenue: number; region: string; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'region' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
+The 'this' context of type 'BlockCountColumn<"region", { region: string; revenue: number; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'region' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
 
 line 191 at "revenu").count() }],
 Argument of type '"revenu"' is not assignable to parameter of type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.
@@ -84,7 +84,7 @@ line 223 at titel: "x",
 Type '"x"' is not assignable to type '"'titel' is not a block option. Options: fields, kpis, kpisPerRow, logo, place, style, subtitle, theme, title, width​"'.
 
 line 228 at table.column("month").sum() }],
-The 'this' context of type 'BlockCountColumn<"month", { revenue: number; region: string; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'month' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
+The 'this' context of type 'BlockCountColumn<"month", { region: string; revenue: number; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'month' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
 
 line 236 at x: 123, y: "revenue" })],
 Type 'number' is not assignable to type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.

@@ -949,3 +949,23 @@ export const kitchenSinkOrderLineSchema = createExcelSchema<KitchenSinkOrderLine
   .column("quantity", { header: "Quantity", accessor: "quantity" })
   .column("lineTotal", { header: "Line Total", accessor: "lineTotal", style: currencyStyle })
   .build();
+
+/** Orders grouped by region then customer (`groupBy`), with a subtotal per group. */
+export const kitchenSinkGroupedRowsSchema = createExcelSchema<{
+  region: string;
+  customerName: string;
+  amount: number;
+}>()
+  .column("region", { header: "Region", accessor: "region" })
+  .column("customerName", {
+    header: "Customer",
+    accessor: "customerName",
+    summary: (summary) => [summary.label("Total")],
+  })
+  .column("amount", {
+    header: "Amount",
+    accessor: "amount",
+    style: { numFmt: "#,##0.00" },
+    summary: (summary) => [summary.formula("sum")],
+  })
+  .build();

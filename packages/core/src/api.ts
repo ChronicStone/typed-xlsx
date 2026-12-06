@@ -58,7 +58,9 @@ import type {
   ChartTableIdGuard,
   ChartTableShapeOf,
   EmptyChartBook,
+  GroupedChartTableShape,
 } from "./chart/types";
+import type { StreamTableGroupBy, TableGroupBy } from "./row-groups/types";
 import { createChartTable } from "./chart/table";
 import type {
   BlockBuild,
@@ -227,10 +229,18 @@ export interface WorkbookReportTableInput<
     SchemaSelectableIds<TSchema>,
     SchemaResolvedContext<TSchema>
   >,
-  "schema" | "select" | "context"
+  "schema" | "select" | "context" | "groupBy"
 > {
   schema: TSchema;
   select?: TSelection;
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Each group gets a
+   * label row and, with `subtotals`, subtotal rows, and folds with Excel's outline buttons.
+   */
+  groupBy?: TableGroupBy<
+    ChartTableShapeOf<TSchema, TSelection>["columns"],
+    SchemaResolvedContext<TSchema>
+  >;
 }
 export interface WorkbookExcelTableInput<
   TSchema extends AnyExcelTableSchemaDefinition,
@@ -391,7 +401,7 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
         schema: TSchema;
       },
   ): WorkbookSheet<
-    ChartBookAddTable<TBook, TSheet, TTableId, ChartTableShapeOf<TSchema, TSelection>>,
+    ChartBookAddTable<TBook, TSheet, TTableId, TableChartShapeOf<TSchema, TSelection, TInput>>,
     TSheet
   >;
   /**
@@ -588,10 +598,18 @@ export interface WorkbookStreamTableOptions<
     SchemaSelectableIds<TSchema>,
     SchemaResolvedContext<TSchema>
   >,
-  "schema" | "select" | "context"
+  "schema" | "select" | "context" | "groupBy"
 > {
   schema: TSchema;
   select?: TSelection;
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Rows must arrive
+   * sorted by every level: a key that comes back after its group closed throws.
+   */
+  groupBy?: StreamTableGroupBy<
+    ChartTableShapeOf<TSchema, TSelection>["columns"],
+    SchemaResolvedContext<TSchema>
+  >;
 }
 export interface WorkbookStreamExcelTableOptions<
   TSchema extends AnyExcelTableSchemaDefinition,
@@ -684,13 +702,32 @@ export interface WorkbookTableStream<
   ): Promise<WorkbookCommitPagesResult>;
 }
 
-type StreamTableOf<TSchema extends AnySchemaDefinition, TSelection> =
-  ChartTableShapeOf<TSchema, TSelection> extends {
-    columns: infer TColumns;
-    dynamic: infer TDynamic extends string;
-  }
+type StreamTableOf<
+  TSchema extends AnySchemaDefinition,
+  TSelection,
+  TInput = unknown,
+> = TInput extends { groupBy: unknown }
+  ? WorkbookGroupedTableStream<SchemaRow<TSchema>>
+  : ChartTableShapeOf<TSchema, TSelection> extends {
+        columns: infer TColumns;
+        dynamic: infer TDynamic extends string;
+      }
     ? WorkbookTableStream<SchemaRow<TSchema>, TColumns, TDynamic>
     : never;
+
+/**
+ * A streamed table with `groupBy`: it takes rows, but its label and subtotal rows are not records,
+ * so it has no chart marks and no pivot.
+ */
+export type WorkbookGroupedTableStream<TRow extends object> = Pick<
+  WorkbookTableStream<TRow>,
+  "commit" | "commitPages"
+>;
+
+/** What the chart registry keeps of a table: its columns, or a mark that it is grouped. */
+type TableChartShapeOf<TSchema, TSelection, TInput> = TInput extends { groupBy: unknown }
+  ? GroupedChartTableShape
+  : ChartTableShapeOf<TSchema, TSelection>;
 
 export interface WorkbookSheetStream {
   table<
@@ -703,7 +740,7 @@ export interface WorkbookSheetStream {
       TableOptionKeys<TInput, TSchema, StreamTableKeys, StreamExcelTableKeys> & {
         schema: TSchema;
       },
-  ): Promise<StreamTableOf<TSchema, TSelection>>;
+  ): Promise<StreamTableOf<TSchema, TSelection, TInput>>;
   /**
    * Adds a native Excel chart built from marks of streamed tables, written when the workbook
    * is finalized. Charts can read tables of any sheet of the same workbook.

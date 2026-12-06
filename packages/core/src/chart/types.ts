@@ -633,9 +633,24 @@ export interface ChartTableShape<
   readonly dynamic: TDynamic;
 }
 
+/**
+ * A table declared with `groupBy`: its label and subtotal rows are not records, so charts and
+ * pivots cannot read it. `refs.table(id)` of such a table says so.
+ */
+export interface GroupedChartTableShape {
+  readonly grouped: true;
+}
+
+/** What `refs.table(id)` gives for a table declared with `groupBy`. */
+export interface GroupedChartTable {
+  readonly "✗ this table groups its rows (groupBy): charts and pivots need one row per record, so chart a table without groupBy": true;
+}
+
 export type ChartTableIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
   ? {
-      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape ? K : never;
+      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape | GroupedChartTableShape
+        ? K
+        : never;
     }[keyof TBook[TSheet]] &
       string
   : never;
@@ -659,7 +674,9 @@ type ChartTableOf<TBook, TSheet extends string, TTable extends string> = TSheet 
   ? TTable extends keyof TBook[TSheet]
     ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, infer TDynamic>
       ? ChartTable<TColumns, TDynamic>
-      : never
+      : TBook[TSheet][TTable] extends GroupedChartTableShape
+        ? GroupedChartTable
+        : never
     : never
   : never;
 

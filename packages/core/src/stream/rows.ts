@@ -39,6 +39,7 @@ import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedCellNote } from "../notes/types";
 import { evaluateFormulaExpr } from "../formula/evaluate";
 import type { PlannedHyperlink } from "../planner/rows";
+import { rowGroupRecordOutline, type RowGroupLayout } from "../row-groups/plan";
 import {
   createFormulaEvaluationContext,
   createReferenceRowsByColumnId,
@@ -432,6 +433,8 @@ export function appendExpandedRowXml<T extends object>(params: {
   styleIndexesByRow?: number[][];
   rowHeight?: number;
   subRowGroups?: SubRowGroups;
+  /** Outline levels of a grouped table, which nest the record under its groups. */
+  rowGroups?: Pick<RowGroupLayout, "levels" | "collapsed" | "subRows">;
   /** Font of a cell style, which rich text runs build on. */
   fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined;
 }) {
@@ -461,7 +464,9 @@ export function appendExpandedRowXml<T extends object>(params: {
         physicalRowIndex + 1,
         rowHeight,
         cells,
-        resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
+        params.rowGroups
+          ? rowGroupRecordOutline(params.rowGroups, subRowIndex, params.expandedRow.height)
+          : resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
       ),
     );
   }

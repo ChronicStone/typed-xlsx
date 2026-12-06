@@ -64,6 +64,7 @@ const bytes = await workbook.toUint8Array();
 | An explanation on a header or a flag on a cell                                    | `headerNote`, `note: ({ row }) => …` (Excel notes)                          | [columns](references/columns.md)                                  |
 | Part of a cell bold or colored                                                    | `richText([{ text, font }, "plain"])` as the value or the title             | [columns](references/columns.md)                                  |
 | Sub-rows readers can fold                                                         | `groupSubRows: true` or `{ collapsed: true }` on the table                  | [data shapes](references/data-shapes.md)                          |
+| Records grouped by a column, with a subtotal per group | `groupBy: [{ column, subtotals: true }]` on a report table | [data shapes](references/data-shapes.md#hierarchies-and-sections) |
 | Printing: landscape, fit to width, page numbers, repeated headers                 | `print` in the sheet options                                                | [workbook](references/workbook.md)                                |
 | Highlight decided in TypeScript                                                   | `style: ({ row }) => …`                                                     | [styling](references/styling.md)                                  |
 | Highlight that follows edits in Excel                                             | `conditionalStyle`                                                          | [styling](references/styling.md)                                  |
@@ -94,7 +95,8 @@ Use formulas when the sheet is a working document (people change inputs) or when
 - Options must fit the column kind: `variants` only on badges, `totalsRow` only on excel-table schemas, `summary` only on reports.
 - `select` only accepts declared column, group and dynamic ids.
 - A schema with a context type needs `context` on every table, even when `select` drops the columns that use it.
-- Chart `y` and pivot sums need numeric columns. Charts and pivots only see tables declared earlier in the same chain.
+- Chart `y` and pivot sums need numeric columns. Charts and pivots only see tables declared earlier in the same chain, and not a table with `groupBy`.
+- `groupBy` takes at most 7 entries, each naming a selected column; Excel tables have no `groupBy`. A streamed table's `groupBy` has no `sort` and its `label` gets no `count`.
 
 typed-xlsx reports errors on the key at fault and lists what would fit. Read the message: it names the valid fields, options or columns. See [errors](references/errors.md).
 
@@ -109,7 +111,9 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - Two columns of one table share an id (for example a dynamic block generates `status` and a static column is already `status`).
 - A validation title (32) or message (255) is too long. (A dropdown list over 255 characters or with commas in its items is fine: it goes to a hidden `_lists` sheet.)
 - Every sheet is hidden (`visibility`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
-- A table with `groupSubRows` shares sheet rows with another table placed beside it.
+- A table with `groupSubRows` or `groupBy` shares sheet rows with another table placed beside it.
+- A streamed `groupBy` table gets a key back after its group closed: sort the rows by every level before committing. `groupBy` plus `groupSubRows` needs more than 7 outline levels, a grouped column is a formula column, or a grouped summary formula uses `countIf`, `sumIf`, `countA`… over a range that holds subtotal rows.
+- `print.area` or `print.pageBreaks.after` names a table that is not on the sheet, or a sheet needs more than 1,026 page breaks.
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.
