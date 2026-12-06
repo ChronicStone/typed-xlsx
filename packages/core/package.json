@@ -1,6 +1,6 @@
 {
   "name": "typed-xlsx",
-  "version": "5.4.1",
+  "version": "6.0.0",
   "description": "Type-safe Excel (.xlsx) reports for TypeScript: typed schemas, real formulas, styles, native Excel tables and streaming exports in Node.js, Bun, Deno, browsers and edge workers.",
   "keywords": [
     "bun",
