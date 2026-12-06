@@ -1,0 +1,39 @@
+{
+  "id": "quota-attainment",
+  "domain": "sales",
+  "title": "Quota Attainment Leaderboard",
+  "description": "The quarterly sales leaderboard: 24 reps ranked by attainment, with traffic lights, win-rate ratings, year-on-year arrows, CSAT stars and a team KPI panel beside the table.",
+  "developerHook": "Five icon sets on one table, a data bar, zebra stripes and a podium from one .rows() style, a (row, ctx) commission accessor, and a block placed rightOf the table.",
+  "tags": ["sales", "leaderboard", "icon sets"],
+  "features": [
+    "icon sets: traffic lights, ratings, arrows, stars",
+    "data bars",
+    "row styles by row index",
+    "block beside a table",
+    "KPI formulas and reduce",
+    "(row, ctx) accessors",
+    "hex colors"
+  ],
+  "covers": [
+    "icon-set",
+    "row-style",
+    "block-place",
+    "kpi-formula",
+    "kpi-reduce",
+    "row-ctx",
+    "cross-summary",
+    "hex-colors",
+    "computed-excel",
+    "computed-typescript"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/quota-attainment.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-sky",
+    "landingEyebrow": "Icon sets",
+    "playgroundSummary": "24 reps ranked by attainment. Each ratio is a formula with Excel's own icons next to it; the top three rows and the stripes come from one row style, and the team KPIs sit beside the table."
+  }
+}

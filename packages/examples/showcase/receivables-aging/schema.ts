@@ -5,12 +5,12 @@ const money = { numFmt: "#,##0.00" };
 const date = { numFmt: "dd mmm yyyy" };
 
 const bucketVariants = {
-  Current: { style: { fill: { color: { rgb: "DCFCE7" } }, font: { color: { rgb: "166534" } } } },
-  "1-30": { style: { fill: { color: { rgb: "FEF9C3" } }, font: { color: { rgb: "854D0E" } } } },
-  "31-60": { style: { fill: { color: { rgb: "FED7AA" } }, font: { color: { rgb: "9A3412" } } } },
-  "61-90": { style: { fill: { color: { rgb: "FECACA" } }, font: { color: { rgb: "991B1B" } } } },
+  Current: { style: { fill: { color: "DCFCE7" }, font: { color: "166534" } } },
+  "1-30": { style: { fill: { color: "FEF9C3" }, font: { color: "854D0E" } } },
+  "31-60": { style: { fill: { color: "FED7AA" }, font: { color: "9A3412" } } },
+  "61-90": { style: { fill: { color: "FECACA" }, font: { color: "991B1B" } } },
   "90+": {
-    style: { fill: { color: { rgb: "991B1B" } }, font: { color: { rgb: "FFFFFF" }, bold: true } },
+    style: { fill: { color: "991B1B" }, font: { color: "FFFFFF", bold: true } },
   },
 } satisfies Record<Bucket, unknown>;
 
@@ -54,7 +54,7 @@ export const invoiceSchema = createExcelSchema<Invoice>()
     width: 10,
     conditionalStyle: (c) =>
       c.when(({ refs }) => refs.column("daysOverdue").gt(90), {
-        font: { color: { rgb: "B42318" }, bold: true },
+        font: { color: "B42318", bold: true },
       }),
   })
   .column("bucket", {
@@ -68,6 +68,10 @@ export const invoiceSchema = createExcelSchema<Invoice>()
     header: "Last note",
     accessor: "lastNote",
     minWidth: 30,
-    style: { font: { italic: true, color: { rgb: "475569" } } },
+    style: { font: { italic: true, color: "475569" } },
+  })
+  // Invoices over 90 days late get a pale red row, whatever the column.
+  .rows({
+    style: ({ row }) => (row.bucket === "90+" ? { fill: { color: "FEF2F2" } } : undefined),
   })
   .build();

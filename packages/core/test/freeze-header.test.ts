@@ -29,7 +29,7 @@ function buffered(options: WorkbookSheetOptions, title?: string, schema: any = f
   const bytes = createWorkbook()
     .sheet("S", options)
     .table("t", { schema, rows, ...(title ? { title } : {}) })
-    .toUint8Array();
+    .toUint8ArraySync();
   return unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
 }
 
@@ -72,7 +72,7 @@ describe('freezePane: { rows: "header" }', () => {
       .sheet("S", { freezePane: { rows: "header" }, tablesPerRow: 2 })
       .table("left", { schema: flat, rows })
       .table("right", { schema: grouped, rows, title: "Right" })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(pane(unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!)).toContain(
       'ySplit="3"',
     );

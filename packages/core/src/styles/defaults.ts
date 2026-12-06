@@ -1,5 +1,6 @@
 import type { BorderStyle, CellStyle } from "./types";
 import { deepMerge } from "./merge";
+import { colorHex } from "./color";
 import type { TableStyleDefault, TableStyleDefaults, TableStylePreset } from "../workbook/types";
 import type { SpreadsheetTheme } from "./theme";
 import type { CellData } from "../cell-data";
@@ -50,6 +51,20 @@ const DEFAULT_HEADER_STYLE: CellStyle = {
     horizontal: "center",
     vertical: "center",
   },
+};
+
+// The classic theme's `rowGroupHeader` and `rowGroupSubtotal` slots, for tables with no theme.
+const DEFAULT_ROW_GROUP_HEADER_STYLE: CellStyle = {
+  font: { bold: true, color: { rgb: "1E3A8A" } },
+  fill: { color: { rgb: "D0D9FE" } },
+  border: THIN_BORDER_STYLE,
+  alignment: { vertical: "center" },
+};
+
+const DEFAULT_ROW_GROUP_SUBTOTAL_STYLE: CellStyle = {
+  font: { bold: true, color: { rgb: "334155" } },
+  border: THIN_BORDER_STYLE,
+  alignment: { vertical: "center" },
 };
 
 const DEFAULT_SUMMARY_STYLE: CellStyle = {
@@ -221,7 +236,7 @@ export function withTableDefaultGroupHeaderFillerStyle(
   return deepMerge<CellStyle>(groupHeaderStyle, {
     fill: {
       color: {
-        rgb: lightenRgb(groupHeaderStyle.fill?.color?.rgb ?? "DBEAFE", 0.16),
+        rgb: lightenRgb(colorHex(groupHeaderStyle.fill?.color) ?? "DBEAFE", 0.16),
       },
     },
   });
@@ -235,6 +250,35 @@ export function withTableDefaultSummaryStyle(defaults?: TableStyleDefaults, styl
   return deepMerge<CellStyle>(
     DEFAULT_SUMMARY_STYLE,
     resolveTableStyleDefault(defaults?.summary),
+    style,
+  );
+}
+
+/** Style of a `groupBy` label row's cells: the theme slot, then the level's own style. */
+export function withTableDefaultRowGroupHeaderStyle(
+  defaults?: TableStyleDefaults,
+  style?: CellStyle,
+) {
+  return deepMerge<CellStyle>(
+    DEFAULT_ROW_GROUP_HEADER_STYLE,
+    resolveTableStyleDefault(defaults?.rowGroupHeader),
+    style,
+  );
+}
+
+/**
+ * Style of a `groupBy` subtotal cell: the theme slot, the summary's own style (its number format
+ * included), then the level's style.
+ */
+export function withTableDefaultRowGroupSubtotalStyle(
+  defaults?: TableStyleDefaults,
+  summaryStyle?: CellStyle,
+  style?: CellStyle,
+) {
+  return deepMerge<CellStyle>(
+    DEFAULT_ROW_GROUP_SUBTOTAL_STYLE,
+    resolveTableStyleDefault(defaults?.rowGroupSubtotal),
+    summaryStyle,
     style,
   );
 }
@@ -361,6 +405,8 @@ export function tableDefaultsFromTheme(theme: SpreadsheetTheme): TableStyleDefau
     groupHeaderFiller: theme.slot("groupHeaderFiller"),
     header: theme.slot("header"),
     summary: theme.slot("summary"),
+    rowGroupHeader: theme.slot("rowGroupHeader"),
+    rowGroupSubtotal: theme.slot("rowGroupSubtotal"),
     cells: {
       base: theme.slot("cellBase"),
       hyperlink: theme.slot("hyperlink"),

@@ -27,7 +27,7 @@ function assertZip(label, bytes) {
 
 const buffered = createWorkbook();
 buffered.sheet("S").table("orders", { rows, schema });
-assertZip("createWorkbook().toUint8Array()", buffered.toUint8Array());
+assertZip("createWorkbook().toUint8ArraySync()", buffered.toUint8ArraySync());
 
 const streamed = createWorkbookStream();
 const table = await streamed.sheet("S").table("orders", { schema });
@@ -50,7 +50,7 @@ assertZip("createWorkbookStream().toReadableStream()", collected);
 const core = await import("typed-xlsx/core");
 const coreWorkbook = core.createWorkbook();
 coreWorkbook.sheet("S").table("orders", { rows, schema });
-assertZip('createWorkbook() from "typed-xlsx/core"', coreWorkbook.toUint8Array());
+assertZip('createWorkbook() from "typed-xlsx/core"', coreWorkbook.toUint8ArraySync());
 let chartError = "";
 try {
   coreWorkbook.sheet("T").chart("c", () => ({ marks: [] }));
@@ -61,3 +61,11 @@ if (!chartError.includes('Import createWorkbook from "typed-xlsx"')) {
   throw new Error(`typed-xlsx/core: chart() did not explain the full import (${chartError})`);
 }
 console.log("ok  typed-xlsx/core: chart() explains the full import");
+
+// typed-xlsx/encrypt: Web Crypto only, so this also runs under Bun and Deno.
+const { encryptWorkbook } = await import("typed-xlsx/encrypt");
+const encrypted = await encryptWorkbook(await buffered.toUint8Array(), { password: "smoke" });
+if (encrypted[0] !== 0xd0 || encrypted[1] !== 0xcf || encrypted.length % 512 !== 0) {
+  throw new Error("typed-xlsx/encrypt: output is not a compound file");
+}
+console.log(`ok  encryptWorkbook() from "typed-xlsx/encrypt": ${encrypted.length} bytes`);

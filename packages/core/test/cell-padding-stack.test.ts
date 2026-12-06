@@ -48,7 +48,7 @@ const builders = {
       createWorkbook()
         .sheet("Orders")
         .table("orders", { ...options, rows: orders })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ),
   stream: async () => {
     const workbook = createWorkbookStream({ tempStorage: "memory" });

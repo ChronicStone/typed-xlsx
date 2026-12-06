@@ -1,8 +1,19 @@
-import { toArgbColor } from "./color";
-import type { BorderSideStyle, BorderStyle, CellStyle, FillStyle, FontStyle } from "./types";
+import { colorHex, toArgbColor } from "./color";
+import type {
+  BorderSideStyle,
+  BorderStyle,
+  CellStyle,
+  ColorStyle,
+  FillStyle,
+  FontStyle,
+} from "./types";
 import { getCellControl } from "./internal";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "../ooxml/xml";
-import { CellFormatLimitError, EXCEL_MAX_CELL_FORMATS } from "../workbook/internal/limits";
+import {
+  assertCellStyleFits,
+  CellFormatLimitError,
+  EXCEL_MAX_CELL_FORMATS,
+} from "../workbook/internal/limits";
 
 interface FontEntry {
   key: string;
@@ -62,24 +73,30 @@ interface TableStyleEntry {
   elements: Array<{ type: PivotStyleElementType; dxfId: number }>;
 }
 
-function colorRgb(value?: { rgb: string }) {
-  if (!value?.rgb) return undefined;
-  return toArgbColor(value.rgb);
+function colorRgb(value?: ColorStyle) {
+  const hex = colorHex(value);
+  if (!hex) return undefined;
+  return toArgbColor(hex);
+}
+
+// `"16A34A"`, `"#16A34A"` and `{ rgb: "16A34A" }` are one color, so they share one style entry.
+function colorKeyReplacer(key: string, value: unknown) {
+  return key === "color" ? colorRgb(value as ColorStyle | undefined) : value;
 }
 
 function fontKey(font?: FontStyle) {
   if (!font) return "";
-  return JSON.stringify(font);
+  return JSON.stringify(font, colorKeyReplacer);
 }
 
 function fillKey(fill?: FillStyle) {
   if (!fill) return "";
-  return JSON.stringify(fill);
+  return JSON.stringify(fill, colorKeyReplacer);
 }
 
 function borderKey(border?: BorderStyle) {
   if (!border) return "";
-  return JSON.stringify(border);
+  return JSON.stringify(border, colorKeyReplacer);
 }
 
 function serializeFont(font?: FontStyle) {
@@ -128,7 +145,7 @@ function serializeDifferentialFill(fill?: FillStyle) {
 }
 
 function serializeBorder(border?: AreaBorderStyle) {
-  const side = (name: string, value?: { style?: string; color?: { rgb: string } }) => {
+  const side = (name: string, value?: { style?: string; color?: ColorStyle }) => {
     if (!value?.style) return xmlSelfClosing(name);
     return xmlElement(
       name,
@@ -291,6 +308,7 @@ export class StylesCollector {
     if (existing !== undefined) return existing;
 
     this.assertNotWritten("cell style");
+    assertCellStyleFits(style);
     const index = this.xfs.length;
     if (index >= EXCEL_MAX_CELL_FORMATS) throw new CellFormatLimitError();
     this.xfs.push({

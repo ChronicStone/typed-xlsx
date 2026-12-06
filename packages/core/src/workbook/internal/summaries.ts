@@ -35,6 +35,9 @@ import {
   type FormulaValue,
 } from "../../formula/expr";
 import { normalizeSummaryConditionalStyle } from "../../summary/runtime";
+import { createFormulaTables } from "../../formula/tables";
+import { wrapExpr } from "../../formula/expr";
+import { requireTables } from "../../planner/formula-serialize";
 import { SUMMARY_CURRENT_CELL } from "./sheet-geometry";
 
 export function resolveSummaryStyle<T extends object>(
@@ -90,6 +93,7 @@ export function computeSummaries<T extends object>(
   context?: unknown,
 ): PlannedSummaryCell[] {
   const summaryBindings = createSummaryBindings(columns);
+  const stepContext = { ctx: context };
 
   for (const [rowIndex, row] of rows.entries()) {
     for (const binding of summaryBindings) {
@@ -97,6 +101,7 @@ export function computeSummaries<T extends object>(
         binding.runtime.accumulator,
         row,
         rowIndex,
+        stepContext,
       );
     }
   }
@@ -148,6 +153,28 @@ function buildSummaryConditionalFormatting<T extends object>(
       })),
     },
   ];
+}
+
+/**
+ * The cells of one summary row, each resolved once and on demand, so a summary that reads another
+ * with `refs.summary(id)` gets its value whatever the column order. A summary that reads itself,
+ * directly or through others, stores no value.
+ */
+export function lazySummaryRow<V>(resolve: (columnId: string) => V | undefined) {
+  const resolved = new Map<string, V | undefined>();
+  const pending = new Set<string>();
+  return (columnId: string): V | undefined => {
+    if (resolved.has(columnId)) return resolved.get(columnId);
+    if (pending.has(columnId)) return undefined;
+    pending.add(columnId);
+    try {
+      const value = resolve(columnId);
+      resolved.set(columnId, value);
+      return value;
+    } finally {
+      pending.delete(columnId);
+    }
+  };
 }
 
 export function resolveSummaryValue<T>(params: {
@@ -264,6 +291,11 @@ function createSummaryFormulaCell(
       },
     },
     fx: createFormulaFunctionsContext<string, never>(),
+    refs: {
+      summary: (columnId: string) =>
+        wrapExpr<string, never>({ kind: "summary-ref", columnId }) as never,
+    },
+    tables: createFormulaTables() as never,
   });
 
   const formula =
@@ -274,12 +306,25 @@ function createSummaryFormulaCell(
       ? resolved
       : toExpr<string, never>(resolved);
 
-  const text = serializeSummaryFormulaExpr(formula, context);
+  const summary =
+    owner === undefined
+      ? "A summary formula"
+      : `Summary ${owner.summaryIndex + 1} of column '${owner.columnId}'`;
+  let text: string;
+  try {
+    text = serializeSummaryFormulaExpr(
+      formula,
+      owner && context.subtotal
+        ? { ...context, subtotal: { ...context.subtotal, owner } }
+        : context,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "CrossTableError") {
+      throw new Error(`${summary}: ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
   if (text.length > EXCEL_MAX_FORMULA_CHARACTERS) {
-    const summary =
-      owner === undefined
-        ? "A summary formula"
-        : `Summary ${owner.summaryIndex + 1} of column '${owner.columnId}'`;
     throw new Error(
       `${summary} is ${text.length.toLocaleString("en-US")} characters long, over Excel's limit of 8,192 characters for a formula. A row-aware formula (column.rows()) writes one term per record (${context.logicalRows?.length ?? 0} here). Use a reducer summary (summary.cell({ init, step, finalize })) for tables this large.`,
     );
@@ -288,10 +333,25 @@ function createSummaryFormulaCell(
   // Row-aware formulas (column.rows()) and tables with no data rows store no value.
   const value =
     rangeStats && formula.kind !== "summary-row-aggregate" && context.endRow >= context.startRow
-      ? evaluateSummaryFormulaExpr(formula, rangeStats())
+      ? evaluateSummaryFormulaExpr(formula, rangeStats(), {
+          ...(context.tables ? { tables: context.tables.evaluator } : {}),
+          ...(context.summaryRow ? { getSummaryValue: context.summaryRow.value } : {}),
+        })
       : undefined;
   return formulaCell(text, value);
 }
+
+/**
+ * `SUBTOTAL()` codes that count hidden rows but skip rows a filter hides and other `SUBTOTAL()`
+ * cells. The 101-111 codes would also skip rows an outline folds, so a folded group would total 0.
+ */
+const SUBTOTAL_FUNCTION_CODES: Record<string, number> = {
+  AVERAGE: 1,
+  COUNT: 2,
+  MAX: 4,
+  MIN: 5,
+  SUM: 9,
+};
 
 /** Excel rejects a function call with more arguments than this. */
 const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
@@ -450,10 +510,46 @@ function serializeSummaryFormulaExpr(
     throw new Error(`Unsupported summary formula expression kind '${expr.kind}'.`);
   }
 
+  if (expr.kind === "summary-ref") {
+    const column = context.summaryRow?.column(expr.columnId);
+    if (column === undefined || !context.summaryRow) {
+      throw Object.assign(
+        new Error(
+          `it reads refs.summary("${expr.columnId}"), but column '${expr.columnId}' has no summary in this summary row. Give it one at the same position, or use s.empty() to keep the rows aligned.`,
+        ),
+        { name: "CrossTableError" },
+      );
+    }
+    return toCellRef(context.summaryRow.row, column);
+  }
+
+  if (expr.kind === "table-range") {
+    return requireTables(context.tables).range(expr);
+  }
+
   if (expr.kind === "function") {
+    const empty = context.tables?.emptyCall(expr.name, expr.args);
+    if (empty !== undefined) return empty;
     if (context.endRow < context.startRow && expr.args.some(isSummaryColumnRange)) {
       // No data rows, so no range to pass: the call has no value to compute.
       return '""';
+    }
+
+    if (context.subtotal && expr.args.some(isSummaryColumnRange)) {
+      const code = SUBTOTAL_FUNCTION_CODES[expr.name];
+      if (code !== undefined && expr.args.length === 1) {
+        return `SUBTOTAL(${code},${serializeSummaryFormulaExpr(expr.args[0]!, context)})`;
+      }
+      if (context.subtotal.rangeHasSubtotals) {
+        const owner = context.subtotal.owner;
+        const summary =
+          owner === undefined
+            ? "A summary formula"
+            : `Summary ${owner.summaryIndex + 1} of column '${owner.columnId}'`;
+        throw new Error(
+          `${summary} calls ${expr.name}() over the column in a grouped table with subtotals. The range holds the subtotal rows, which ${expr.name}() would count. Use sum, average, count, min or max (written as SUBTOTAL(), which skips them), column.rows(), or summary.cell().`,
+        );
+      }
     }
 
     return `${expr.name}(${expr.args.map((arg) => serializeSummaryFormulaExpr(arg, context)).join(",")})`;
@@ -513,6 +609,10 @@ function serializeSummaryRowFormulaExpr(
 
   if (expr.kind === "scope-aggregate") {
     throw new Error("Scope formula aggregates are not supported in summary formulas.");
+  }
+
+  if (expr.kind === "table-range") {
+    return requireTables(context.tables).range(expr);
   }
 
   if (expr.kind !== "binary") {

@@ -53,15 +53,15 @@ export const renewalOpsSchema = createExcelSchema<RenewalOpportunity>()
     conditionalStyle: (conditional) =>
       conditional
         .when(({ refs }) => refs.column("targetArr").lt(refs.column("currentArr")), {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         })
         .when(
           ({ refs, fx }) =>
             refs.column("targetArr").gte(fx.round(refs.column("currentArr").mul(1.08), 0)),
           {
-            fill: { color: { rgb: "DCFCE7" } },
-            font: { color: { rgb: "166534" }, bold: true },
+            fill: { color: "DCFCE7" },
+            font: { color: "166534", bold: true },
           },
         ),
   })

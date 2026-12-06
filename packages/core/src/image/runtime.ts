@@ -124,7 +124,7 @@ function toUint8Array(data: ImageData) {
   return data instanceof Uint8Array ? data : new Uint8Array(data);
 }
 
-function inferImageMediaType(data: Uint8Array): ImageMediaType | undefined {
+export function inferImageMediaType(data: Uint8Array): ImageMediaType | undefined {
   if (
     data.length >= 8 &&
     data[0] === 0x89 &&

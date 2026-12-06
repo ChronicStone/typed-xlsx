@@ -5,17 +5,34 @@ import {
   type FormulaConditionValue,
   type FormulaExpr,
   type FormulaFunctions,
+  type FormulaRange,
   type FormulaRefs,
   type FormulaScalarRowContext,
 } from "../formula/expr";
 import { binary, func } from "../formula/expr";
+import { createFormulaTables, type FormulaTables, type NoFormulaTables } from "../formula/tables";
+import type { FormulaTableRangeExpr } from "../formula/expr";
 import {
+  resolveLazyText,
   resolveValidationMessage,
+  type LazyText,
   type ResolvedValidationMessage,
   type ValidationMessage,
 } from "../text";
 
 export type ValidationType = "list" | "whole" | "decimal" | "date" | "textLength" | "custom";
+/**
+ * What Excel does with a value the rule rejects: `"stop"` refuses it (the default), `"warning"`
+ * asks whether to keep it, `"information"` keeps it after a notice.
+ */
+export type ValidationErrorStyle = "stop" | "warning" | "information";
+
+/** The alert of `.error()`: its style, title and text. Excel writes its own text when none is given. */
+export interface ValidationErrorAlert<TContext = void> {
+  style?: ValidationErrorStyle;
+  title?: LazyText<TContext>;
+  message?: LazyText<TContext>;
+}
 export type ValidationOperator =
   | "between"
   | "notBetween"
@@ -33,13 +50,13 @@ export interface ValidationRule<
 > {
   type: ValidationType;
   operator?: ValidationOperator;
-  formula1?: string | number | Date | FormulaExpr<TColumnId, TGroupId>;
+  formula1?: string | number | Date | FormulaExpr<TColumnId, TGroupId> | FormulaTableRangeExpr;
   formula2?: string | number | Date | FormulaExpr<TColumnId, TGroupId>;
-  source?: Array<string | number>;
+  source?: ReadonlyArray<string | number>;
   allowBlank?: boolean;
   showDropDown?: boolean;
   prompt?: ValidationMessage<TTextContext> | string;
-  error?: ValidationMessage<TTextContext> | string;
+  error?: ValidationMessage<TTextContext> | ValidationErrorAlert<TTextContext> | string;
 }
 
 export interface ResolvedValidationRule<
@@ -48,70 +65,130 @@ export interface ResolvedValidationRule<
 > extends Omit<ValidationRule<TColumnId, TGroupId>, "prompt" | "error"> {
   prompt?: ResolvedValidationMessage;
   error?: ResolvedValidationMessage;
+  errorStyle?: ValidationErrorStyle;
 }
 
+/** Options every complete rule takes, whatever its kind. */
+export interface ValidationRuleBuilder<
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> {
+  /** Accept empty cells. */
+  allowBlank(value?: boolean): this;
+  /** The input message Excel shows when the cell is selected. */
+  prompt(message: string | ValidationMessage<TTextContext>): this;
+  /**
+   * The alert Excel shows when a value is rejected: a text, or `{ style, title, message }`.
+   * `style: "warning"` or `"information"` lets the reader keep the value; the default `"stop"`
+   * refuses it.
+   */
+  error(
+    message: string | ValidationMessage<TTextContext> | ValidationErrorAlert<TTextContext>,
+  ): this;
+  done(): ValidationRule<TColumnId, TGroupId, TTextContext>;
+}
+
+/** A list rule: `validation.list([...])`. */
+export interface ValidationListBuilder<
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> extends ValidationRuleBuilder<TColumnId, TGroupId, TTextContext> {
+  /** Show the in-cell dropdown arrow (the default). `false` hides it but still checks values. */
+  showDropDown(value?: boolean): this;
+}
+
+/**
+ * A number, date or text-length rule waiting for its comparison:
+ * `validation.integer().between(1, 10)`. The comparison completes the rule.
+ */
+export interface ValidationComparisonBuilder<
+  TValue,
+  TColumnId extends string = string,
+  TGroupId extends string = string,
+  TTextContext = void,
+> {
+  between(min: TValue, max: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  notBetween(min: TValue, max: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  eq(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  neq(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  gt(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  gte(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  lt(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+  lte(value: TValue): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
+}
+
+/** The value a date rule compares with: a `Date`, an Excel serial number, or a date text. */
+export type ValidationDateValue = Date | number | string;
+
+/** The start of a validation rule: pick its kind. Each kind returns a builder with only its own methods. */
 export interface ValidationBuilder<
   TColumnId extends string = string,
   TGroupId extends string = string,
   TTextContext = void,
 > {
-  list(values: Array<string | number>): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  integer(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  decimal(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  date(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  textLength(): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
+  /**
+   * A dropdown of `values`, or of the values of a column of another table:
+   * `list(tables.categories.column("name"))`, written as a range of that column.
+   */
+  list(
+    values: ReadonlyArray<string | number> | FormulaTableListSource,
+  ): ValidationListBuilder<TColumnId, TGroupId, TTextContext>;
+  integer(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
+  decimal(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
+  date(): ValidationComparisonBuilder<ValidationDateValue, TColumnId, TGroupId, TTextContext>;
+  textLength(): ValidationComparisonBuilder<number, TColumnId, TGroupId, TTextContext>;
   custom(
     condition: (context: {
       row: FormulaScalarRowContext<TColumnId, TGroupId>;
       refs: FormulaRefs<TColumnId, TGroupId, never>;
       fx: FormulaFunctions<TColumnId, TGroupId>;
     }) => FormulaConditionValue<TColumnId, TGroupId>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  between(
-    min: string | number | Date,
-    max: string | number | Date,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  notBetween(
-    min: string | number | Date,
-    max: string | number | Date,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  eq(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  neq(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  gt(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  gte(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  lt(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  lte(value: string | number | Date): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  allowBlank(value?: boolean): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  showDropDown(value?: boolean): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  prompt(
-    message: string | ValidationMessage<TTextContext>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  error(
-    message: string | ValidationMessage<TTextContext>,
-  ): ValidationBuilder<TColumnId, TGroupId, TTextContext>;
-  done(): ValidationRule<TColumnId, TGroupId, TTextContext>;
+  ): ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>;
 }
+
+/** A column of a table read with `.uses()`, as `validation.list()` takes it. */
+export type FormulaTableListSource = FormulaRange<string>;
 
 export type ValidationInput<
   TColumnId extends string = string,
   TGroupId extends string = string,
   TTextContext = void,
+  TTables = NoFormulaTables,
 > =
   | ValidationRule<TColumnId, TGroupId, TTextContext>
   | ((
       builder: ValidationBuilder<TColumnId, TGroupId, TTextContext>,
-    ) => ValidationBuilder<TColumnId, TGroupId, TTextContext>);
+      context: {
+        /** The tables the schema declared with `.uses()`, for `list()` and `custom()`. */
+        tables: FormulaTables<TTables, TColumnId, TGroupId>;
+      },
+    ) => ValidationRuleBuilder<TColumnId, TGroupId, TTextContext>);
 
+type AnyValue = string | number | Date;
+
+/** One object behind every stage; the stage interfaces decide which methods TypeScript offers. */
 class ValidationBuilderImpl<
   TColumnId extends string = string,
   TGroupId extends string = string,
   TTextContext = void,
-> implements ValidationBuilder<TColumnId, TGroupId, TTextContext> {
+> {
   private rule: ValidationRule<TColumnId, TGroupId, TTextContext> = { type: "custom" };
 
-  list(values: Array<string | number>) {
+  list(values: ReadonlyArray<string | number> | FormulaTableListSource) {
     this.rule.type = "list";
-    this.rule.source = values;
+    const range = formulaRangeOf(values);
+    if (range) {
+      if (range.kind !== "table-range") {
+        throw new Error(
+          "validation.list() takes a list of values or a column of another table (tables.<name>.column(id)).",
+        );
+      }
+      this.rule.formula1 = range as FormulaTableRangeExpr;
+      return this;
+    }
+    this.rule.source = [...(values as ReadonlyArray<string | number>)];
     return this;
   }
 
@@ -155,54 +232,43 @@ class ValidationBuilderImpl<
     return this;
   }
 
-  between(min: string | number | Date, max: string | number | Date) {
-    this.rule.operator = "between";
-    this.rule.formula1 = min;
-    this.rule.formula2 = max;
+  private compare(operator: ValidationOperator, first: AnyValue, second?: AnyValue) {
+    this.rule.operator = operator;
+    this.rule.formula1 = first;
+    if (second !== undefined) this.rule.formula2 = second;
     return this;
   }
 
-  notBetween(min: string | number | Date, max: string | number | Date) {
-    this.rule.operator = "notBetween";
-    this.rule.formula1 = min;
-    this.rule.formula2 = max;
-    return this;
+  between(min: AnyValue, max: AnyValue) {
+    return this.compare("between", min, max);
   }
 
-  eq(value: string | number | Date) {
-    this.rule.operator = "equal";
-    this.rule.formula1 = value;
-    return this;
+  notBetween(min: AnyValue, max: AnyValue) {
+    return this.compare("notBetween", min, max);
   }
 
-  neq(value: string | number | Date) {
-    this.rule.operator = "notEqual";
-    this.rule.formula1 = value;
-    return this;
+  eq(value: AnyValue) {
+    return this.compare("equal", value);
   }
 
-  gt(value: string | number | Date) {
-    this.rule.operator = "greaterThan";
-    this.rule.formula1 = value;
-    return this;
+  neq(value: AnyValue) {
+    return this.compare("notEqual", value);
   }
 
-  gte(value: string | number | Date) {
-    this.rule.operator = "greaterThanOrEqual";
-    this.rule.formula1 = value;
-    return this;
+  gt(value: AnyValue) {
+    return this.compare("greaterThan", value);
   }
 
-  lt(value: string | number | Date) {
-    this.rule.operator = "lessThan";
-    this.rule.formula1 = value;
-    return this;
+  gte(value: AnyValue) {
+    return this.compare("greaterThanOrEqual", value);
   }
 
-  lte(value: string | number | Date) {
-    this.rule.operator = "lessThanOrEqual";
-    this.rule.formula1 = value;
-    return this;
+  lt(value: AnyValue) {
+    return this.compare("lessThan", value);
+  }
+
+  lte(value: AnyValue) {
+    return this.compare("lessThanOrEqual", value);
   }
 
   allowBlank(value = true) {
@@ -220,7 +286,7 @@ class ValidationBuilderImpl<
     return this;
   }
 
-  error(message: string | ValidationMessage<TTextContext>) {
+  error(message: string | ValidationMessage<TTextContext> | ValidationErrorAlert<TTextContext>) {
     this.rule.error = message;
     return this;
   }
@@ -230,12 +296,20 @@ class ValidationBuilderImpl<
   }
 }
 
+/**
+ * A standalone rule to reuse across columns. The defaults fit any schema: a rule that reads no
+ * group and no schema context can be given to a column of any table.
+ */
 export function validation<
   TColumnId extends string = string,
-  TGroupId extends string = string,
-  TTextContext = void,
+  TGroupId extends string = never,
+  TTextContext = unknown,
 >() {
-  return new ValidationBuilderImpl<TColumnId, TGroupId, TTextContext>();
+  return new ValidationBuilderImpl<TColumnId, TGroupId, TTextContext>() as ValidationBuilder<
+    TColumnId,
+    TGroupId,
+    TTextContext
+  >;
 }
 
 export function normalizeValidationInput<
@@ -251,7 +325,9 @@ export function normalizeValidationInput<
 
   const rule =
     typeof input === "function"
-      ? input(validation<TColumnId, TGroupId, TTextContext>()).done()
+      ? input(validation<TColumnId, TGroupId, TTextContext>(), {
+          tables: createFormulaTables() as never,
+        }).done()
       : input;
 
   return { ...rule };
@@ -265,10 +341,12 @@ export function resolveValidationRule<
   rule: ValidationRule<TColumnId, TGroupId, TTextContext>,
   context: TTextContext,
 ): ResolvedValidationRule<TColumnId, TGroupId> {
+  const { error, errorStyle } = resolveValidationError(rule.error, context);
   return {
     ...rule,
     prompt: resolveValidationMessage(rule.prompt, context),
-    error: resolveValidationMessage(rule.error, context),
+    error,
+    ...(errorStyle ? { errorStyle } : {}),
   };
 }
 
@@ -288,4 +366,52 @@ function toConditionExpr<TColumnId extends string, TGroupId extends string>(
   }
 
   return value;
+}
+
+const ERROR_STYLES: readonly ValidationErrorStyle[] = ["stop", "warning", "information"];
+
+function resolveValidationError<TTextContext>(
+  error: ValidationRule<string, string, TTextContext>["error"],
+  context: TTextContext,
+): { error?: ResolvedValidationMessage; errorStyle?: ValidationErrorStyle } {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    (!("style" in error) && error.message !== undefined)
+  ) {
+    return { error: resolveValidationMessage(error as ValidationMessage<TTextContext>, context) };
+  }
+
+  const { title, message } = error;
+  const style = "style" in error ? error.style : undefined;
+  if (style !== undefined && !ERROR_STYLES.includes(style)) {
+    throw new Error(
+      `validation error style must be "stop", "warning" or "information", got ${JSON.stringify(style)}.`,
+    );
+  }
+  const resolvedMessage = resolveLazyText(message, context);
+  const resolvedTitle = resolveLazyText(title, context);
+  return {
+    ...(resolvedMessage || resolvedTitle
+      ? {
+          error: {
+            ...(resolvedTitle ? { title: resolvedTitle } : {}),
+            message: resolvedMessage ?? "",
+          },
+        }
+      : {}),
+    ...(style && style !== "stop" ? { errorStyle: style } : {}),
+  };
+}
+
+/** The range behind `tables.<name>.column(id)`, read through the brand `withFormulaRange` sets. */
+function formulaRangeOf(value: unknown): FormulaTableRangeExpr | { kind: string } | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  for (const key of Object.getOwnPropertySymbols(value)) {
+    const target = (value as Record<symbol, unknown>)[key];
+    if (typeof target === "object" && target !== null && "kind" in target) {
+      return target as { kind: string };
+    }
+  }
+  return undefined;
 }

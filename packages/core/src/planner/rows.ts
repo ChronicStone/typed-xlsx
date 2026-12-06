@@ -1,5 +1,5 @@
 import { toWallClockValue, type WallClock } from "../time-zone";
-import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
+import { resolveAccessor } from "../core/accessor";
 import type {
   ColumnDefinition,
   DynamicDefinition,
@@ -7,6 +7,7 @@ import type {
   HyperlinkMode,
   PrimitiveCellValue,
   ResolvedExcelTableTotalsRowDefinition,
+  ResolvedSchemaRows,
   SchemaContext,
   SchemaDefinition,
   SchemaNode,
@@ -29,6 +30,8 @@ import {
 } from "./metrics";
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
+import { deepMerge } from "../styles/merge";
+import { isNumericText } from "../ooxml/ignored-errors";
 import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
@@ -66,6 +69,16 @@ import {
   type RowSeriesMode,
 } from "./cells";
 import type { ResolvedCellNote } from "../notes/types";
+import type { WorksheetRowOutline } from "../ooxml/worksheet-parts";
+import {
+  rowGroupRecordOutline,
+  rowGroupRowOutline,
+  type PlannedGroupRow,
+  type RowGroupLayout,
+  type RowGroupMarker,
+} from "../row-groups/plan";
+import { getDefaultRowHeight } from "./metrics";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 
 export interface PlannedHyperlink {
   target: string;
@@ -91,6 +104,10 @@ export interface ResolvedColumn<T extends object> extends Omit<
   validation?: ResolvedValidationRule<string, string>;
   /** Set when the column's Date values are written in a zone other than UTC. */
   wallClock?: WallClock;
+  /** Position of the column in declaration order, which formulas are computed in. */
+  declarationIndex?: number;
+  /** The schema's `.rows({ style })`, which the column's own style wins over. */
+  rowStyle?: NonNullable<ResolvedSchemaRows<T, any>["style"]>;
 }
 
 export interface PlannedCell<T extends object> {
@@ -111,6 +128,10 @@ export interface PlannedPhysicalRow<T extends object> {
   logicalRowHeight: number;
   cells: PlannedCell<T>[];
   height: number;
+  /** Set on the label and subtotal rows a grouped table adds. They have no cells. */
+  group?: PlannedGroupRow;
+  /** Outline of the row in a grouped table. */
+  outline?: WorksheetRowOutline;
 }
 
 export interface PlannedMergeRange {
@@ -123,6 +144,8 @@ export interface PlannedMergeRange {
 export interface PlannerStats {
   columnWidths: Map<string, number>;
   rowHeights: Map<number, number>;
+  /** Columns whose text cells look like numbers: their "number stored as text" warning is off. */
+  numericTextColumns: Set<string>;
 }
 
 export interface PlannerResult<T extends object> {
@@ -142,6 +165,10 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   paddingWidths?: Map<string, number>;
   /** Formula cells store their computed value. Default: Excel tables only. */
   storeFormulaValues?: boolean;
+  /** Label and subtotal rows to insert around the records of a grouped table. */
+  rowGroups?: RowGroupLayout;
+  /** The tables the formulas read (`.uses()`), bound by the workbook. */
+  tables?: FormulaTableResolver;
 }
 
 interface SummaryBinding<T extends object> {
@@ -227,7 +254,100 @@ function invokeRowFormat<T extends object>(params: {
 // The merged style of a column whose style and number format do not depend on the row.
 const staticColumnStyles = new WeakMap<object, CellStyle | undefined>();
 
+// Row styles a schema's rows() returns, merged under one column's style, by row style content.
+// Bounded like the body style cache: a row style that varies per row stops growing it.
+const MAX_ROW_STYLE_KEYS_PER_COLUMN = 256;
+const rowMergedColumnStyles = new WeakMap<object, Map<string, CellStyle | undefined>>();
+
+interface RowStyleEntry {
+  key: string;
+  style: CellStyle;
+}
+
+// The row style of the last row seen, by rows() style: every column of a row asks for it, and
+// the callback runs once per row.
+const lastRowStyles = new WeakMap<
+  object,
+  {
+    row: unknown;
+    rowIndex: number;
+    subRowIndex: number;
+    ctx: SchemaContext | undefined;
+    entry: RowStyleEntry | undefined;
+  }
+>();
+
+function resolveRowStyleEntry<T extends object>(params: {
+  rowStyle: NonNullable<ResolvedColumn<T>["rowStyle"]>;
+  row: T;
+  rowIndex: number;
+  subRowIndex: number;
+  ctx?: SchemaContext;
+}): RowStyleEntry | undefined {
+  const last = lastRowStyles.get(params.rowStyle);
+  if (
+    last &&
+    last.row === params.row &&
+    last.rowIndex === params.rowIndex &&
+    last.subRowIndex === params.subRowIndex &&
+    last.ctx === params.ctx
+  ) {
+    return last.entry;
+  }
+
+  const style =
+    typeof params.rowStyle === "function"
+      ? invokeRowStyle({
+          ctx: params.ctx,
+          row: params.row,
+          rowIndex: params.rowIndex,
+          style: params.rowStyle,
+          subRowIndex: params.subRowIndex,
+        })
+      : params.rowStyle;
+  const entry = style ? { key: JSON.stringify(style), style } : undefined;
+  lastRowStyles.set(params.rowStyle, {
+    row: params.row,
+    rowIndex: params.rowIndex,
+    subRowIndex: params.subRowIndex,
+    ctx: params.ctx,
+    entry,
+  });
+  return entry;
+}
+
 export function resolveColumnCellStyle<T extends object>(params: {
+  column: ResolvedColumn<T>;
+  row: T;
+  rowIndex: number;
+  subRowIndex: number;
+  ctx?: SchemaContext;
+}): CellStyle | undefined {
+  const columnStyle = resolveOwnColumnCellStyle(params);
+  if (!params.column.rowStyle) return columnStyle;
+
+  const rowStyle = resolveRowStyleEntry({ ...params, rowStyle: params.column.rowStyle });
+  if (!rowStyle) return columnStyle;
+
+  // The column's style wins over the row's, property by property.
+  const isStatic =
+    typeof params.column.style !== "function" && typeof params.column.format !== "function";
+  if (!isStatic) return deepMerge<CellStyle>(rowStyle.style, columnStyle);
+
+  // A fixed column style merges to one style per distinct row style: zebra stripes add two.
+  let byRowStyle = rowMergedColumnStyles.get(params.column);
+  if (!byRowStyle) {
+    byRowStyle = new Map();
+    rowMergedColumnStyles.set(params.column, byRowStyle);
+  }
+  const cached = byRowStyle.get(rowStyle.key);
+  if (cached) return cached;
+  const merged = reuseCellStyle(deepMerge<CellStyle>(rowStyle.style, columnStyle));
+  if (byRowStyle.size < MAX_ROW_STYLE_KEYS_PER_COLUMN) byRowStyle.set(rowStyle.key, merged);
+  return merged;
+}
+
+function resolveOwnColumnCellStyle<T extends object>(params: {
   column: ResolvedColumn<T>;
   row: T;
   rowIndex: number;
@@ -426,7 +546,7 @@ export function resolveColumnCellValues<T extends object>(params: {
   }
 
   const values = toCellDataValues(params.transformed, params.column.wallClock);
-  if (params.column.dataBar || params.column.colorScale) {
+  if (params.column.dataBar || params.column.colorScale || params.column.iconSet) {
     for (const value of values) assertNumericVisualValue(params.column, value);
   }
   return values;
@@ -438,7 +558,7 @@ export function resolveColumnCellValues<T extends object>(params: {
  */
 function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
   if (value === null || value === undefined || typeof value === "number") return;
-  const option = column.dataBar ? "dataBar" : "colorScale";
+  const option = column.dataBar ? "dataBar" : column.colorScale ? "colorScale" : "iconSet";
   const kind =
     typeof value === "string"
       ? `the text ${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}…` : value)}`
@@ -471,7 +591,7 @@ function isDynamicNode<T extends object>(
 }
 
 export function resolveColumns<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any>,
   context?: SchemaContext,
   selection?: { include?: readonly string[]; exclude?: readonly string[] },
 ): ResolvedColumn<T>[] {
@@ -497,14 +617,23 @@ export function resolveColumns<T extends object>(
     return false;
   }
 
+  let declared = 0;
+
   function visitNodes(
     nodes: SchemaNode<T, any>[],
     groupPath: Array<{ id: string; headerLabel: string }>,
     dynamicPath: string[],
     ancestorIncluded: boolean,
     ancestorHidden = false,
+    out: ResolvedColumn<T>[] = columns,
   ) {
+    // Nodes are visited in declaration order, so formulas are computed after what they read, and
+    // their columns are laid out in display order once the level is done.
+    const displayOrder = placedNodeOrder(nodes);
+    const segments = displayOrder ? new Map<SchemaNode<T, any>, ResolvedColumn<T>[]>() : undefined;
     for (const node of nodes) {
+      const target = segments ? [] : out;
+      segments?.set(node, target);
       if (exclude?.has(node.id)) {
         continue;
       }
@@ -529,8 +658,9 @@ export function resolveColumns<T extends object>(
             ? { label: resolveLazyText(node.totalsRow.label, textContext) ?? "" }
             : node.totalsRow;
 
-        columns.push({
+        target.push({
           ...node,
+          declarationIndex: declared++,
           dynamicPath: [...dynamicPath],
           groupId: groupPath[groupPath.length - 1]?.id,
           groupPath: [...groupPath],
@@ -539,6 +669,7 @@ export function resolveColumns<T extends object>(
           ...(totalsRow ? { totalsRow } : {}),
           ...(validation ? { validation: resolveValidationRule(validation, textContext) } : {}),
           ...(ancestorHidden ? { hidden: true } : {}),
+          ...(schema.rows?.style ? { rowStyle: schema.rows.style } : {}),
         } as ResolvedColumn<T>);
         continue;
       }
@@ -558,6 +689,7 @@ export function resolveColumns<T extends object>(
           dynamicPath,
           ancestorIncluded || (include?.has(node.id) ?? false),
           ancestorHidden || node.hidden === true,
+          target,
         );
         continue;
       }
@@ -568,19 +700,103 @@ export function resolveColumns<T extends object>(
             ? ExcelTableSchemaBuilder.create<T, any>()
             : SchemaBuilder.create<T, any>();
         node.build(dynamicBuilder as never, { ctx: context as never });
+        const built = dynamicBuilder.build();
+        if (built.rows) {
+          throw new Error(
+            `rows() was called inside dynamic block '${node.id}'. Row styles cover the whole table: call rows() on the schema, after its columns.`,
+          );
+        }
         visitNodes(
-          dynamicBuilder.build().columns as SchemaNode<T, any>[],
+          built.columns as SchemaNode<T, any>[],
           groupPath,
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),
           ancestorHidden,
+          target,
         );
       }
+    }
+
+    if (displayOrder) {
+      for (const node of displayOrder) out.push(...segments!.get(node)!);
     }
   }
 
   visitNodes(schema.columns as SchemaNode<T, any>[], [], [], false);
   return columns;
+}
+
+const placedNodeOrders = new WeakMap<object, SchemaNode<any, any>[] | null>();
+
+/**
+ * A level's nodes in display order, when a column there has `place`; else null. Columns placed
+ * against the same target keep their declaration order.
+ */
+function placedNodeOrder<T extends object>(
+  nodes: SchemaNode<T, any>[],
+): SchemaNode<T, any>[] | null {
+  let order = placedNodeOrders.get(nodes);
+  if (order !== undefined) return order as SchemaNode<T, any>[] | null;
+  order = null;
+  if (nodes.some((node) => isColumnNode(node) && node.place)) {
+    order = [];
+    const lastPlacedAfter = new Map<string, SchemaNode<T, any>>();
+    for (const node of nodes) {
+      const place = isColumnNode(node) ? node.place : undefined;
+      const targetId = place?.before ?? place?.after;
+      const anchor =
+        place?.after !== undefined
+          ? (lastPlacedAfter.get(place.after) ?? order.find((item) => item.id === targetId))
+          : order.find((item) => item.id === targetId);
+      if (!place || !anchor) {
+        order.push(node);
+        continue;
+      }
+      const index = order.indexOf(anchor);
+      if (place.before !== undefined) {
+        order.splice(index, 0, node);
+      } else {
+        order.splice(index + 1, 0, node);
+        lastPlacedAfter.set(place.after!, node);
+      }
+    }
+  }
+  placedNodeOrders.set(nodes, order);
+  return order;
+}
+
+/**
+ * Column indexes in the order their values are computed: declaration order, which differs from
+ * display order once a column is placed. Null when they are the same.
+ */
+const evaluationOrders = new WeakMap<object, number[] | null>();
+
+export function columnEvaluationOrder(columns: readonly ResolvedColumn<any>[]): number[] | null {
+  let order = evaluationOrders.get(columns);
+  if (order !== undefined) return order;
+  order = null;
+  for (let index = 1; index < columns.length; index += 1) {
+    if ((columns[index]!.declarationIndex ?? 0) < (columns[index - 1]!.declarationIndex ?? 0)) {
+      order = columns
+        .map((_, columnIndex) => columnIndex)
+        .sort((a, b) => (columns[a]!.declarationIndex ?? 0) - (columns[b]!.declarationIndex ?? 0));
+      break;
+    }
+  }
+  evaluationOrders.set(columns, order);
+  return order;
+}
+
+/** `columns.map(fn)`, calling `fn` in evaluation order. */
+export function mapColumnsInEvaluationOrder<T extends object, TResult>(
+  columns: ResolvedColumn<T>[],
+  fn: (column: ResolvedColumn<T>, columnIndex: number) => TResult,
+): TResult[] {
+  const order = columnEvaluationOrder(columns);
+  if (!order) return columns.map(fn);
+  const results = new Array<TResult>(columns.length);
+  for (const columnIndex of order) results[columnIndex] = fn(columns[columnIndex]!, columnIndex);
+  return results;
 }
 
 export function createPlannerStats(
@@ -600,6 +816,7 @@ export function createPlannerStats(
   return {
     columnWidths,
     rowHeights: new Map(),
+    numericTextColumns: new Set(),
   };
 }
 
@@ -626,7 +843,7 @@ export function createSummaryBindings<T extends object>(
 }
 
 export function planRows<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any>,
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
@@ -638,11 +855,13 @@ export function planRows<T extends object>(
     textOverflow?: TextOverflowPolicy;
     paddingWidths?: Map<string, number>;
     storeFormulaValues?: boolean;
+    rowGroups?: RowGroupLayout;
+    tables?: FormulaTableResolver;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
   rows: readonly T[],
 ): PlannerResult<T> {
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
@@ -650,6 +869,7 @@ export function planRows<T extends object>(
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
   const paddingWidths = isResolvedColumnsInput(schema) ? schema.paddingWidths : undefined;
+  const tables = isResolvedColumnsInput(schema) ? schema.tables : undefined;
   const storeFormulaValues =
     (isResolvedColumnsInput(schema) ? schema.storeFormulaValues : undefined) ??
     schema.kind === "excel-table";
@@ -668,6 +888,7 @@ export function planRows<T extends object>(
           expr,
           formulaMode: schema.kind,
           tableName: excelTableName,
+          tables,
         }),
       );
     }
@@ -700,15 +921,46 @@ export function planRows<T extends object>(
   };
 
   let physicalRowIndex = 0;
+  const rowGroups = isResolvedColumnsInput(schema) ? schema.rowGroups : undefined;
+  // Label rows open a group: its rows start below. `end` closes it before its subtotal rows.
+  const insertGroupRows = (markers: RowGroupMarker[] | undefined) => {
+    if (!markers) return;
+    for (const marker of markers) {
+      if (marker.kind === "end") {
+        marker.group.contentEnd = physicalRowIndex - 1;
+        continue;
+      }
+      if (marker.kind === "header") marker.group.contentStart = physicalRowIndex + 1;
+      const group: PlannedGroupRow = {
+        kind: marker.kind,
+        group: marker.group,
+        ...(marker.summaryIndex === undefined ? {} : { summaryIndex: marker.summaryIndex }),
+      };
+      const height = getDefaultRowHeight();
+      const outline = rowGroupRowOutline(rowGroups!.collapsed, group);
+      plannedRows.push({
+        logicalRowIndex: -1,
+        physicalRowIndex,
+        logicalRowStartIndex: physicalRowIndex,
+        logicalRowHeight: 1,
+        cells: [],
+        height,
+        group,
+        ...(outline ? { outline } : {}),
+      });
+      stats.rowHeights.set(physicalRowIndex, height);
+      physicalRowIndex += 1;
+    }
+  };
 
   rows.forEach((row, logicalRowIndex) => {
+    if (rowGroups) insertGroupRows(rowGroups.markersBefore[logicalRowIndex]);
     let rowHeight = 1;
-    const accessorScope: AccessorRowScope = {};
     const rawCells = columns.map((column) => {
       const rawValue = column.formula
         ? undefined
         : column.accessor
-          ? resolveAccessor(row, column.accessor as any, context, accessorScope)
+          ? resolveAccessor(row, column.accessor as any, context)
           : undefined;
       const transformed = column.transform
         ? invokeRowTransform({
@@ -744,6 +996,9 @@ export function planRows<T extends object>(
         textOverflow,
       );
       rowHeight = Math.max(rowHeight, values.length);
+      if (!column.errorIndicator && !stats.numericTextColumns.has(column.id)) {
+        if (values.some(isNumericText)) stats.numericTextColumns.add(column.id);
+      }
 
       const paddingWidth = paddingWidths?.get(column.id) ?? 0;
       const measuredWidth = Math.max(
@@ -789,7 +1044,7 @@ export function planRows<T extends object>(
       ));
     const seriesModeByColumnId = new Map<string, RowSeriesMode>();
     const valuesByColumnId = new Map<string, CellData[]>();
-    const expandedCells = columns.map((column, columnIndex) => {
+    const expandedCells = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
       if (!column.formula) {
         const values = rawCells[columnIndex]!.values;
         const seriesMode = values.length > 1 || column.sparkline ? "expanded" : "scalar";
@@ -824,6 +1079,7 @@ export function planRows<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex: 0,
+                      tables,
                     }),
                   )
                 : undefined,
@@ -873,6 +1129,7 @@ export function planRows<T extends object>(
                 expr,
                 formulaMode: schema.kind,
                 tableName: excelTableName,
+                tables,
                 ctx: context,
                 rowIndex: rowStartIndex + subRowIndex,
                 referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -889,6 +1146,7 @@ export function planRows<T extends object>(
                         valuesByColumnId,
                         seriesModeByColumnId,
                         subRowIndex,
+                        tables,
                       }),
                     )
                   : undefined,
@@ -901,6 +1159,7 @@ export function planRows<T extends object>(
                 expr,
                 formulaMode: schema.kind,
                 tableName: excelTableName,
+                tables,
                 ctx: context,
                 rowIndex: rowStartIndex,
                 referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -917,6 +1176,7 @@ export function planRows<T extends object>(
                         valuesByColumnId,
                         seriesModeByColumnId,
                         subRowIndex: 0,
+                        tables,
                       }),
                     )
                   : undefined,
@@ -967,6 +1227,7 @@ export function planRows<T extends object>(
         logicalRowStartIndex: rowStartIndex,
         logicalRowHeight: rowHeight,
         height: physicalHeight,
+        ...(rowGroups ? { outline: rowGroupRecordOutline(rowGroups, subRowIndex, rowHeight) } : {}),
         cells: expandedCells.map((cell) => ({
           columnId: cell.columnId,
           value: cell.values[subRowIndex] ?? null,
@@ -1014,6 +1275,7 @@ export function planRows<T extends object>(
       });
     }
   });
+  if (rowGroups) insertGroupRows(rowGroups.markersAfter);
 
   return {
     columns,
@@ -1024,7 +1286,7 @@ export function planRows<T extends object>(
 }
 
 function isResolvedColumnsInput<T extends object>(
-  value: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
+  value: SchemaDefinition<T, any, any, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
 ): value is ResolvedColumnsPlannerInput<T> {
   return value.columns.length > 0 && "headerLabel" in value.columns[0]!;
 }

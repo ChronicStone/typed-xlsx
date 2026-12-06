@@ -1,0 +1,48 @@
+{
+  "id": "monthly-pnl",
+  "domain": "finance",
+  "title": "Monthly P&L by Department",
+  "description": "October management accounts of a three-entity group: GL accounts by section and department with subtotals, budget variances as formulas, and a header with the operating income.",
+  "developerHook": "Amounts convert to EUR in a (row, ctx) accessor; variances are formulas; the header mixes formula KPIs with reduce KPIs where SUMIF can't read a grouped table.",
+  "tags": ["finance", "management accounts", "grouped rows"],
+  "features": [
+    "grouped rows, two levels",
+    "collapsed groups",
+    "a printed page per section",
+    "header block with logo",
+    "KPI formulas and reduce",
+    "totals that read other totals",
+    "icon sets",
+    "print area",
+    "(row, ctx) accessors"
+  ],
+  "covers": [
+    "block-header",
+    "block-logo",
+    "kpi-formula",
+    "kpi-reduce",
+    "kpi-static",
+    "group-subtotals",
+    "group-collapsed",
+    "group-levels",
+    "group-page-break",
+    "cross-summary",
+    "icon-set",
+    "hex-colors",
+    "print-area",
+    "numeric-text",
+    "row-ctx",
+    "computed-excel",
+    "computed-typescript"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/monthly-pnl.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-cyan",
+    "landingEyebrow": "Grouped rows",
+    "playgroundSummary": "24 GL accounts in three sections and nine departments. Departments open folded on their subtotals; each section prints on its own page, under a header with the logo and five KPIs."
+  }
+}

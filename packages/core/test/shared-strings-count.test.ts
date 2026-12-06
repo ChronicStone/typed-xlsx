@@ -41,7 +41,7 @@ describe("sharedStrings.xml counts", () => {
       .table("t", { schema, rows, title: "Team report" })
       .sheet("Two")
       .table("t", { schema, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const counts = sharedStringCounts(bytes);
     expect(counts.uniqueCount).toBe(counts.items);
     expect(counts.count).toBe(counts.references);

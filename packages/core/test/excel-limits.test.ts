@@ -39,7 +39,7 @@ describe("Excel limits", () => {
     const rows = new Array<NumberRow>(EXCEL_MAX_ROWS).fill(row);
     const workbook = createWorkbook().sheet("Big").table("big", { schema: numberSchema, rows });
 
-    expect(() => workbook.toUint8Array()).toThrow(
+    expect(() => workbook.toUint8ArraySync()).toThrow(
       /Sheet 'Big' would need 1,048,577 rows; Excel allows 1,048,576 per sheet/,
     );
   }, 60_000);
@@ -57,14 +57,14 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("Wide")
         .table("wide", { schema, context: { count: 16_385 }, rows: [{ n: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(/Sheet 'Wide' would need 16,385 columns; Excel allows 16,384 per sheet/);
 
     expect(() =>
       createWorkbook()
         .sheet("Wide")
         .table("wide", { schema, context: { count: 16_384 }, rows: [{ n: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).not.toThrow();
   });
 
@@ -78,7 +78,7 @@ describe("Excel limits", () => {
     workbook.sheet("First").table("orders", { schema: tableSchema, rows: [{ n: 1 }] });
     workbook.sheet("Second").table("Orders", { schema: tableSchema, rows: [{ n: 1 }] });
 
-    expect(() => workbook.toUint8Array()).toThrow(
+    expect(() => workbook.toUint8ArraySync()).toThrow(
       /Two Excel tables are named 'orders' and 'Orders' \(sheets 'First' and 'Second'\)/,
     );
   });
@@ -97,7 +97,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("a1", { schema: tableSchema, name: "A1", rows: [{ n: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(/'A1' looks like a cell reference/);
 
     const duplicateHeaders = createExcelSchema<{ a: number; b: number }>({ mode: "excel-table" })
@@ -108,7 +108,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema: duplicateHeaders, rows: [{ a: 1, b: 2 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(
       /Columns 'a' and 'b' of Excel table 't' have the same header \('Amount' and 'amount'\)/,
     );
@@ -124,7 +124,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema, rows: [{ status: "x" }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(text).toContain("<formula1>typedXlsxList1</formula1>");
     expect(text).toContain('state="veryHidden"');
@@ -142,7 +142,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema, context: { ids: ["a"] }, rows: [{ a: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(/Column id 'a' is used twice in table 't' \(one comes from dynamic block 'extra'\)/);
   });
 
@@ -156,7 +156,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema, rows: [{ q: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const table = entries.get("xl/tables/table1.xml") ?? "";
     expect(table).toContain("Q&apos;[1&apos;]");
@@ -171,7 +171,7 @@ describe("Excel limits", () => {
           schema: createExcelSchema<{ s: string }>().column("s", { accessor: "s" }).build(),
           rows: [{ s: "x".repeat(32_768) }],
         })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(/Cell A2 has 32,768 characters; Excel allows 32,767 per cell/);
 
     const wide = createExcelSchema<{ s: string }>()
@@ -181,7 +181,7 @@ describe("Excel limits", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema: wide, rows: [{ s: "x" }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).get("xl/worksheets/sheet1.xml");
     expect(sheet).toContain('width="255"');
   });
@@ -204,7 +204,7 @@ describe("Excel limits: cell formats and sheets", () => {
 
   it("buffered: names the column that crosses the cell-format limit", () => {
     const workbook = createWorkbook().sheet("S").table("t", { schema: heatSchema, rows: heatRows });
-    expect(() => workbook.toUint8Array()).toThrow(formatError);
+    expect(() => workbook.toUint8ArraySync()).toThrow(formatError);
   }, 60_000);
 
   it("stream: names the column that crosses the cell-format limit", async () => {
@@ -218,14 +218,14 @@ describe("Excel limits: cell formats and sheets", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema: heatSchema, rows: heatRows.slice(0, 1_000) })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(workbookArchiveText(bytes)).toContain('<cellXfs count="');
   });
 
   const noSheet = /The workbook has no sheet/;
 
   it("buffered: refuses a workbook with no sheet", () => {
-    expect(() => createWorkbook().toUint8Array()).toThrow(noSheet);
+    expect(() => createWorkbook().toUint8ArraySync()).toThrow(noSheet);
   });
 
   it("stream: refuses a workbook with no sheet", async () => {

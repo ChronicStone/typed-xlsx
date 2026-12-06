@@ -1,27 +1,23 @@
-import { createWorkbook } from "typed-xlsx";
-import { createFulfillmentRows } from "./data";
-import { fulfillmentExportSchema } from "./schema";
+import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
+import { SERVICES, shipmentPages } from "./data";
+import { servicesSchema, shipmentsSchema } from "./schema";
 
-export function buildStreamingFulfillmentPreviewWorkbook() {
-  const workbook = createWorkbook();
-
-  workbook
-    .sheet("Fulfillment Preview", {
-      freezePane: { rows: 1 },
+/**
+ * The same schemas with the buffered builder, for a first page of 200 rows: nothing to change
+ * in the schema when an export outgrows memory and moves to stream.ts.
+ */
+export function buildFulfillmentPreview() {
+  const firstPage = shipmentPages(200, 200).next().value ?? [];
+  return createWorkbook()
+    .sheet("Carrier SLAs")
+    .table("services", { schema: servicesSchema, rows: SERVICES, theme: spreadsheetThemes.slate })
+    .sheet("Shipments", { freezePane: { rows: "header", columns: 2 } })
+    .table("shipments", {
+      schema: shipmentsSchema,
+      rows: firstPage,
+      theme: spreadsheetThemes.slate,
+      tables: ({ refs }) => ({ services: refs.sheet("Carrier SLAs").table("services") }),
+      groupBy: [{ column: "warehouse", subtotals: true }],
     })
-    .table("preview", {
-      rows: createFulfillmentRows(4),
-      schema: fulfillmentExportSchema,
-      defaults: {
-        header: { preset: "header.inverse", style: { fill: { color: { rgb: "164E63" } } } },
-        summary: { preset: "summary.subtle", style: { fill: { color: { rgb: "CFFAFE" } } } },
-        cells: {
-          locked: { style: { fill: { color: { rgb: "ECFEFF" } } } },
-        },
-      },
-    });
-
-  return workbook.toUint8Array();
+    .toUint8Array();
 }
-
-export const buildArtifact = buildStreamingFulfillmentPreviewWorkbook;

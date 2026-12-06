@@ -1,4 +1,5 @@
 import type { ChartPlan } from "../chart/types";
+import type { BlockPlan } from "../block/plan";
 import type { PivotPlan } from "../pivot/types";
 import type {
   ExcelTableSchemaDefinition,
@@ -17,11 +18,12 @@ import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-
 import type { CellStyle, ColorStyle } from "../styles/types";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import type { SubRowGroups } from "../ooxml/worksheet-parts";
+import type { AnyRowGroupLevel } from "../row-groups/types";
 import type { TableNote } from "./internal/notes";
 import type { WorksheetDataValidation } from "../validation/runtime";
 import type { SparklineDefaults } from "../sparkline/types";
 import type { ImageMediaType, ImageSize } from "../image/types";
-import type { LazyRichText, LazyText } from "../text";
+import type { LazyRichText } from "../text";
 import type { RichText } from "../rich-text";
 import { escapeStructuredReferenceHeader } from "../formula/structured-reference";
 
@@ -47,10 +49,6 @@ export interface WorksheetImage {
 export interface TableSelection<TColumnId extends string = string> {
   include?: readonly TColumnId[];
   exclude?: readonly TColumnId[];
-}
-
-export interface TableAutoFilterOptions {
-  enabled?: boolean;
 }
 
 export type TableStylePreset =
@@ -80,6 +78,10 @@ export interface TableStyleDefaults {
   groupHeaderFiller?: CellStyle | TableStyleDefault;
   header?: CellStyle | TableStyleDefault;
   summary?: CellStyle | TableStyleDefault;
+  /** Label rows of `groupBy` groups. */
+  rowGroupHeader?: CellStyle | TableStyleDefault;
+  /** Subtotal rows of `groupBy` groups. */
+  rowGroupSubtotal?: CellStyle | TableStyleDefault;
   cells?: {
     base?: CellStyle | TableStyleDefault;
     hyperlink?: CellStyle | TableStyleDefault;
@@ -210,12 +212,12 @@ export interface BufferedReportTableInput<
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
   title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
-  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
-  autoFilter?: boolean | TableAutoFilterOptions;
+  autoFilter?: boolean;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
   /**
@@ -223,6 +225,11 @@ export interface BufferedReportTableInput<
    * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
    */
   groupSubRows?: boolean | { collapsed?: boolean };
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Each group gets a
+   * label row and, with `subtotals`, subtotal rows, and folds with Excel's outline buttons.
+   */
+  groupBy?: readonly AnyRowGroupLevel[];
 }
 
 export interface BufferedExcelTableInput<
@@ -230,8 +237,7 @@ export interface BufferedExcelTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
-  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
@@ -241,7 +247,6 @@ export interface BufferedExcelTableInput<
   autoFilter?: boolean;
   totalsRow?: boolean;
   defaults?: TableStyleDefaults;
-  render?: ReportTableRenderOptions;
 }
 
 export type BufferedTableInput<
@@ -275,7 +280,7 @@ export interface SheetViewOptions {
   showGridLines?: boolean;
   /** Zoom in percent, from 10 to 400. @defaultValue 100 */
   zoom?: number;
-  /** Color of the sheet's tab, as hex: `{ rgb: "1F6FEB" }`. */
+  /** Color of the sheet's tab, as hex: `"1F6FEB"`. */
   tabColor?: ColorStyle;
 }
 
@@ -410,6 +415,8 @@ export interface BufferedTablePlan<T extends object> {
   context?: SchemaContext;
   render?: ReportTableRenderOptions;
   rowCount: number;
+  /** The records, as given and in the order they are written, for a block's `reduce`. */
+  records: readonly T[];
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;
   /** How the table pads its body cells. */
@@ -425,7 +432,11 @@ export interface BufferedTablePlan<T extends object> {
   autoFilter: boolean;
   excelTable?: ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
+  /** The `groupBy` levels of a grouped table. */
+  rowGroups?: import("../row-groups/plan").ResolvedRowGroupLevel[];
   notes?: TableNote[];
+  /** The tables this table's formulas read, when its schema declares any with `.uses()`. */
+  crossTables?: import("./internal/cross-table").FormulaTableResolver;
 }
 
 export interface BufferedExcelTablePart {
@@ -443,6 +454,8 @@ export interface BufferedSheetPlan {
   state?: SheetVisibility;
   print?: SheetPrintOptions;
   tables: BufferedTablePlan<any>[];
+  /** Blocks of the sheet, in declaration order. */
+  blocks?: BlockPlan[];
   charts?: ChartPlan[];
   pivots?: PivotPlan[];
 }
@@ -455,6 +468,8 @@ export interface BufferedWorkbookPlan {
   properties?: import("../ooxml/doc-props").WorkbookProperties;
   /** Optional features the workbook was created with; see `BufferedFeatures`. */
   features?: import("./internal/features").BufferedFeatures;
+  /** Report tables other tables read, by placeholder key, when any formula reads one. */
+  crossTables?: { nonce: string; tables: ReadonlyMap<number, BufferedTablePlan<any>> };
 }
 
 export interface StreamWorkbookSink {
@@ -483,14 +498,8 @@ export interface StreamTableCommit<T extends object> {
 export interface StreamTableInput<
   T extends object,
   TSelectableId extends string = string,
-  TSchema extends SchemaDefinition<T, string, string, string, any, any> = SchemaDefinition<
-    T,
-    string,
-    string,
-    string,
-    any,
-    any
-  >,
+  TSchema extends SchemaDefinition<T, string, string, string, any, any, any, any> =
+    SchemaDefinition<T, string, string, string, any, any, any, any>,
 > {
   schema: TSchema;
   select?: TableSelection<TSelectableId>;
@@ -502,10 +511,10 @@ export interface StreamReportTableInput<
   TSchemaContext extends SchemaContext = SchemaContext,
 > extends StreamTableInput<T, TSelectableId> {
   title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
-  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
-  autoFilter?: boolean | TableAutoFilterOptions;
+  autoFilter?: boolean;
   defaults?: TableStyleDefaults;
   render?: ReportTableRenderOptions;
   /**
@@ -513,6 +522,11 @@ export interface StreamReportTableInput<
    * readers can fold them with Excel's outline buttons. `{ collapsed: true }` writes them folded.
    */
   groupSubRows?: boolean | { collapsed?: boolean };
+  /**
+   * Groups the records by the value of a column, one entry per level (at most 7). Rows must arrive
+   * sorted by every level: a key that comes back after its group closed throws.
+   */
+  groupBy?: readonly AnyRowGroupLevel[];
 }
 
 export interface StreamExcelTableInput<
@@ -522,10 +536,9 @@ export interface StreamExcelTableInput<
 > extends StreamTableInput<
   T,
   TSelectableId,
-  ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>
+  ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>
 > {
-  title?: LazyText<SchemaTextContext<TSchemaContext>>;
-  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
   name?: string;
@@ -533,7 +546,6 @@ export interface StreamExcelTableInput<
   autoFilter?: boolean;
   totalsRow?: boolean;
   defaults?: TableStyleDefaults;
-  render?: ReportTableRenderOptions;
 }
 
 export type AnyStreamTableInput<

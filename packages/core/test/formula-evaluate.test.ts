@@ -281,7 +281,7 @@ describe("formula evaluator in excel-table output", () => {
       ],
     });
     const xml = readWorkbookEntry(
-      unzipWorkbookEntries(workbook.toUint8Array()),
+      unzipWorkbookEntries(workbook.toUint8ArraySync()),
       "xl/worksheets/sheet1.xml",
     );
 
@@ -338,7 +338,7 @@ describe("excel-table totals row over formula cells", () => {
     const buffered = createWorkbook();
     buffered.sheet("S").table("t", { schema, rows, totalsRow: true });
     const bufferedXml = readWorkbookEntry(
-      unzipWorkbookEntries(buffered.toUint8Array()),
+      unzipWorkbookEntries(buffered.toUint8ArraySync()),
       "xl/worksheets/sheet1.xml",
     );
 

@@ -6,7 +6,7 @@ import { isRichText, type RichText } from "./rich-text";
 const FORMULA_CELL = Symbol("typed-xlsx.formula-cell");
 
 /** Error results a formula's stored value can hold. Only errors the evaluator is certain of. */
-export type FormulaErrorCode = "#DIV/0!";
+export type FormulaErrorCode = "#DIV/0!" | "#N/A";
 
 /** An Excel error value computed at export time, stored as `<c t="e">`. */
 export class FormulaError {

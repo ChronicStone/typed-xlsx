@@ -17,8 +17,8 @@ import type {
 } from "./data";
 
 const headerStyle: CellStyle = {
-  fill: { color: { rgb: "0F172A" } },
-  font: { color: { rgb: "FFFFFF" }, bold: true },
+  fill: { color: "0F172A" },
+  font: { color: "FFFFFF", bold: true },
   alignment: { vertical: "center" },
 };
 
@@ -39,38 +39,38 @@ const wrapStyle: CellStyle = {
 const trackVariants = {
   Schema: {
     style: {
-      fill: { color: { rgb: "DBEAFE" } },
-      font: { color: { rgb: "1D4ED8" }, bold: true },
+      fill: { color: "DBEAFE" },
+      font: { color: "1D4ED8", bold: true },
     },
   },
   Formula: {
     style: {
-      fill: { color: { rgb: "DCFCE7" } },
-      font: { color: { rgb: "166534" }, bold: true },
+      fill: { color: "DCFCE7" },
+      font: { color: "166534", bold: true },
     },
   },
   Renderer: {
     style: {
-      fill: { color: { rgb: "E0F2FE" } },
-      font: { color: { rgb: "0369A1" }, bold: true },
+      fill: { color: "E0F2FE" },
+      font: { color: "0369A1", bold: true },
     },
   },
   Workflow: {
     style: {
-      fill: { color: { rgb: "FCE7F3" } },
-      font: { color: { rgb: "BE185D" }, bold: true },
+      fill: { color: "FCE7F3" },
+      font: { color: "BE185D", bold: true },
     },
   },
   Workbook: {
     style: {
-      fill: { color: { rgb: "FEF3C7" } },
-      font: { color: { rgb: "92400E" }, bold: true },
+      fill: { color: "FEF3C7" },
+      font: { color: "92400E", bold: true },
     },
   },
   Layout: {
     style: {
-      fill: { color: { rgb: "F3E8FF" } },
-      font: { color: { rgb: "7E22CE" }, bold: true },
+      fill: { color: "F3E8FF" },
+      font: { color: "7E22CE", bold: true },
     },
   },
 } as const;
@@ -78,20 +78,20 @@ const trackVariants = {
 const tierVariants = {
   Enterprise: {
     style: {
-      fill: { color: { rgb: "DBEAFE" } },
-      font: { color: { rgb: "1D4ED8" }, bold: true },
+      fill: { color: "DBEAFE" },
+      font: { color: "1D4ED8", bold: true },
     },
   },
   Growth: {
     style: {
-      fill: { color: { rgb: "DCFCE7" } },
-      font: { color: { rgb: "166534" }, bold: true },
+      fill: { color: "DCFCE7" },
+      font: { color: "166534", bold: true },
     },
   },
   Starter: {
     style: {
-      fill: { color: { rgb: "FEF3C7" } },
-      font: { color: { rgb: "92400E" }, bold: true },
+      fill: { color: "FEF3C7" },
+      font: { color: "92400E", bold: true },
     },
   },
 } as const;
@@ -341,12 +341,12 @@ export const formulaDslSchema = createExcelSchema<FormulaRow>()
     conditionalStyle: (conditional) =>
       conditional
         .when(({ refs }) => refs.column("net").lt(1500), {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         })
         .when(({ refs }) => refs.column("net").gte(8000), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         }),
     headerStyle,
   })
@@ -370,12 +370,12 @@ export const formulaDslSchema = createExcelSchema<FormulaRow>()
     conditionalStyle: (conditional) =>
       conditional
         .when(({ refs }) => refs.column("review").eq("Review"), {
-          fill: { color: { rgb: "FFEDD5" } },
-          font: { color: { rgb: "9A3412" }, bold: true },
+          fill: { color: "FFEDD5" },
+          font: { color: "9A3412", bold: true },
         })
         .when(({ refs }) => refs.column("review").eq("OK"), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         }),
     headerStyle,
   })
@@ -439,6 +439,8 @@ export const summaryRowsSchema = createExcelSchema<SummaryRow>()
     width: 10,
     style: { alignment: { horizontal: "right" } },
     headerStyle,
+    // Red below 70, amber below 85, green from 85.
+    iconSet: { icons: "3-traffic-lights", steps: [70, 85] },
     summary: (summary) => [summary.formula("average"), summary.formula("min")],
   })
   .column("closedAt", {
@@ -512,21 +514,21 @@ export const badgeCheckboxSchema = createExcelSchema<BadgeCheckboxRow>()
     variants: {
       Live: {
         style: {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         },
       },
       "At risk": {
         style: {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         },
       },
       Launch: {
         label: () => "Launching",
         style: {
-          fill: { color: { rgb: "DBEAFE" } },
-          font: { color: { rgb: "1D4ED8" }, bold: true },
+          fill: { color: "DBEAFE" },
+          font: { color: "1D4ED8", bold: true },
         },
       },
     },
@@ -540,20 +542,20 @@ export const badgeCheckboxSchema = createExcelSchema<BadgeCheckboxRow>()
     variants: {
       High: {
         style: {
-          fill: { color: { rgb: "FFEDD5" } },
-          font: { color: { rgb: "9A3412" }, bold: true },
+          fill: { color: "FFEDD5" },
+          font: { color: "9A3412", bold: true },
         },
       },
       Medium: {
         style: {
-          fill: { color: { rgb: "FEF3C7" } },
-          font: { color: { rgb: "92400E" }, bold: true },
+          fill: { color: "FEF3C7" },
+          font: { color: "92400E", bold: true },
         },
       },
       Low: {
         style: {
-          fill: { color: { rgb: "E2E8F0" } },
-          font: { color: { rgb: "334155" }, bold: true },
+          fill: { color: "E2E8F0" },
+          font: { color: "334155", bold: true },
         },
       },
     },
@@ -568,8 +570,8 @@ export const badgeCheckboxSchema = createExcelSchema<BadgeCheckboxRow>()
       row.canEditLaunch
         ? { protection: { locked: false } }
         : {
-            fill: { color: { rgb: "E2E8F0" } },
-            font: { color: { rgb: "64748B" } },
+            fill: { color: "E2E8F0" },
+            font: { color: "64748B" },
             protection: { locked: true },
           },
     headerStyle,
@@ -580,8 +582,8 @@ export const badgeCheckboxSchema = createExcelSchema<BadgeCheckboxRow>()
     accessor: "billingOk",
     width: 10,
     style: {
-      fill: { color: { rgb: "F8FAFC" } },
-      font: { color: { rgb: "475569" } },
+      fill: { color: "F8FAFC" },
+      font: { color: "475569" },
       protection: { locked: true },
     },
     headerStyle,
@@ -605,21 +607,21 @@ export const badgeCheckboxSchema = createExcelSchema<BadgeCheckboxRow>()
           ({ refs, fx }) =>
             fx.and(refs.column("launchReady").eq(true), refs.column("billingOk").eq(true)),
           {
-            fill: { color: { rgb: "DCFCE7" } },
-            font: { color: { rgb: "166534" }, bold: true },
+            fill: { color: "DCFCE7" },
+            font: { color: "166534", bold: true },
           },
         )
         .when(
           ({ refs, fx }) =>
             fx.and(refs.column("launchReady").eq(true), refs.column("billingOk").neq(true)),
           {
-            fill: { color: { rgb: "FEF3C7" } },
-            font: { color: { rgb: "92400E" }, bold: true },
+            fill: { color: "FEF3C7" },
+            font: { color: "92400E", bold: true },
           },
         )
         .when(({ refs }) => refs.column("launchReady").neq(true), {
-          fill: { color: { rgb: "F1F5F9" } },
-          font: { color: { rgb: "475569" }, bold: true },
+          fill: { color: "F1F5F9" },
+          font: { color: "475569", bold: true },
         }),
     headerStyle,
   })
@@ -798,20 +800,20 @@ export const imageMediaSchema = createExcelSchema<ProductMediaRow>()
     variants: {
       Live: {
         style: {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         },
       },
       "Low stock": {
         style: {
-          fill: { color: { rgb: "FEF3C7" } },
-          font: { color: { rgb: "92400E" }, bold: true },
+          fill: { color: "FEF3C7" },
+          font: { color: "92400E", bold: true },
         },
       },
       Launch: {
         style: {
-          fill: { color: { rgb: "DBEAFE" } },
-          font: { color: { rgb: "1D4ED8" }, bold: true },
+          fill: { color: "DBEAFE" },
+          font: { color: "1D4ED8", bold: true },
         },
       },
     },

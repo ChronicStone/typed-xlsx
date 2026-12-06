@@ -30,7 +30,7 @@ const workbook = createWorkbook();
 workbook
   .sheet("Invoices", { freezePane: { rows: 1 } })
   .table("invoices", { schema: invoices, rows });
-const bytes = workbook.toUint8Array();
+const bytes = await workbook.toUint8Array();
 ```
 
 ## How to build a report
@@ -44,34 +44,38 @@ const bytes = workbook.toUint8Array();
 
 ## Choosing the technique for each column
 
-| The data or the need                                                              | Use                                                                         | Reference                                                   |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| A field, or a nested field                                                        | `accessor: "customer.name"`                                                 | [columns](references/columns.md)                            |
-| A value derived from several fields                                               | `accessor: (row) => …`                                                      | [columns](references/columns.md)                            |
-| Reformat a value (enum label, translation)                                        | `transform: ({ value, ctx }) => …`                                          | [columns](references/columns.md)                            |
-| A value that must update when the reader edits the sheet                          | `formula: ({ refs, fx }) => …`                                              | [formulas](references/formulas.md)                          |
-| An array per row (order lines, monthly amounts)                                   | accessor returning an array: one worksheet row per item, other cells merged | [data shapes](references/data-shapes.md)                    |
-| Columns known only at export time (months, regions, currencies, survey questions) | `.dynamic(id, (builder, { ctx }) => …)`                                     | [data shapes](references/data-shapes.md)                    |
-| Columns under a shared header                                                     | `.group(id, { header }, (g) => …)`                                          | [columns](references/columns.md)                            |
-| The same columns in several schemas (audit, money, customer)                      | `defineColumns<RowPart>()` once, then `.columns(set)` in each schema        | [columns](references/columns.md#column-sets)                |
-| A column only some users may see                                                  | `condition: ({ ctx }) => …`                                                 | [columns](references/columns.md)                            |
-| The same schema, fewer columns per export                                         | `select: { include }` or `{ exclude }` on the table                         | [workbook](references/workbook.md)                          |
-| Totals, averages, counts under the data                                           | `summary` (report) or `totalsRow` (excel-table)                             | [formulas](references/formulas.md)                          |
-| A status with colors                                                              | `type: "badge"` with `variants`                                             | [columns](references/columns.md)                            |
-| A boolean                                                                         | `type: "checkbox"`, or `transform` to Yes/No text                           | [columns](references/columns.md)                            |
-| A trend per row                                                                   | `type: "sparkline"` over earlier numeric columns                            | [columns](references/columns.md)                            |
-| A link, a dropdown, a picture                                                     | `hyperlink`, `validation`, `type: "image"`                                  | [columns](references/columns.md)                            |
-| An explanation on a header or a flag on a cell                                    | `headerNote`, `note: ({ row }) => …` (Excel notes)                          | [columns](references/columns.md)                            |
-| Part of a cell bold or colored                                                    | `richText([{ text, font }, "plain"])` as the value or the title             | [columns](references/columns.md)                            |
-| Sub-rows readers can fold                                                         | `groupSubRows: true` or `{ collapsed: true }` on the table                  | [data shapes](references/data-shapes.md)                    |
-| Printing: landscape, fit to width, page numbers, repeated headers                 | `print` in the sheet options                                                | [workbook](references/workbook.md)                          |
-| Highlight decided in TypeScript                                                   | `style: ({ row }) => …`                                                     | [styling](references/styling.md)                            |
-| Highlight that follows edits in Excel                                             | `conditionalStyle`                                                          | [styling](references/styling.md)                            |
-| A heat map or an in-cell bar on a number column                                   | `colorScale: { … }`, `dataBar: { … }`                                       | [styling](references/styling.md#data-bars-and-color-scales) |
-| A chart or a pivot table                                                          | `.chart()`, `.pivot()` on the workbook chain                                | [charts and pivots](references/charts-and-pivots.md)        |
-| Several tables on a sheet, dashboards                                             | several `.table()` calls, `tablesPerRow`                                    | [workbook](references/workbook.md)                          |
-| Large exports, HTTP responses, S3                                                 | `createWorkbookStream()`                                                    | [streaming](references/streaming.md)                        |
-| Organizing many reports in an app                                                 | schema modules, shared context, helpers                                     | [architecture](references/architecture.md)                  |
+| The data or the need                                                                     | Use                                                                         | Reference                                                         |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A field, or a nested field                                                               | `accessor: "customer.name"`                                                 | [columns](references/columns.md)                                  |
+| A value derived from several fields                                                      | `accessor: (row) => …`                                                      | [columns](references/columns.md)                                  |
+| Reformat a value (enum label, translation)                                               | `transform: ({ value, ctx }) => …`                                          | [columns](references/columns.md)                                  |
+| A value that must update when the reader edits the sheet                                 | `formula: ({ refs, fx }) => …`                                              | [formulas](references/formulas.md)                                |
+| An array per row (order lines, monthly amounts)                                          | accessor returning an array: one worksheet row per item, other cells merged | [data shapes](references/data-shapes.md)                          |
+| Columns known only at export time (months, regions, currencies, survey questions)        | `.dynamic(id, (builder, { ctx }) => …)`                                     | [data shapes](references/data-shapes.md)                          |
+| Columns under a shared header                                                            | `.group(id, { header }, (g) => …)`                                          | [columns](references/columns.md)                                  |
+| The same columns in several schemas (audit, money, customer)                             | `defineColumns<RowPart>()` once, then `.columns(set)` in each schema        | [columns](references/columns.md#column-sets)                      |
+| A column only some users may see                                                         | `condition: ({ ctx }) => …`                                                 | [columns](references/columns.md)                                  |
+| The same schema, fewer columns per export                                                | `select: { include }` or `{ exclude }` on the table                         | [workbook](references/workbook.md)                                |
+| A value read from another table (rate lookup, a client's total, a dropdown of its names) | `.uses({ rates })` on the schema, `tables` on `.table()`                    | [formulas](references/formulas.md#cross-table-formulas)           |
+| Totals, averages, counts under the data                                                  | `summary` (report) or `totalsRow` (excel-table)                             | [formulas](references/formulas.md)                                |
+| A status with colors                                                                     | `type: "badge"` with `variants`                                             | [columns](references/columns.md)                                  |
+| A boolean                                                                                | `type: "checkbox"`, or `transform` to Yes/No text                           | [columns](references/columns.md)                                  |
+| A trend per row                                                                          | `type: "sparkline"` over earlier numeric columns                            | [columns](references/columns.md)                                  |
+| A link, a dropdown, a picture                                                            | `hyperlink`, `validation`, `type: "image"`                                  | [columns](references/columns.md)                                  |
+| An explanation on a header or a flag on a cell                                           | `headerNote`, `note: ({ row }) => …` (Excel notes)                          | [columns](references/columns.md)                                  |
+| Part of a cell bold or colored                                                           | `richText([{ text, font }, "plain"])` as the value or the title             | [columns](references/columns.md)                                  |
+| Sub-rows readers can fold                                                                | `groupSubRows: true` or `{ collapsed: true }` on the table                  | [data shapes](references/data-shapes.md)                          |
+| Records grouped by a column, with a subtotal per group                                   | `groupBy: [{ column, subtotals: true }]` on a report table                  | [data shapes](references/data-shapes.md#hierarchies-and-sections) |
+| Printing: landscape, fit to width, page numbers, repeated headers                        | `print` in the sheet options                                                | [workbook](references/workbook.md)                                |
+| Highlight decided in TypeScript                                                          | `style: ({ row }) => …`                                                     | [styling](references/styling.md)                                  |
+| Highlight that follows edits in Excel                                                    | `conditionalStyle`                                                          | [styling](references/styling.md)                                  |
+| Highlight or stripe whole rows                                                           | `.rows({ style, conditionalStyle })` after the columns                      | [styling](references/styling.md#whole-row-styles)                 |
+| A heat map, an in-cell bar or icons on a number column                                   | `colorScale`, `dataBar`, `iconSet: { icons: "3-arrows", steps }`            | [styling](references/styling.md#data-bars-and-color-scales)       |
+| A chart or a pivot table                                                                 | `.chart()`, `.pivot()` on the workbook chain                                | [charts and pivots](references/charts-and-pivots.md)              |
+| Several tables on a sheet, dashboards                                                    | several `.table()` calls, `tablesPerRow`                                    | [workbook](references/workbook.md)                                |
+| A report header: title, period, filters, logo, KPIs above a table                        | `.block(id, ({ refs }) => ({ place: { above: "table" }, … }))`              | [workbook](references/workbook.md#report-headers-and-kpis-blocks) |
+| Large exports, HTTP responses, S3                                                        | `createWorkbookStream()`                                                    | [streaming](references/streaming.md)                              |
+| Organizing many reports in an app                                                        | schema modules, shared context, helpers                                     | [architecture](references/architecture.md)                        |
 
 Complete worked reports are in [recipes](references/recipes.md).
 
@@ -79,8 +83,8 @@ Complete worked reports are in [recipes](references/recipes.md).
 
 Each computed value can take either path, column by column:
 
-- **TypeScript, at export time**: accessor functions, `transform`, `style` callbacks, `summary.cell()` reducers. Any JavaScript works (lookups, dates, your helpers). The file holds plain values.
-- **Excel, live**: `formula`, `summary.formula()`, `conditionalStyle`, `validation`. The file holds real formulas that recalculate when someone edits a cell. Each formula also stores the value computed at export when it is certain, so previews and pandas show it (`formulaValues: "excel-table"` turns this off for report tables).
+- **TypeScript, at export time**: accessor functions, `transform`, `style` callbacks, `summary.cell()` reducers, and block `refs.table(id).reduce()`. Any JavaScript works (lookups, dates, your helpers). The file holds plain values.
+- **Excel, live**: `formula`, `summary.formula()`, `conditionalStyle`, `validation`, and block formula KPIs (`refs.table(id).column(c).sum()` etc.). The file holds real formulas that recalculate when someone edits a cell. Each formula also stores the value computed at export when it is certain, so previews and pandas show it (`formulaValues: "excel-table"` turns this off for report tables).
 
 Use formulas when the sheet is a working document (people change inputs) or when readers expect to see how a number is computed. Use TypeScript for everything else; it is simpler and can use data that is not in the sheet.
 
@@ -92,7 +96,8 @@ Use formulas when the sheet is a working document (people change inputs) or when
 - Options must fit the column kind: `variants` only on badges, `totalsRow` only on excel-table schemas, `summary` only on reports.
 - `select` only accepts declared column, group and dynamic ids.
 - A schema with a context type needs `context` on every table, even when `select` drops the columns that use it.
-- Chart `y` and pivot sums need numeric columns. Charts and pivots only see tables declared earlier in the same chain.
+- Chart `y` and pivot sums need numeric columns. Charts and pivots only see tables declared earlier in the same chain, and not a table with `groupBy`.
+- `groupBy` takes at most 7 entries, each naming a selected column; Excel tables have no `groupBy`. A streamed table's `groupBy` has no `sort` and its `label` gets no `count`.
 
 typed-xlsx reports errors on the key at fault and lists what would fit. Read the message: it names the valid fields, options or columns. See [errors](references/errors.md).
 
@@ -107,7 +112,9 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - Two columns of one table share an id (for example a dynamic block generates `status` and a static column is already `status`).
 - A validation title (32) or message (255) is too long. (A dropdown list over 255 characters or with commas in its items is fine: it goes to a hidden `_lists` sheet.)
 - Every sheet is hidden (`visibility`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
-- A table with `groupSubRows` shares sheet rows with another table placed beside it.
+- A table with `groupSubRows` or `groupBy` shares sheet rows with another table placed beside it.
+- A streamed `groupBy` table gets a key back after its group closed: sort the rows by every level before committing. `groupBy` plus `groupSubRows` needs more than 7 outline levels, a grouped column is a formula column, or a grouped summary formula uses `countIf`, `sumIf`, `countA`… over a range that holds subtotal rows.
+- `print.area` or `print.pageBreaks.after` names a table or block that is not on the sheet, or a sheet needs more than 1,026 page breaks.
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.
@@ -115,7 +122,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 ## Browser bundles
 
-`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 54 KB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
+`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 56 kB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column is a compile-time error (and throws in JavaScript). Streaming is only in `typed-xlsx`.
 
 ## Pitfalls
 
@@ -132,12 +139,14 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 | Builder                  | Methods                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `createWorkbook()`       | `toUint8Array()`, `await toBlob()`, `toBuffer()`, `await writeToFile(path)`                                            |
+| `createWorkbook()`       | `await toUint8Array()`, `await toBlob()`, `toUint8ArraySync()`, `toBuffer()`, `await writeToFile(path)`                |
 | `createWorkbookStream()` | `await writeToFile(path)`, `await pipeToNode(res)`, `toNodeReadable()`, `await pipeTo(writable)`, `toReadableStream()` |
 
 HTTP content type: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
 
-In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, not `toUint8Array()`: without `node:zlib` the sync output stores every part uncompressed (about 9x larger), while `toBlob()` compresses with `CompressionStream`. `toBuffer()` and `writeToFile()` need Node.
+Password to open: `await encryptWorkbook(bytes, { password })` from `typed-xlsx/encrypt` encrypts the finished file (AES-256 Agile Encryption); see [workbook.md](references/workbook.md#password-to-open-encryption). Sheet `protection` is not encryption.
+
+`toUint8Array()` and `toBlob()` are async and compress in every runtime (`node:zlib`, else `CompressionStream`). `toUint8ArraySync()` and `toBuffer()` are sync and need `node:zlib`; `writeToFile()` needs `node:fs`. Without `node:fs`, `createWorkbookStream()` keeps rows in memory by default.
 
 ## References
 
@@ -145,7 +154,7 @@ In browsers and Workers without `nodejs_compat` use `await workbook.toBlob()`, n
 - [data-shapes.md](references/data-shapes.md): nested objects, arrays, one-to-many, wide and pivoted data, lookups, unions, money, i18n
 - [formulas.md](references/formulas.md): formula DSL, row model, summary rows, totals rows
 - [styling.md](references/styling.md): themes, cell styles, number formats, dynamic and conditional styles
-- [workbook.md](references/workbook.md): sheets, tables, layout, selection, excel tables, protection
+- [workbook.md](references/workbook.md): sheets, tables, layout, selection, excel tables, protection, encryption
 - [charts-and-pivots.md](references/charts-and-pivots.md): native charts and pivot tables
 - [streaming.md](references/streaming.md): large exports, sheet splitting, outputs, memory
 - [architecture.md](references/architecture.md): structuring reports in an application

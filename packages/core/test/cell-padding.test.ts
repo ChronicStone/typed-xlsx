@@ -88,7 +88,7 @@ const builders = {
       createWorkbook()
         .sheet("S", sheetOptions as never)
         .table("t", { schema, rows: rowsToWrite, ...options } as never)
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ),
   stream: async (
     schema: any,

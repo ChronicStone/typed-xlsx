@@ -1,8 +1,9 @@
 {
   "id": "deal-desk-quote-review",
+  "domain": "sales",
   "title": "Deal Desk Quote Review",
-  "description": "A quote approval workbook that models multi-line pricing, margin math, and approval flags without fragile cell-address code.",
-  "developerHook": "Generate nested pricing workbooks with typed formulas instead of manually stitching Excel coordinates.",
+  "description": "Seven SaaS quotes from one price book: seat licences, add-ons and services, each line's margin as a formula, and an Approvals sheet that lists the quotes discounted 15% or more.",
+  "developerHook": "Accessors that return arrays (one value per quote line) spread each quote over several rows. Line totals and margin are formulas over the line's own cells, and the Approvals sheet is the same schema with only the quotes discounted 15% or more.",
   "tags": ["quote-review", "sub-rows", "pricing"],
   "features": [
     "sub-row expansion",
@@ -12,6 +13,7 @@
     "summary rows",
     "wrapped text"
   ],
+  "covers": ["computed-excel", "sub-rows"],
   "datasetProfile": "medium",
   "artifactFile": "artifact/deal-desk-quote-review.xlsx",
   "primarySourceFile": "workbook.ts",
@@ -20,6 +22,6 @@
     "kind": "workflow",
     "accentClass": "artifact-accent-emerald",
     "landingEyebrow": "Typed pricing workflow",
-    "playgroundSummary": "A quote review workbook with nested pricing lines, approval-safe formulas, and readable workbook output generated from the domain model."
+    "playgroundSummary": "Seven quotes, one row per price-book line under its quote. Line revenue, discount and margin are Excel formulas over the sub-rows; quotes discounted 15% or more go to the Approvals sheet."
   }
 }

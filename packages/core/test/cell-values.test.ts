@@ -43,7 +43,7 @@ async function write(
     const bytes = createWorkbook()
       .sheet("Data")
       .table("data", { schema, rows: [{ value }] });
-    return unzipWorkbookEntries(bytes.toUint8Array());
+    return unzipWorkbookEntries(bytes.toUint8ArraySync());
   }
 
   const workbook = createWorkbookStream({ tempStorage: "memory" });
@@ -143,7 +143,7 @@ describe("cell value safety (plain values)", () => {
       createWorkbook()
         .sheet("Data")
         .table("data", { schema: valueSchema(), rows: [{ value: 1.5 }, { value: true }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const sheet = new TextDecoder().decode(archive["xl/worksheets/sheet1.xml"]);
     expect(sheet).toContain("<v>1.5</v>");
@@ -170,7 +170,7 @@ describe("_xHHHH_ text in table and pivot parts (#89)", () => {
             .table("data")
             .pivot({ rows: ["cat"], values: { n: "sum" } }),
         )
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const text = (path: string) => new TextDecoder().decode(archive[path]);
 
@@ -202,7 +202,7 @@ describe("_xHHHH_ text in table and pivot parts (#89)", () => {
         .chart("c", ({ refs }) => ({
           marks: [refs.sheet("S_x0041_").table("t_x0041_").bar({ x: "m", y: "a" })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const text = (path: string) => new TextDecoder().decode(archive[path]);
 

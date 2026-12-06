@@ -8,11 +8,11 @@ const currencyStyle: CellStyle = {
 
 export const executiveBoardBaseTheme = spreadsheetThemes.slate.extend({
   slots: {
-    title: { fill: { color: { rgb: "020617" } } },
-    header: { fill: { color: { rgb: "0B1220" } }, font: { color: { rgb: "F8FAFC" } } },
-    summary: { fill: { color: { rgb: "E0E7FF" } } },
+    title: { fill: { color: "020617" } },
+    header: { fill: { color: "0B1220" }, font: { color: "F8FAFC" } },
+    summary: { fill: { color: "E0E7FF" } },
     cellBase: { alignment: { vertical: "top" } },
-    cellLocked: { fill: { color: { rgb: "F8FAFC" } } },
+    cellLocked: { fill: { color: "F8FAFC" } },
   },
 });
 
@@ -80,12 +80,12 @@ export const executiveBoardSchema = createExcelSchema<ExecutiveAccount>()
         conditionalStyle: (conditional) =>
           conditional
             .when(({ refs }) => refs.column("nrr").lt(1), {
-              fill: { color: { rgb: "FEE2E2" } },
-              font: { color: { rgb: "991B1B" }, bold: true },
+              fill: { color: "FEE2E2" },
+              font: { color: "991B1B", bold: true },
             })
             .when(({ refs }) => refs.column("nrr").gte(1.1), {
-              fill: { color: { rgb: "DCFCE7" } },
-              font: { color: { rgb: "166534" }, bold: true },
+              fill: { color: "DCFCE7" },
+              font: { color: "166534", bold: true },
             }),
         summary: (summary) => [summary.empty(), summary.formula("average"), summary.empty()],
       }),
@@ -118,12 +118,12 @@ export const executiveBoardSchema = createExcelSchema<ExecutiveAccount>()
         conditionalStyle: (conditional) =>
           conditional
             .when(({ refs }) => refs.column("healthScore").lt(70), {
-              fill: { color: { rgb: "FEF3C7" } },
-              font: { color: { rgb: "92400E" }, bold: true },
+              fill: { color: "FEF3C7" },
+              font: { color: "92400E", bold: true },
             })
             .when(({ refs }) => refs.column("healthScore").gte(85), {
-              fill: { color: { rgb: "DCFCE7" } },
-              font: { color: { rgb: "166534" }, bold: true },
+              fill: { color: "DCFCE7" },
+              font: { color: "166534", bold: true },
             }),
         summary: (summary) => [summary.empty(), summary.formula("average"), summary.formula("max")],
       }),

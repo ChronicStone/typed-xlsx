@@ -22,7 +22,7 @@ describe("row writer work that must not repeat", () => {
     createWorkbook()
       .sheet("S")
       .table("lines", { schema, rows: createLines(3) })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(step).toHaveBeenCalledTimes(3);
     expect(finalize).toHaveBeenCalledTimes(1);
@@ -47,7 +47,7 @@ describe("row writer work that must not repeat", () => {
     createWorkbook()
       .sheet("S")
       .table("lines", { schema: createFormulaSchema(formula), rows: createLines(100) })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expect(formula).toHaveBeenCalledTimes(1);
   });

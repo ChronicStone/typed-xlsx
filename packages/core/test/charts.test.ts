@@ -101,7 +101,7 @@ describe("workbook charts", () => {
           refs.sheet("2025").table("sales").bar({ x: "month", y: "revenue", name: "2025" }),
         ],
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
 
     const { paths, text } = readParts(bytes);
     expect(paths).toEqual(expect.arrayContaining(["xl/charts/chart1.xml", "xl/charts/chart2.xml"]));
@@ -143,7 +143,7 @@ describe("workbook charts", () => {
         .chart("margin", ({ refs }) => ({
           marks: [refs.table("sales").line({ x: "month", y: ["revenue", "margin"] })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).text("xl/charts/chart1.xml");
 
     expect(xml).toContain('<c:pt idx="0"><c:v>Jan</c:v></c:pt>');
@@ -160,7 +160,7 @@ describe("workbook charts", () => {
         .chart("margin", ({ refs }) => ({
           marks: [refs.table("sales").line({ x: "month", y: ["revenue", "margin"] })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).text("xl/charts/chart1.xml");
     expect(unstored).toMatch(
       /\$D\$2:\$D\$4<\/c:f><c:numCache><c:formatCode>General<\/c:formatCode><c:ptCount val="3"\/><\/c:numCache>/,
@@ -179,7 +179,7 @@ describe("workbook charts", () => {
           ],
           axes: { y: { title: "EUR", min: 0 }, y2: { format: "0%" } },
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).text("xl/charts/chart1.xml");
 
     expect(xml.match(/<c:valAx>/g)).toHaveLength(2);
@@ -217,7 +217,7 @@ describe("workbook charts", () => {
         .chart("scatter", ({ refs }) => ({
           marks: [refs.table("deals").scatter({ x: "discount", y: "winRate" })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     const pie = text("xl/charts/chart1.xml");
@@ -256,7 +256,7 @@ describe("workbook charts", () => {
         .chart("columns", ({ refs }) => ({
           marks: [refs.table("territories").bar({ x: "territory", y: { dynamic: "months" } })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     // One series per row, named by its territory cell, over the month headers.
@@ -285,7 +285,7 @@ describe("workbook charts", () => {
           size: { width: 400, height: 200 },
           marks: [refs.table("sales").line({ x: "month", y: "cost" })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     const drawing = text("xl/drawings/drawing1.xml");
@@ -306,7 +306,7 @@ describe("workbook charts", () => {
         .chart("empty", ({ refs }) => ({
           marks: [refs.table("sales").bar({ x: "month", y: "revenue" })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).text("xl/charts/chart1.xml");
 
     expect(xml).toContain('<c:strLit><c:ptCount val="0"/></c:strLit>');
@@ -325,7 +325,7 @@ describe("workbook charts", () => {
         .chart("targets", ({ refs }) => ({
           marks: [refs.table("targets").bar({ x: "month", y: "target" })],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).text("xl/worksheets/sheet1.xml");
 
     expect(sheet.indexOf("<drawing ")).toBeGreaterThan(-1);
@@ -344,7 +344,7 @@ describe("workbook charts", () => {
         ],
       }));
 
-    expect(() => workbook.toUint8Array()).toThrow(
+    expect(() => workbook.toUint8ArraySync()).toThrow(
       'Chart "performance": "2026/targets" row 2 is "Mar" but "2026/sales" row 2 is "Feb". Marks line up row by row on their x column.',
     );
   });
@@ -362,7 +362,7 @@ describe("workbook charts", () => {
       .chart("trend", ({ refs }) => ({
         marks: [refs.table("sales").line({ x: "month", y: "revenue" })],
       }));
-    expect(() => excludedByGroup.toUint8Array()).toThrow(
+    expect(() => excludedByGroup.toUint8ArraySync()).toThrow(
       'Chart "trend": column "revenue" is not rendered in table "Sales/sales".',
     );
 
@@ -372,7 +372,7 @@ describe("workbook charts", () => {
       .chart("trend", ({ refs }) => ({
         marks: [refs.table("sales").line({ x: "month", y: "revenue", color: "red" })],
       }));
-    expect(() => badColor.toUint8Array()).toThrow(
+    expect(() => badColor.toUint8ArraySync()).toThrow(
       'Chart "trend": color "red" must be a hex color such as "#2563EB".',
     );
 
@@ -385,7 +385,7 @@ describe("workbook charts", () => {
           refs.table("sales").bar({ x: "month", y: "revenue" }),
         ] as never,
       }));
-    expect(() => untyped.toUint8Array()).toThrow(
+    expect(() => untyped.toUint8ArraySync()).toThrow(
       'Chart "mixed": a pie or doughnut chart takes a single mark.',
     );
   });

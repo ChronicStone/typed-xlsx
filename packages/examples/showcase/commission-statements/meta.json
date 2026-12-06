@@ -1,8 +1,9 @@
 {
   "id": "commission-statements",
+  "domain": "sales",
   "title": "Commission Statements",
   "description": "Quarterly commission statements where the plan itself is in formulas: attainment, base rate, accelerator above quota and SPIFFs, next to every deal behind them.",
-  "developerHook": "Ship the compensation plan as auditable Excel formulas, typed against the rep schema.",
+  "developerHook": "Each step of the commission plan is a formula column (attainment, rate, accelerator, SPIFF) built with refs.column() and fx.min, fx.max and fx.round. A chart of attainment sits beside the statements, and a pivot on the Deals sheet groups the deals by type.",
   "tags": ["sales", "compensation", "formulas"],
   "features": [
     "formula columns",
@@ -14,6 +15,7 @@
     "badges",
     "hyperlinks"
   ],
+  "covers": ["computed-excel", "pivot-chart", "renderers"],
   "datasetProfile": "small",
   "artifactFile": "artifact/commission-statements.xlsx",
   "primarySourceFile": "schema.ts",

@@ -1,4 +1,5 @@
 import { createExcelSchema, createWorkbook, createWorkbookStream } from "typed-xlsx";
+import { createWorkbook as createCoreWorkbook } from "typed-xlsx/core";
 
 type Sale = {
   month: string;
@@ -80,7 +81,7 @@ book().chart("c", ({ refs }) => ({
 }));
 
 book().chart("c", ({ refs }) => ({
-  // @error y: 'region' is not a numeric column. Numeric columns: revenue, orders
+  // @error y: 'region' is not a numeric column. Numeric columns: orders, revenue
   marks: [refs.table("sales").bar({ x: "month", y: "region" })],
 }));
 
@@ -146,6 +147,167 @@ book().pivot("p", ({ refs }) =>
   }),
 );
 
+// ── Blocks ───────────────────────────────────────────────────────────────────
+
+book()
+  .block("head", ({ refs }) => ({
+    place: { above: "sales" },
+    title: "Sales",
+    fields: [{ label: "Period", value: "Q1", format: "@" }],
+    kpis: [
+      { label: "Revenue", value: refs.table("sales").column("revenue").sum(), format: "#,##0" },
+      { label: "Months", value: refs.table("sales").column("month").countA() },
+      { label: "Late", value: 12 },
+    ],
+  }))
+  // A KPI is any formula over the tables, with the helpers of schema formulas.
+  .block("ratios", ({ refs, fx }) => ({
+    place: { below: "sales" },
+    kpis: [
+      {
+        label: "Revenue per order",
+        value: fx.safeDiv(
+          refs.table("sales").column("revenue").sum(),
+          refs.table("sales").column("orders").sum(),
+        ),
+      },
+      { label: "Rounded", value: refs.table("sales").column("revenue").average().round(2) },
+      { label: "Closed", value: refs.table("sales").column("closed").countIf(true) },
+      {
+        label: "January",
+        value: refs
+          .table("sales")
+          .lookup({ where: "month", is: "Jan", take: "revenue", fallback: 0 }),
+      },
+      { label: "Latest", value: refs.table("sales").column("orderedAt").max() },
+    ],
+  }))
+  .block("note", () => ({ place: { rightOf: "head" }, subtitle: "Draft" }))
+  .sheet("Summary")
+  .block("kpis", ({ refs }) => ({
+    kpis: [{ label: "Orders", value: refs.sheet("Sales").table("sales").column("orders").max() }],
+  }));
+
+// A field or KPI value is static, a formula, or computed in TypeScript with reduce().
+book().block("totals", ({ refs }) => ({
+  fields: [
+    {
+      label: "Last order",
+      value: refs.table("sales").column("orderedAt").max(),
+      format: "yyyy-mm-dd",
+    },
+    {
+      label: "Regions",
+      value: refs.table("sales").reduce({
+        init: () => new Set<string>(),
+        step: (seen, row) => seen.add(row.region),
+        finalize: (seen) => seen.size,
+      }),
+    },
+  ],
+  kpis: [
+    { label: "Revenue", value: refs.table("sales").column("revenue").sum() },
+    {
+      label: "Closed",
+      value: refs
+        .table("sales")
+        .reduce({ init: () => 0, step: (n, row) => n + (row.closed ? 1 : 0) }),
+    },
+    {
+      label: "Months",
+      value: refs
+        .sheet("Sales")
+        .table("sales")
+        .reduce({
+          init: () => [] as string[],
+          step: (months, row, index) => (index < 3 ? [...months, row.month] : months),
+          finalize: (months) => months.join(", "),
+        }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      // @error revenu: Property 'revenu' does not exist on type 'Sale'
+      value: refs.table("sales").reduce({ init: () => 0, step: (n, row) => n + row.revenu }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      // @error {: Property 'finalize' is missing
+      value: refs.table("sales").reduce({ init: () => new Set<string>(), step: (seen) => seen }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      value: refs.table("sales").reduce({
+        init: () => 0,
+        step: (n) => n + 1,
+        // @error finalize: Type '(n: number) => { n: number; }' is not assignable
+        finalize: (n) => ({ n }),
+      }),
+    },
+  ],
+}));
+
+// @error titel: 'titel' is not a block option. Options:
+book().block("b", () => ({ titel: "Sales" }));
+
+book().block("b", () => ({
+  // @error fromat: 'fromat' is not a KPI option. Options:
+  kpis: [{ label: "Revenue", value: 1, fromat: "0" }],
+}));
+
+book().block("b", () => ({
+  // @error fromat: 'fromat' is not a field option. Options:
+  fields: [{ label: "Period", value: "Q1", fromat: "@" }],
+}));
+
+// @error above: Type '"orders"' is not assignable to type '"sales"'
+book().block("b", () => ({ place: { above: "orders" }, title: "x" }));
+
+book().block("b", ({ refs }) => ({
+  // @error refs: 'region' is not a number column, so sum() can't add it up. Use countA() or countIf() on it
+  kpis: [{ label: "x", value: refs.table("sales").column("region").sum() }],
+}));
+
+// COUNT counts numbers and dates only: on a text column it is always 0.
+book().block("b", ({ refs }) => ({
+  kpis: [
+    // @error refs: 'region' holds no numbers or dates, so count() is always 0. Use countA() to count rows, or countIf()
+    { label: "x", value: refs.table("sales").column("region").count() },
+    // @error refs: 'closed' holds no numbers or dates, so count() is always 0
+    { label: "y", value: refs.sheet("Sales").table("sales").column("closed").count() },
+    { label: "Orders", value: refs.table("sales").column("revenue").count() },
+    { label: "Shipped", value: refs.table("sales").column("shippedAt").count() },
+    { label: "Rows", value: refs.table("sales").column("region").countA() },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  // @error "revenu": is not assignable to parameter of type
+  kpis: [{ label: "x", value: refs.table("sales").column("revenu").sum() }],
+}));
+
+book().block("b", ({ refs }) => ({
+  // @error "tables": '"tables"' is not assignable to parameter of type '"sales"'
+  kpis: [{ label: "x", value: refs.table("tables").column("revenue").sum() }],
+}));
+
+// @error "sales": is already used on this sheet
+book().block("sales", () => ({ title: "x" }));
+
 // ── Streams ──────────────────────────────────────────────────────────────────
 
 export async function stream() {
@@ -158,6 +320,38 @@ export async function stream() {
     // @error titel: 'titel' is not a chart option
     titel: "x",
     marks: [table.bar({ x: "month", y: "revenue" })],
+  });
+
+  workbook.sheet("Sales").block("head", {
+    place: { above: "sales" },
+    fields: [{ label: "Last order", value: table.column("orderedAt").max() }],
+    kpis: [
+      { label: "Revenue", value: table.column("revenue").sum() },
+      {
+        label: "Closed",
+        value: table.reduce({ init: () => 0, step: (n, row) => n + (row.closed ? 1 : 0) }),
+      },
+    ],
+  });
+
+  workbook.sheet("Sales").block("r", {
+    // @error regoin: Property 'regoin' does not exist on type 'Sale'
+    kpis: [{ label: "x", value: table.reduce({ init: () => "", step: (_, row) => row.regoin }) }],
+  });
+
+  workbook.sheet("Sales").block("b", {
+    // @error titel: 'titel' is not a block option
+    titel: "x",
+  });
+
+  workbook.sheet("Sales").block("b", {
+    // @error table: 'month' is not a number column, so sum() can't add it up
+    kpis: [{ label: "x", value: table.column("month").sum() }],
+  });
+
+  workbook.sheet("Sales").block("c", {
+    // @error table: 'month' holds no numbers or dates, so count() is always 0
+    kpis: [{ label: "x", value: table.column("month").count() }],
   });
 }
 
@@ -182,3 +376,13 @@ book().pivot("p", ({ refs }) =>
   // @error rows: Pivot fields are a list
   refs.table("sales").pivot({ rows: "region", values: { revenue: "sum" } }),
 );
+
+// ── typed-xlsx/core has no sparklines ───────────────────────────────────────
+
+const trend = createExcelSchema<{ jan: number; feb: number }>()
+  .column("jan", { accessor: "jan" })
+  .column("feb", { accessor: "feb" })
+  .column("spark", { type: "sparkline", source: ["jan", "feb"] })
+  .build();
+// @error {: ✗ column 'spark' is a sparkline, which typed-xlsx/core does not include
+createCoreWorkbook().sheet("S").table("t", { schema: trend, rows: [] });

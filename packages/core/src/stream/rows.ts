@@ -1,4 +1,5 @@
 import {
+  mapColumnsInEvaluationOrder,
   resolveColumnCellStyle,
   resolveColumnCellValues,
   resolveColumnImage,
@@ -9,6 +10,7 @@ import {
 } from "../planner/rows";
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell } from "../ooxml/cells";
@@ -17,7 +19,7 @@ import {
   writeWorksheetRow,
   type SubRowGroups,
 } from "../ooxml/worksheet-parts";
-import { resolveAccessor, type AccessorRowScope } from "../core/accessor";
+import { resolveAccessor } from "../core/accessor";
 import {
   clampRowHeight,
   estimateRowHeight,
@@ -38,6 +40,7 @@ import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedCellNote } from "../notes/types";
 import { evaluateFormulaExpr } from "../formula/evaluate";
 import type { PlannedHyperlink } from "../planner/rows";
+import { rowGroupRecordOutline, type RowGroupLayout } from "../row-groups/plan";
 import {
   createFormulaEvaluationContext,
   createReferenceRowsByColumnId,
@@ -100,12 +103,13 @@ function getTableSingleRowFormula<T extends object>(
   ctx: SchemaContext | undefined,
   formulaMode: "report" | "excel-table",
   tableName: string | undefined,
+  tables?: FormulaTableResolver,
 ): SingleRowFormula {
   const entry = getTableFormulaEntry(columns, ctx);
   if (!entry.byColumnId.has(column.id)) {
     entry.byColumnId.set(
       column.id,
-      compileSingleRowFormula({ column, columns, expr, formulaMode, tableName }),
+      compileSingleRowFormula({ column, columns, expr, formulaMode, tableName, tables }),
     );
   }
   return entry.byColumnId.get(column.id);
@@ -116,6 +120,7 @@ function tableFormulasAllCompile<T extends object>(
   ctx: SchemaContext | undefined,
   formulaMode: "report" | "excel-table",
   tableName: string | undefined,
+  tables?: FormulaTableResolver,
 ) {
   const entry = getTableFormulaEntry(columns, ctx);
   entry.allSingleRow ??= columns.every(
@@ -128,6 +133,7 @@ function tableFormulasAllCompile<T extends object>(
         ctx,
         formulaMode,
         tableName,
+        tables,
       ) !== undefined,
   );
   return entry.allSingleRow;
@@ -162,15 +168,15 @@ export function expandCommittedRow<T extends object>(
   ctx?: SchemaContext,
   textOverflow?: TextOverflowPolicy,
   storeFormulaValues = formulaMode === "excel-table",
+  tables?: FormulaTableResolver,
 ) {
   let height = 1;
   const features = getColumnFeatures(columns);
-  const accessorScope: AccessorRowScope = {};
   const resolvedCellsByColumn = columns.map((column) => {
     const rawValue = column.formula
       ? undefined
       : column.accessor
-        ? resolveAccessor(row, column.accessor, ctx, accessorScope)
+        ? resolveAccessor(row, column.accessor, ctx)
         : undefined;
     const transformed = column.transform
       ? invokeRowTransform({
@@ -219,10 +225,10 @@ export function expandCommittedRow<T extends object>(
   const tracksSeries =
     !singleRow ||
     storeFormulaValues ||
-    !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName);
+    !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName, tables);
   const seriesModeByColumnId = new Map<string, RowSeriesMode>();
   const valuesByColumnId = new Map<string, CellData[]>();
-  const valuesByColumn = columns.map((column, columnIndex) => {
+  const valuesByColumn = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
     if (!column.formula) {
       const values = resolvedCellsByColumn[columnIndex]!.values;
       if (tracksSeries) {
@@ -237,7 +243,7 @@ export function expandCommittedRow<T extends object>(
 
     const expr = getTableFormulaExpr(columns, column, column.formula, ctx);
     const singleRowFormula = singleRow
-      ? getTableSingleRowFormula(columns, column, expr, ctx, formulaMode, excelTableName)
+      ? getTableSingleRowFormula(columns, column, expr, ctx, formulaMode, excelTableName, tables)
       : undefined;
     if (singleRowFormula) {
       const values = clipCellDataText(
@@ -252,6 +258,7 @@ export function expandCommittedRow<T extends object>(
                     valuesByColumnId,
                     seriesModeByColumnId,
                     subRowIndex: 0,
+                    tables,
                   }),
                 )
               : undefined,
@@ -292,6 +299,7 @@ export function expandCommittedRow<T extends object>(
               expr,
               formulaMode,
               tableName: excelTableName,
+              tables,
               ctx,
               rowIndex: startingPhysicalRowIndex + subRowIndex,
               referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -308,6 +316,7 @@ export function expandCommittedRow<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex,
+                      tables,
                     }),
                   )
                 : undefined,
@@ -320,6 +329,7 @@ export function expandCommittedRow<T extends object>(
               expr,
               formulaMode,
               tableName: excelTableName,
+              tables,
               ctx,
               rowIndex: startingPhysicalRowIndex,
               referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -336,6 +346,7 @@ export function expandCommittedRow<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex: 0,
+                      tables,
                     }),
                   )
                 : undefined,
@@ -432,6 +443,8 @@ export function appendExpandedRowXml<T extends object>(params: {
   styleIndexesByRow?: number[][];
   rowHeight?: number;
   subRowGroups?: SubRowGroups;
+  /** Outline levels of a grouped table, which nest the record under its groups. */
+  rowGroups?: Pick<RowGroupLayout, "levels" | "collapsed" | "subRows">;
   /** Font of a cell style, which rich text runs build on. */
   fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined;
 }) {
@@ -461,7 +474,9 @@ export function appendExpandedRowXml<T extends object>(params: {
         physicalRowIndex + 1,
         rowHeight,
         cells,
-        resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
+        params.rowGroups
+          ? rowGroupRecordOutline(params.rowGroups, subRowIndex, params.expandedRow.height)
+          : resolveSubRowOutline(params.subRowGroups, subRowIndex, params.expandedRow.height),
       ),
     );
   }

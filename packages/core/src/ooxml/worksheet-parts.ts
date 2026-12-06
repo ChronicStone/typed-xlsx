@@ -157,6 +157,9 @@ export function writeWorksheetFormatProperties(outlineLevelRow = 0) {
   });
 }
 
+/** Characters added to every measured column width when it is written. */
+export const COLUMN_WIDTH_PADDING = 5;
+
 export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
   if (columns.length === 0) return "";
 
@@ -167,7 +170,7 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
       xmlSelfClosing("col", {
         min: column.index + 1,
         max: column.index + 1,
-        width: Math.min(Math.max(column.width + 5, 1), EXCEL_MAX_COLUMN_WIDTH),
+        width: Math.min(Math.max(column.width + COLUMN_WIDTH_PADDING, 1), EXCEL_MAX_COLUMN_WIDTH),
         customWidth: 1,
         hidden: column.hidden ? 1 : undefined,
       }),
@@ -209,8 +212,8 @@ export function writeWorksheetConditionalFormatting(
   let dataBarIndex = 0;
 
   return blocks
-    .map((block) =>
-      xmlElement("conditionalFormatting", { sqref: block.ref }, [
+    .map((block) => {
+      const children = [
         ...block.rules.map((rule) => {
           assertRelativeRefsResolved(rule.formula);
           const dxfId = styles.addDifferentialStyle(rule.style);
@@ -225,6 +228,7 @@ export function writeWorksheetConditionalFormatting(
             xmlElement("formula", undefined, formulaText(rule.formula)),
           );
         }),
+        // An icon set only Excel 2010 has takes its priority here and is written in the extension.
         ...(block.visuals ?? []).map((format) =>
           writeVisualFormatRule(
             format,
@@ -232,29 +236,45 @@ export function writeWorksheetConditionalFormatting(
             format.kind === "dataBar" ? dataBarId(sheetName, dataBarIndex++) : undefined,
           ),
         ),
-      ]),
-    )
+      ].filter((child) => child !== "");
+      return children.length > 0
+        ? xmlElement("conditionalFormatting", { sqref: block.ref }, children)
+        : "";
+    })
     .join("");
 }
 
 /**
- * The worksheet `ext` holding the Excel 2010 form of the sheet's data bars, numbered as
- * `writeWorksheetConditionalFormatting` numbers them. Empty when the sheet has none.
+ * The worksheet `ext` holding the Excel 2010 form of the sheet's data bars, and the icon sets only
+ * Excel 2010 has, numbered as `writeWorksheetConditionalFormatting` numbers them. Empty when the
+ * sheet has none.
  */
 export function writeWorksheetConditionalFormattingExtension(
   blocks: WorksheetConditionalFormattingBlock[],
   sheetName = "",
 ) {
+  let priority = 1;
   let dataBarIndex = 0;
-  return writeDataBarExtension(
-    blocks.flatMap((block) =>
-      (block.visuals ?? []).flatMap((format) =>
-        format.kind === "dataBar"
-          ? [{ guid: dataBarId(sheetName, dataBarIndex++), sqref: block.ref, format }]
-          : [],
-      ),
-    ),
-  );
+  let iconSetIndex = 0;
+  const dataBars: Parameters<typeof writeDataBarExtension>[0] = [];
+  const iconSets: NonNullable<Parameters<typeof writeDataBarExtension>[1]> = [];
+  for (const block of blocks) {
+    priority += block.rules.length;
+    for (const format of block.visuals ?? []) {
+      const formatPriority = priority++;
+      if (format.kind === "dataBar") {
+        dataBars.push({ guid: dataBarId(sheetName, dataBarIndex++), sqref: block.ref, format });
+      } else if (format.kind === "iconSet" && format.x14) {
+        iconSets.push({
+          guid: dataBarId(sheetName, iconSetIndex++, "1C05E751"),
+          sqref: block.ref,
+          priority: formatPriority,
+          format,
+        });
+      }
+    }
+  }
+  return writeDataBarExtension(dataBars, iconSets);
 }
 
 export function writeWorksheetDataValidations(validations: WorksheetDataValidation[]) {
@@ -280,8 +300,8 @@ export function writeWorksheetDataValidations(validations: WorksheetDataValidati
           prompt: validation.prompt?.message,
           showErrorMessage: 1,
           errorTitle: validation.error?.title,
-          error: validation.error?.message,
-          errorStyle: "stop",
+          error: validation.error?.message || undefined,
+          errorStyle: validation.errorStyle ?? "stop",
         },
         [
           validation.formula1

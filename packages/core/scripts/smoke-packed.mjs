@@ -57,6 +57,7 @@ try {
   copyFileSync(join(fixtureDir, "smoke-require.cjs"), join(workdir, "smoke-require.cjs"));
   copyFileSync(join(fixtureDir, "smoke-node10.ts"), join(workdir, "smoke-node10.ts"));
   copyFileSync(join(fixtureDir, "smoke-pivot-dates.ts"), join(workdir, "smoke-pivot-dates.ts"));
+  copyFileSync(join(fixtureDir, "smoke-declaration.ts"), join(workdir, "smoke-declaration.ts"));
   writeFileSync(
     join(workdir, "tsconfig.browser.json"),
     JSON.stringify({
@@ -179,6 +180,68 @@ try {
       workdir,
     );
   }
+
+  // A library that exports a workbook, schemas, a column set, blocks and table handles emits its
+  // declarations on every supported TypeScript (no TS4023, TS4094 or TS7056).
+  const declarationCheck = [
+    "--strict",
+    "--declaration",
+    "--emitDeclarationOnly",
+    "--outDir",
+    "declarations",
+    "--module",
+    "nodenext",
+    "--moduleResolution",
+    "nodenext",
+    "--target",
+    "es2022",
+    "--types",
+    "node",
+  ];
+  for (const version of [...oldTypescripts, typescript]) {
+    const tsc = tscByVersion[version];
+    run(
+      `declaration emit of smoke-declaration.ts (typescript@${version})`,
+      tsc ? "node" : npx,
+      [...(tsc ? [tsc] : ["tsc"]), ...declarationCheck, "smoke-declaration.ts"],
+      workdir,
+    );
+  }
+
+  // exactOptionalPropertyTypes, with the shipped .d.ts checked too.
+  run(
+    `tsc with exactOptionalPropertyTypes and skipLibCheck: false (typescript@${typescript})`,
+    npx,
+    [
+      "tsc",
+      ...strictCheck,
+      "--exactOptionalPropertyTypes",
+      "--skipLibCheck",
+      "false",
+      "smoke-declaration.ts",
+    ],
+    workdir,
+  );
+
+  // The documented requirement: without strictNullChecks, the option checks cannot work.
+  console.log("... tsc without strictNullChecks fails, as documented");
+  let lenientPassed = false;
+  try {
+    execFileSync(
+      npx,
+      ["tsc", ...strictCheck, "--strictNullChecks", "false", "smoke-declaration.ts"],
+      { cwd: workdir, stdio: "ignore" },
+    );
+    lenientPassed = true;
+  } catch {
+    // Expected.
+  }
+  if (lenientPassed) {
+    throw new Error(
+      "smoke-declaration.ts compiled without strictNullChecks: update the docs, which say it is required.",
+    );
+  }
+  console.log("ok  tsc without strictNullChecks fails, as documented");
 
   // TypeScript 6 deprecates node10 resolution, so it is checked with the last 5.x, which still
   // resolves it like many older projects do.

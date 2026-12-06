@@ -247,6 +247,13 @@ export const kitchenSinkSchema = createExcelSchema<KitchenSinkOrder>()
     },
     headerStyle,
   })
+  // Digits kept as text: typed-xlsx turns off Excel's "number stored as text" warning on them.
+  .column("orderNumber", {
+    header: "Number",
+    accessor: (row) => row.orderId.slice(4),
+    width: 10,
+    headerStyle,
+  })
   .build();
 
 export const kitchenSinkSparklineGallerySchema = createExcelSchema<KitchenSinkSparklineRow>()
@@ -787,6 +794,8 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
     formula: ({ refs, fx }) => fx.upper(fx.left(fx.trim(refs.column("customerName")), 3)),
     width: 8,
     headerStyle,
+    // Declared after the formulas, shown next to the customer it abbreviates.
+    place: { after: "customerName" },
   })
   .column("netPerSeat", {
     header: "Net / Seat",
@@ -796,6 +805,12 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
     style: currencyStyle,
     headerStyle,
     summary: (summary) => [summary.formula(({ column, fx }) => fx.call("MEDIAN", column.cells()))],
+  })
+  // Whole rows: zebra stripes computed at export, and one live rule over every column.
+  .rows({
+    style: ({ rowIndex }) => (rowIndex % 2 === 1 ? { fill: { color: "F8FAFC" } } : undefined),
+    conditionalStyle: (c) =>
+      c.when(({ refs }) => refs.column("riskFlag").eq("REVIEW"), { font: { italic: true } }),
   })
   .build();
 
@@ -882,7 +897,11 @@ export type KitchenSinkRegionSummaryRow = {
 
 export const kitchenSinkRegionSummarySchema = createExcelSchema<KitchenSinkRegionSummaryRow>()
   .column("region", { header: "Region", accessor: "region" })
-  .column("orders", { header: "Orders", accessor: "orders" })
+  .column("orders", {
+    header: "Orders",
+    accessor: "orders",
+    iconSet: { icons: "3-arrows" },
+  })
   .column("revenue", {
     header: "Revenue",
     accessor: "revenue",
@@ -929,4 +948,24 @@ export const kitchenSinkOrderLineSchema = createExcelSchema<KitchenSinkOrderLine
   .column("sku", { header: "SKU", accessor: "sku" })
   .column("quantity", { header: "Quantity", accessor: "quantity" })
   .column("lineTotal", { header: "Line Total", accessor: "lineTotal", style: currencyStyle })
+  .build();
+
+/** Orders grouped by region then customer (`groupBy`), with a subtotal per group. */
+export const kitchenSinkGroupedRowsSchema = createExcelSchema<{
+  region: string;
+  customerName: string;
+  amount: number;
+}>()
+  .column("region", { header: "Region", accessor: "region" })
+  .column("customerName", {
+    header: "Customer",
+    accessor: "customerName",
+    summary: (summary) => [summary.label("Total")],
+  })
+  .column("amount", {
+    header: "Amount",
+    accessor: "amount",
+    style: { numFmt: "#,##0.00" },
+    summary: (summary) => [summary.formula("sum")],
+  })
   .build();

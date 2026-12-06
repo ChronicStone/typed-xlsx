@@ -82,9 +82,10 @@ class ConditionalStyleBuilderImpl<
   }
 }
 
+/** A standalone conditional style to reuse across columns; see `validation()` for the defaults. */
 export function conditionalStyle<
   TColumnId extends string = string,
-  TGroupId extends string = string,
+  TGroupId extends string = never,
 >() {
   return new ConditionalStyleBuilderImpl<TColumnId, TGroupId>();
 }

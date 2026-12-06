@@ -4,44 +4,44 @@ import { executiveBoardBaseTheme, executiveBoardSchema } from "./schema";
 
 const boardTheme = executiveBoardBaseTheme.extend({
   slots: {
-    title: { fill: { color: { rgb: "020617" } } },
+    title: { fill: { color: "020617" } },
   },
 });
 
 const watchlistTheme = executiveBoardBaseTheme.extend({
   slots: {
-    title: { fill: { color: { rgb: "450A0A" } } },
+    title: { fill: { color: "450A0A" } },
     groupHeader: spreadsheetThemes.rose.slot("groupHeader"),
     groupHeaderFiller: spreadsheetThemes.rose.slot("groupHeaderFiller"),
-    header: { fill: { color: { rgb: "7F1D1D" } }, font: { color: { rgb: "FFF7ED" } } },
-    summary: { fill: { color: { rgb: "FEE2E2" } } },
-    cellLocked: { fill: { color: { rgb: "FFF7ED" } } },
+    header: { fill: { color: "7F1D1D" }, font: { color: "FFF7ED" } },
+    summary: { fill: { color: "FEE2E2" } },
+    cellLocked: { fill: { color: "FFF7ED" } },
   },
 });
 
 const amerTheme = spreadsheetThemes.ocean.extend({
   slots: {
-    title: { fill: { color: { rgb: "BFDBFE" } } },
-    header: { fill: { color: { rgb: "DBEAFE" } } },
-    cellLocked: { fill: { color: { rgb: "EFF6FF" } } },
+    title: { fill: { color: "BFDBFE" } },
+    header: { fill: { color: "DBEAFE" } },
+    cellLocked: { fill: { color: "EFF6FF" } },
   },
 });
 
 const emeaTheme = spreadsheetThemes.forest.extend({
   slots: {
-    title: { fill: { color: { rgb: "BBF7D0" } } },
-    header: { fill: { color: { rgb: "DCFCE7" } } },
-    cellLocked: { fill: { color: { rgb: "F0FDF4" } } },
+    title: { fill: { color: "BBF7D0" } },
+    header: { fill: { color: "DCFCE7" } },
+    cellLocked: { fill: { color: "F0FDF4" } },
   },
 });
 
 const apacTheme = spreadsheetThemes.classic.extend({
   slots: {
-    title: { fill: { color: { rgb: "FBCFE8" } } },
-    groupHeader: { fill: { color: { rgb: "FCE7F3" } }, font: { color: { rgb: "9D174D" } } },
-    groupHeaderFiller: { fill: { color: { rgb: "FDECF5" } }, font: { color: { rgb: "9D174D" } } },
-    header: { fill: { color: { rgb: "FCE7F3" } }, font: { color: { rgb: "9D174D" } } },
-    cellLocked: { fill: { color: { rgb: "FDF2F8" } } },
+    title: { fill: { color: "FBCFE8" } },
+    groupHeader: { fill: { color: "FCE7F3" }, font: { color: "9D174D" } },
+    groupHeaderFiller: { fill: { color: "FDECF5" }, font: { color: "9D174D" } },
+    header: { fill: { color: "FCE7F3" }, font: { color: "9D174D" } },
+    cellLocked: { fill: { color: "FDF2F8" } },
   },
 });
 

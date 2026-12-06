@@ -1,6 +1,6 @@
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { PivotLayout } from "../pivot/engine";
-import { toCellRef } from "../ooxml/cells";
+import { absoluteCellRef, qualifySheetRange } from "../formula/sheet-ranges";
 import type {
   ChartAxes,
   ChartAxisId,
@@ -37,6 +37,8 @@ export interface ChartTableLocation {
   columns: readonly ChartTableColumnLocation[];
   physicalRowCount: number;
   logicalRowCount: number;
+  /** The table groups its rows (`groupBy`): label and subtotal rows sit between records. */
+  grouped?: boolean;
   /** Body cell values, when the workbook still holds them (buffered output). */
   value?: (row: number, column: number) => PrimitiveCellValue;
   /** Name of the native Excel table, for pivot sources. */
@@ -193,15 +195,8 @@ function sourceLabel(source: ChartMark["source"]) {
   return `${source.sheet}/${source.table}`;
 }
 
-function absoluteRef(row: number, column: number) {
-  const match = /^([A-Z]+)(\d+)$/.exec(toCellRef(row, column))!;
-  return `$${match[1]}$${match[2]}`;
-}
-
-function qualify(worksheetName: string, from: string, to?: string) {
-  const sheet = `'${worksheetName.replaceAll("'", "''")}'`;
-  return to && to !== from ? `${sheet}!${from}:${to}` : `${sheet}!${from}`;
-}
+const absoluteRef = absoluteCellRef;
+const qualify = qualifySheetRange;
 
 function parseCellRef(chartId: string, value: string) {
   const match = /^\s*([A-Za-z]{1,3})(\d+)\s*$/.exec(value);
@@ -279,6 +274,11 @@ class TableReader {
     readonly source: ChartMark["source"],
     readonly location: ChartTableLocation,
   ) {
+    if (location.grouped) {
+      throw new Error(
+        `Chart "${chartId}": table "${sourceLabel(source)}" groups its rows (groupBy), and its label and subtotal rows are not records a chart can plot.`,
+      );
+    }
     if (location.physicalRowCount !== location.logicalRowCount) {
       throw new Error(
         `Chart "${chartId}": table "${sourceLabel(source)}" expands rows into sub-rows, which charts do not support.`,

@@ -92,14 +92,23 @@ interface SheetPrintBaseOptions {
    *
    * `true` repeats the column headers and the group-header bands above them, but not the title:
    * the title prints once, on the first page. `{ includeTitle: true }` repeats the title too.
+   * `{ includeBlocks: true }` also repeats the blocks placed above the table (`sheet.block()`),
+   * with its title.
    */
-  repeatHeaderRows?: boolean | { includeTitle?: boolean };
+  repeatHeaderRows?: boolean | { includeTitle?: boolean; includeBlocks?: boolean };
   /** Prints the cell gridlines. */
   gridLines?: boolean;
   /** Prints the row numbers and column letters. */
   headings?: boolean;
   /** Centers the printed area on the page. */
   center?: { horizontal?: boolean; vertical?: boolean };
+  /**
+   * Prints only these tables and blocks of the sheet, by id. Several ids print one rectangle around them all
+   * (Excel would print separate areas on separate pages). Written as the sheet's `Print_Area`.
+   */
+  area?: readonly string[];
+  /** Manual page breaks. `after: ["invoices"]` starts a new page below that table or block. */
+  pageBreaks?: { after?: readonly string[] };
 }
 
 /** Page setup for printing a sheet. `fitTo` and `scale` are two ways to size it: pick one. */

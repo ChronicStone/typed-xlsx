@@ -14,6 +14,8 @@ import { resolveLazyText } from "../text";
 import { resolveNoteValue, type ResolvedCellNote } from "../notes/types";
 import { resolveFormulaScopeColumns, serializeFormulaExpr } from "./formula-serialize";
 import type { PlannedHyperlink, ResolvedColumn } from "./rows";
+import { createFormulaTables } from "../formula/tables";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 
 export type RowSeriesMode = "scalar" | "expanded";
 
@@ -54,6 +56,7 @@ export function createFormulaEvaluationContext<T extends object>(params: {
   valuesByColumnId: Map<string, CellData[]>;
   seriesModeByColumnId: Map<string, RowSeriesMode>;
   subRowIndex: number;
+  tables?: FormulaTableResolver;
 }): FormulaEvaluationContext {
   const getColumnValue = (columnId: string): CellData => {
     const values = params.valuesByColumnId.get(columnId);
@@ -76,6 +79,7 @@ export function createFormulaEvaluationContext<T extends object>(params: {
         getColumnValue(column.id),
       );
     },
+    ...(params.tables ? { tables: params.tables.evaluator } : {}),
   };
 }
 
@@ -176,6 +180,7 @@ export function buildFormulaExpr<T extends object>(
       refs: createFormulaRefs<any, any, any>(),
       fx: createFormulaFunctionsContext<any, any>(),
       ctx: ctx as never,
+      tables: createFormulaTables() as never,
     } as Parameters<NonNullable<ResolvedColumn<T>["formula"]>>[0]),
   );
 }
@@ -289,6 +294,7 @@ export function resolveFormulaCell<T extends object>(params: {
   referenceRowsByColumnId?: Map<string, number>;
   rowSeriesBoundsByColumnId?: Map<string, { startRow: number; endRow: number }>;
   value?: PrimitiveCellValue | FormulaError;
+  tables?: FormulaTableResolver;
 }) {
   if (!params.column.formula) {
     return undefined;
@@ -306,6 +312,7 @@ export function resolveFormulaCell<T extends object>(params: {
         params.tableName,
         params.referenceRowsByColumnId,
         params.rowSeriesBoundsByColumnId,
+        params.tables,
       ),
     ),
     params.value,
@@ -332,6 +339,7 @@ export function compileSingleRowFormula<T extends object>(params: {
   expr: FormulaExpr<string, string>;
   formulaMode: "report" | "excel-table";
   tableName?: string;
+  tables?: FormulaTableResolver;
 }): ((rowIndex: number) => string) | undefined {
   // Series bounds exist for this column and the ones before it, as when rows are serialized one
   // by one, so a reference to a later column still fails the same way.
@@ -348,6 +356,7 @@ export function compileSingleRowFormula<T extends object>(params: {
         new Map(
           knownColumns.map((column) => [column.id, { startRow: rowIndex, endRow: rowIndex }]),
         ),
+        params.tables,
       ),
     );
   const parts = serializeAt(PROBE_ROW_A).split(formulaRowNumber(PROBE_ROW_A));

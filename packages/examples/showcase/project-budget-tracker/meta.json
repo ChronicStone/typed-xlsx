@@ -1,0 +1,37 @@
+{
+  "id": "project-budget-tracker",
+  "domain": "operations",
+  "title": "Project Budget Tracker",
+  "description": "A consulting firm's budget check: timesheets priced with the rate card, rolled up per project against the budget, with the burn, the remaining budget and the margin.",
+  "developerHook": "Three tables chained with .uses(): lookups into the rate card, SUMIF per project over the timesheets, portfolio totals that divide other totals, and columns placed next to the budget they compare with.",
+  "tags": ["operations", "professional services", "cross-table formulas"],
+  "features": [
+    "lookups and SUMIF across sheets",
+    "column place",
+    "totals that read other totals",
+    "conditional row styles",
+    "icon sets",
+    "sheet place"
+  ],
+  "covers": [
+    "cross-lookup",
+    "cross-aggregate",
+    "cross-summary",
+    "column-place",
+    "row-conditional",
+    "icon-set",
+    "sheet-place",
+    "hex-colors",
+    "computed-excel"
+  ],
+  "datasetProfile": "medium",
+  "artifactFile": "artifact/project-budget-tracker.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "workflow",
+    "accentClass": "artifact-accent-amber",
+    "landingEyebrow": "Cross-table formulas",
+    "playgroundSummary": "Six engagements and thirteen weeks of timesheets. Every amount is a formula: change a rate on the Rate card tab and the timesheets, the burn and the margins reprice."
+  }
+}

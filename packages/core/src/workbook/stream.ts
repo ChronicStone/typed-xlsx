@@ -24,6 +24,21 @@ import { writeXlsxPackageToSink } from "../ooxml/package";
 import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
 import { resolveStreamWorkbookObjects, type StreamPivotPlan } from "./internal/charts";
+import {
+  blockReducerError,
+  blockValues,
+  planBlock,
+  type BlockPlan,
+  type BlockValueSlot,
+} from "../block/plan";
+import {
+  blockFormulaTables,
+  blockTableName,
+  describeBlockTable,
+  type BlockReducer,
+} from "../block/refs";
+import type { BlockSpec } from "../block/types";
+import { prepareSheetBlocks, renderSheetBlocks } from "../block/render";
 import { createPivotChartSource } from "../chart/table";
 import { PivotAccumulator } from "../pivot/engine";
 import type { PivotSpec } from "../pivot/types";
@@ -55,13 +70,31 @@ import {
 import type { HeaderNoteInput } from "../notes/types";
 import { positionHeaderNotes } from "./internal/notes";
 import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
-import { writeWorksheetPrintSetup, writeWorksheetProperties } from "../ooxml/print";
+import {
+  writeWorksheetPrintSetup,
+  writeWorksheetProperties,
+  writeWorksheetRowBreaks,
+} from "../ooxml/print";
+import {
+  resolveRowGroupLevels,
+  rowGroupOutlineDepth,
+  rowGroupSubtotalIndexes,
+  type ResolvedRowGroupLevel,
+} from "../row-groups/plan";
+import { StreamRowGrouper } from "../row-groups/stream";
+import { RowGroupStyles } from "../row-groups/write";
+import type { AnyRowGroupLevel } from "../row-groups/types";
+import { normalizeSummaryInput } from "../summary/builder";
 import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import {
+  buildPrintAreaDefinedName,
   buildPrintTitlesDefinedName,
+  printTargets,
+  resolvePrintRowBreaks,
   resolveSheetSetup,
   type SheetSetupInput,
   type WorkbookDefinedName,
+  type SheetPlace,
 } from "./internal/sheet-setup";
 import {
   writeExcelTableXml,
@@ -71,6 +104,11 @@ import {
 } from "../ooxml/table";
 import { xmlDocument, xmlSelfClosing } from "../ooxml/xml";
 import { appendExpandedRowXml, expandCommittedRow, updateColumnWidthStats } from "../stream/rows";
+import {
+  numericTextRanges,
+  trackNumericText,
+  writeWorksheetIgnoredErrors,
+} from "../ooxml/ignored-errors";
 import type {
   PrimitiveCellValue,
   SchemaContext,
@@ -89,7 +127,6 @@ import type {
   StreamTableCommit,
   StreamExcelTableInput,
   StreamWorkbookSink,
-  TableAutoFilterOptions,
   TableSelection,
   WorkbookProtectionInput,
 } from "./types";
@@ -150,17 +187,36 @@ import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import {
   buildPlannedSummaries,
+  lazySummaryRow,
   measureTrailerCellWidth,
   resolveSummaryValue,
   widenColumnForTrailer,
 } from "./internal/summaries";
+import {
+  checkTableBindingNames,
+  collectTableNeeds,
+  createCrossTableNonce,
+  createFormulaTableResolver,
+  FoldedTableData,
+  locateTables,
+  orderSheetTabs,
+  resolveCrossTableXml,
+  createCrossTableFormulaResolver,
+  type BoundTable,
+  type BoundTableData,
+  type FormulaTableResolver,
+} from "./internal/cross-table";
+import { tableSourceOf } from "./internal/table-source";
+import { getTableFormulaExpr } from "../planner/cells";
+import { formulaCellResult, isFormulaCell as isPlannedFormulaCell } from "../cell-data";
 import { resolveExcelTableOptions } from "./internal/excel-table";
 import {
   assertSubRowGroupsOwnTheirRows,
-  layoutTables,
+  layoutSheet,
   positionTableMerges,
   resolveSheetViewFreezePane,
   tableBodyRowCount,
+  type PositionedBlock,
   type PositionedTable,
 } from "./internal/layout";
 import {
@@ -214,6 +270,12 @@ function normalizeColumnSummary(
   return Array.isArray(summary) ? summary : undefined;
 }
 
+/** `title` and `render` passed to an Excel table from JavaScript, where the types don't stop them. */
+type UncheckedExcelTableChrome = {
+  title?: string | RichText;
+  render?: import("./types").ReportTableRenderOptions;
+};
+
 interface StreamTableState<
   T extends object,
   TColumnId extends string,
@@ -225,7 +287,7 @@ interface StreamTableState<
   title?: string | RichText;
   context?: TSchemaContext;
   render?: import("./types").ReportTableRenderOptions;
-  schema: SchemaDefinition<T, any, any, any, TSchemaContext, any>;
+  schema: SchemaDefinition<T, any, any, any, TSchemaContext, any, any, any>;
   selection?: TableSelection<TColumnId>;
   columns: ReturnType<typeof resolveColumns<T>>;
   stats: ReturnType<typeof createPlannerStats>;
@@ -249,10 +311,20 @@ interface StreamTableState<
   /** Body cells of each column a summary formula reads, folded, when summary values are stored. */
   summaryRangeStatsByColumnId: Map<string, FormulaRangeStats>;
   subRowGroups?: SubRowGroups;
+  /** The `groupBy` levels of a grouped table. */
+  rowGroups?: ResolvedRowGroupLevel[];
 }
 
 interface StreamTableFinalization {
   tableId: string;
+  theme?: import("../styles/theme").SpreadsheetTheme;
+  kind: "report" | "excel-table";
+  /** The tables this table's formulas read (`.uses()`). */
+  crossTables?: FormulaTableResolver;
+  /** Key of this table in the placeholders of the tables that read it. */
+  boundKey?: number;
+  /** Fills the placeholders of this table's formulas; set when the workbook is written. */
+  resolveTables?: (formula: string, limit?: "validation") => string;
   title?: string | RichText;
   render?: import("./types").ReportTableRenderOptions;
   titleStyleIndex?: number;
@@ -290,6 +362,13 @@ interface StreamTableFinalization {
   autoFilter: boolean;
   excelTable?: import("./types").ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
+  rowGroups?: ResolvedRowGroupLevel[];
+  /** Body rows (1-based) holding records, between a grouped table's label and subtotal rows. */
+  recordRowRanges?: ReadonlyArray<readonly [number, number]>;
+  /** Body rows (0-based) the groups start printed pages at. */
+  rowGroupPageBreaks?: readonly number[];
+  /** Conditional formats of subtotal cells, at their row from the table's top and column. */
+  rowGroupConditionalFormatting?: StreamRowGrouper<any>["conditionalFormatting"];
   /** Body-cell notes, one JSON line each, when the table has any. */
   noteSpool?: StreamSheetSpool;
   noteCount: number;
@@ -297,11 +376,16 @@ interface StreamTableFinalization {
   conditionalFormatting: import("../styles/conditional-runtime").WorksheetConditionalFormattingBlock[];
   dataValidations: import("../validation/runtime").WorksheetDataValidation[];
   planner: {
-    columns: Array<{ id: string; groupPath: Array<{ id: string; headerLabel: string }> }>;
+    columns: Array<{
+      id: string;
+      groupPath: Array<{ id: string; headerLabel: string }>;
+      hidden?: boolean;
+    }>;
     merges: PlannedMergeRange[];
     rows: { length: number };
     stats: {
       columnWidths: Map<string, number>;
+      numericTextColumns: Set<string>;
     };
   };
 }
@@ -309,33 +393,62 @@ interface StreamTableFinalization {
 /**
  * First body row of each committed record, for row-aware summary formulas. While every record
  * fills one row, record `i` starts at row `i` and nothing is stored. The first record that spans
- * sub-rows switches to one 32-bit start per record.
+ * sub-rows switches to one 32-bit start per record. A grouped table has label and subtotal rows
+ * between records, so it stores each record's start and height from the first record.
  */
 class LogicalRowStarts {
   private starts: Uint32Array | undefined;
+  private heights: Uint32Array | undefined;
+
+  constructor(private readonly gapped = false) {}
 
   record(logicalRowIndex: number, startRow: number, height: number) {
     if (!this.starts) {
-      if (height === 1) return;
+      if (height === 1 && !this.gapped) return;
       this.starts = new Uint32Array(Math.max(1024, 2 ** Math.ceil(Math.log2(logicalRowIndex + 1))));
       for (let index = 0; index < logicalRowIndex; index += 1) this.starts[index] = index;
+      if (this.gapped) this.heights = new Uint32Array(this.starts.length);
     }
     if (logicalRowIndex >= this.starts.length) {
       const grown = new Uint32Array(this.starts.length * 2);
       grown.set(this.starts);
       this.starts = grown;
+      if (this.heights) {
+        const heights = new Uint32Array(grown.length);
+        heights.set(this.heights);
+        this.heights = heights;
+      }
     }
     this.starts[logicalRowIndex] = startRow;
+    if (this.heights) this.heights[logicalRowIndex] = height;
+  }
+
+  private range(index: number, logicalRowCount: number, physicalRowCount: number) {
+    const starts = this.starts;
+    const start = starts ? starts[index]! : index;
+    const end = this.heights
+      ? start + this.heights[index]!
+      : index + 1 < logicalRowCount
+        ? starts
+          ? starts[index + 1]!
+          : index + 1
+        : physicalRowCount;
+    return { start, end };
   }
 
   /** Each record's sheet rows, for a body that starts at `firstRow`. */
   toRanges(firstRow: number, logicalRowCount: number, physicalRowCount: number) {
-    const starts = this.starts;
     return Array.from({ length: logicalRowCount }, (_, index) => {
-      const start = starts ? starts[index]! : index;
-      const end =
-        index + 1 < logicalRowCount ? (starts ? starts[index + 1]! : index + 1) : physicalRowCount;
+      const { start, end } = this.range(index, logicalRowCount, physicalRowCount);
       return { startRow: firstRow + start, endRow: firstRow + end - 1 };
+    });
+  }
+
+  /** Body rows (0-based) of records `first` to `last` of a grouped table. */
+  between(first: number, last: number) {
+    return Array.from({ length: last - first + 1 }, (_, offset) => {
+      const { start, end } = this.range(first + offset, Infinity, 0);
+      return { startRow: start, endRow: end - 1 };
     });
   }
 }
@@ -355,19 +468,37 @@ interface StreamSheetFinalization {
   layout?: SheetLayoutOptions;
   name: string;
   tables: StreamTableFinalization[];
+  blocks: BlockPlan[];
   charts: ChartPlan[];
   pivots: StreamPivotPlan[];
   protection?: ResolvedSheetProtectionOptions;
   view?: SheetViewOptions;
   state?: SheetVisibility;
   print?: SheetPrintOptions;
+  /** Name of the sheet this one's tab comes before. */
+  place?: SheetPlace;
 }
 
 function buildPositionedConditionalFormatting(
   positionedTables: PositionedTable<StreamTableFinalization>[],
 ) {
-  return positionedTables.flatMap((positioned) =>
-    positioned.table.conditionalFormatting.map((block) => {
+  return positionedTables.flatMap((positioned) => [
+    ...positionedTableConditionalFormatting(positioned),
+    // Subtotal cells' own conditional formats, at their place on the sheet.
+    ...(positioned.table.rowGroupConditionalFormatting ?? []).flatMap((entry) =>
+      materializeSummaryConditionalFormatting(
+        entry.blocks,
+        toCellRef(positioned.rowOffset + entry.row, positioned.columnOffset + entry.column),
+      ),
+    ),
+  ]);
+}
+
+function positionedTableConditionalFormatting(
+  positioned: PositionedTable<StreamTableFinalization>,
+) {
+  {
+    return positioned.table.conditionalFormatting.map((block) => {
       const ref = shiftWorksheetRange(
         block.ref,
         positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset - 1,
@@ -381,8 +512,8 @@ function buildPositionedConditionalFormatting(
           formula: resolveRelativeRefs(rule.formula, ref, positioned.columnOffset),
         })),
       };
-    }),
-  );
+    });
+  }
 }
 
 /**
@@ -418,6 +549,13 @@ function applySelection<T extends object, TColumnId extends string>(
   return applyColumnSelection(columns, selection);
 }
 
+/** The workbook's cross-table state: placeholder nonce and keys, and every table by sheet and id. */
+interface StreamCrossTables {
+  nonce: string;
+  nextKey: () => number;
+  tables: Map<string, StreamTableBuilder<any, string, any>[]>;
+}
+
 class StreamTableBuilder<
   T extends object,
   TColumnId extends string,
@@ -442,9 +580,73 @@ class StreamTableBuilder<
   private readonly notes:
     | { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> }
     | undefined;
+  /** The tables this table's formulas read, bound with the `tables` option. */
+  private readonly crossTables: FormulaTableResolver | undefined = undefined;
+  private readonly readsFrom: StreamTableBuilder<any, string, any>[] = [];
+  /** Set when another table reads this one: what its formulas keep of this table's rows. */
+  private bound: { table: BoundTable; data: FoldedTableData } | undefined;
+  /** The table that read this one and started committing: no row may be added after that. */
+  private readBy: string | undefined;
+  /**
+   * Writes the calculated column formulas of an Excel table that reads other tables again, once
+   * they are complete: the formula of a column over an empty report table is a constant.
+   */
+  private readonly resolveExcelTableAgain:
+    | (() => ReturnType<typeof resolveExcelTableOptions>)
+    | undefined;
 
-  /** Starts tallying a pivot over this table. Rows are not kept, so it must happen before any commit. */
+  /**
+   * Registers what a block's KPIs read of this table. Streamed rows are not kept, so the block must
+   * be declared before the first commit.
+   */
+  prepareBlockRead(
+    blockId: string,
+    needs: { stats: Set<number>; lookups: Set<string>; criteria: Set<string> } | undefined,
+  ) {
+    this.assertNoRowsForBlock(blockId);
+    if (needs) this.bound!.data.register(needs);
+  }
+
+  /** Reducers of blocks over this table, stepped with each committed batch, after the summaries. */
+  private readonly blockReducers: Array<{
+    blockId: string;
+    slot: BlockValueSlot;
+    label: string;
+    reducer: BlockReducer;
+    runtime: { accumulator: unknown };
+  }> = [];
+
+  /**
+   * Starts a block's `reduce` over this table: it steps each record committed from now on, so the
+   * block must be declared before the first commit, as for a formula.
+   */
+  attachBlockReducer(
+    blockId: string,
+    slot: BlockValueSlot,
+    label: string,
+    reducer: BlockReducer,
+    accumulator: unknown,
+  ) {
+    this.assertNoRowsForBlock(blockId);
+    const runtime = { accumulator };
+    this.blockReducers.push({ blockId, slot, label, reducer, runtime });
+    return runtime;
+  }
+
+  assertNoRowsForBlock(blockId: string) {
+    if (this.state.committedLogicalRows > 0) {
+      throw new Error(
+        `Block "${blockId}": declare it before committing rows to "${this.state.tableId}". Streamed rows are not kept, so a KPI can only total the rows committed after it.`,
+      );
+    }
+  }
+
   attachPivot(id: string, spec: PivotSpec) {
+    if (this.state.rowGroups) {
+      throw new Error(
+        `Pivot "${id}": table "${this.state.tableId}" groups its rows (groupBy), and its label and subtotal rows are not records a pivot can read.`,
+      );
+    }
     if (this.state.committedLogicalRows > 0) {
       throw new Error(
         `Pivot "${id}": declare it before committing rows to "${this.state.tableId}", since streamed rows are not kept.`,
@@ -468,7 +670,7 @@ class StreamTableBuilder<
 
   constructor(
     tableId: string,
-    schema: SchemaDefinition<T, any, any, any, TSchemaContext, any>,
+    schema: SchemaDefinition<T, any, any, any, TSchemaContext, any, any, any>,
     spool: StreamSheetSpool,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
@@ -479,19 +681,26 @@ class StreamTableBuilder<
       autoFilter?: boolean;
       defaults?: import("./types").TableStyleDefaults;
       theme?: import("../styles/theme").SpreadsheetTheme;
-      reportAutoFilter?: boolean | TableAutoFilterOptions;
+      reportAutoFilter?: boolean;
       title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
       render?: import("./types").ReportTableRenderOptions;
       name?: string;
       style?: import("./types").ExcelTableStyle;
       totalsRow?: boolean;
       groupSubRows?: boolean | { collapsed?: boolean };
+      groupBy?: readonly AnyRowGroupLevel[];
       notes?: { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> };
       /** The table sits on a right-to-left sheet. */
       rightToLeft?: boolean;
       formulaValues?: WorkbookFormulaValues;
       /** The workbook's zone for Date values. */
       timeZone?: TimeZone;
+      /** The tables the schema reads, bound with the `tables` option. */
+      tables?: {
+        sources: ReadonlyMap<string, StreamTableBuilder<any, string, any>>;
+        nonce: string;
+        nextKey: () => number;
+      };
     },
   ) {
     this.notes = options?.notes;
@@ -501,7 +710,7 @@ class StreamTableBuilder<
     );
     assertUniqueColumnIds(tableId, selected);
     const columns =
-      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+      (schema as SchemaDefinition<T, any, any, any, any, any, any, any>).kind === "excel-table"
         ? selected
         : clipColumnHeaders(selected, textOverflow);
     const title = resolveLazyRichText(options?.title, { ctx: context as TSchemaContext });
@@ -512,6 +721,37 @@ class StreamTableBuilder<
       rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
+    // The tables this one reads, and what its stored values keep of each: every column's totals,
+    // and the lookups and conditional totals of its formula columns. Registered before the
+    // tables it reads take rows; checked against their state once this table is set up.
+    const tableReads = new Map<
+      StreamTableBuilder<any, string, any>,
+      ReturnType<typeof collectTableNeeds> extends Map<any, infer N> ? N | undefined : never
+    >();
+    if (options?.tables) {
+      const uses = schema.uses ?? [];
+      const bindings = new Map(
+        [...options.tables.sources].map(([name, source]) => [
+          name,
+          source.asBoundTable(options.tables!.nextKey),
+        ]),
+      );
+      this.crossTables = createFormulaTableResolver({
+        bindings,
+        uses,
+        nonce: options.tables.nonce,
+      });
+      const needs = collectTableNeeds(
+        columns.flatMap((column) =>
+          column.formula ? [getTableFormulaExpr(columns, column, column.formula, context)] : [],
+        ),
+        bindings,
+        uses,
+      );
+      for (const source of new Set(options.tables.sources.values())) {
+        tableReads.set(source, needs.get(source.asBoundTable(options.tables.nextKey)));
+      }
+    }
     this.bodyStyles = new TableBodyStyles(
       styles,
       defaults,
@@ -519,7 +759,7 @@ class StreamTableBuilder<
       columns.map((column) => column.id),
     );
     const resolvedExcelTable =
-      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+      (schema as SchemaDefinition<T, any, any, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
             autoFilter: options?.autoFilter,
             columns,
@@ -530,6 +770,7 @@ class StreamTableBuilder<
             style: options?.style,
             totalsRow: options?.totalsRow,
             textOverflow,
+            ...(this.crossTables ? { tables: this.crossTables } : {}),
           })
         : undefined;
     if (resolvedExcelTable) {
@@ -546,6 +787,20 @@ class StreamTableBuilder<
     }
     const summaryBindings = createSummaryBindings(columns);
     const storeFormulaValues = storesFormulaValues(options?.formulaValues, schema.kind);
+    if (resolvedExcelTable && options?.groupBy && options.groupBy.length > 0) {
+      throw new Error(
+        `Table '${tableId}': an Excel table cannot hold label or subtotal rows, so it has no groupBy. Use a report schema (createSchema) to group rows.`,
+      );
+    }
+    const subRowGroups = resolveSubRowGroups(options?.groupSubRows);
+    const rowGroups = resolvedExcelTable
+      ? undefined
+      : resolveRowGroupLevels({
+          tableId,
+          levels: options?.groupBy,
+          columns,
+          subRows: subRowGroups,
+        });
     this.state = {
       tableId,
       theme: options?.theme ?? schema.theme,
@@ -562,7 +817,7 @@ class StreamTableBuilder<
       committedLogicalRows: 0,
       committedPhysicalRows: 0,
       logicalRows: summaryBindings.some((binding) => binding.definition.formula)
-        ? new LogicalRowStarts()
+        ? new LogicalRowStarts(rowGroups !== undefined)
         : undefined,
       merges: [],
       hyperlinks: [],
@@ -570,7 +825,8 @@ class StreamTableBuilder<
       spool,
       autoFilter: false,
       excelTable: resolvedExcelTable,
-      subRowGroups: resolveSubRowGroups(options?.groupSubRows),
+      subRowGroups,
+      ...(rowGroups ? { rowGroups } : {}),
       totalsRowStatsByColumnId: new Map(
         resolvedExcelTable?.totalsRow
           ? columns.flatMap((column) =>
@@ -592,6 +848,27 @@ class StreamTableBuilder<
       ),
     };
 
+    for (const [source, needs] of tableReads) {
+      source.prepareRead(tableId, needs, storesFormulaValues(options?.formulaValues, schema.kind));
+      this.readsFrom.push(source);
+    }
+    this.resolveExcelTableAgain =
+      resolvedExcelTable && this.crossTables
+        ? () =>
+            resolveExcelTableOptions({
+              autoFilter: options?.autoFilter,
+              columns,
+              context,
+              hasMerges: false,
+              id: tableId,
+              name: options?.name,
+              style: options?.style,
+              totalsRow: options?.totalsRow,
+              textOverflow,
+              tables: this.crossTables,
+            })
+        : undefined;
+
     this.state.autoFilter = resolveAutoFilter({
       autoFilter: resolvedExcelTable ? false : options?.reportAutoFilter,
       merges: this.state.merges,
@@ -599,6 +876,50 @@ class StreamTableBuilder<
       mode: "stream",
       warn: false,
     });
+
+    if (rowGroups) {
+      const summaries = columns.map((column) => normalizeSummaryInput(column.summary));
+      this.grouper = new StreamRowGrouper<T>({
+        tableId,
+        levels: rowGroups,
+        columns,
+        summaries,
+        subtotalIndexes: rowGroupSubtotalIndexes(summaries),
+        ctx: context,
+        storeFormulaValues,
+        headerRows: buildReportChrome({
+          columns: columns.map((column) => ({ groupPath: column.groupPath ?? [] })),
+          title,
+          render: options?.render,
+        }).headerHeight,
+        rowHeight: defaults?.rowHeight,
+        styles: new RowGroupStyles(styles, defaults, rowGroups),
+        sharedStrings,
+        textOverflow,
+        records: (first, last) => this.state.logicalRows?.between(first, last) ?? [],
+        tables: () => this.crossTables,
+      });
+    }
+  }
+
+  private readonly grouper: StreamRowGrouper<T> | undefined;
+  private rowGroupsClosed = false;
+
+  /**
+   * Writes the subtotal rows of the groups still open once the last row is committed. Runs when the
+   * workbook is finalized, after every commit has reached the spool.
+   */
+  async closeRowGroups() {
+    if (!this.grouper || this.rowGroupsClosed || this.failure) return;
+    this.rowGroupsClosed = true;
+    const finished = this.grouper.finish(this.state.committedPhysicalRows);
+    if (finished.rows === 0) return;
+    assertRowCount(
+      this.sheetName,
+      (this.headerRows ?? 1) + this.state.committedPhysicalRows + finished.rows,
+    );
+    this.state.committedPhysicalRows += finished.rows;
+    await this.state.spool.append(encodeRowChunk(finished.xml));
   }
 
   /** Called by the sheet that owns the table, so limit errors can name the sheet. */
@@ -606,6 +927,127 @@ class StreamTableBuilder<
     this.sheetName = sheetName;
     if (hyperlinkBudget) this.hyperlinkBudget = hyperlinkBudget;
     assertColumnCount(sheetName, this.state.columns.length);
+  }
+
+  /** Whether this table belongs to the workbook of `styles`: a workbook has one collector. */
+  belongsTo(styles: StylesCollector) {
+    return this.styles === styles;
+  }
+
+  get id() {
+    return this.state.tableId;
+  }
+
+  /** This table as other tables read it. */
+  asBoundTable(nextKey: () => number): BoundTable {
+    if (!this.bound) {
+      const data = new FoldedTableData();
+      // Column totals cost a few numbers each: every column keeps them.
+      data.register({
+        stats: new Set(this.state.columns.map((_, index) => index)),
+        lookups: new Set(),
+        criteria: new Set(),
+      });
+      const excelTable = this.state.excelTable;
+      const table: BoundTable = {
+        key: nextKey(),
+        label: `table '${this.state.tableId}' on sheet '${this.sheetName}'`,
+        kind: excelTable ? "excel-table" : "report",
+        ...(excelTable ? { excelTableName: excelTable.name } : {}),
+        columns: this.state.columns.map((column, columnIndex) => {
+          const totalsRow = excelTable?.totalsRow
+            ? excelTable.totalsRowColumns[columnIndex]?.totalsRow
+            : undefined;
+          return {
+            id: column.id,
+            headerLabel: column.headerLabel,
+            summaryCount: excelTable ? 0 : (column.summary?.length ?? 0),
+            hasTotals: Boolean(totalsRow && !("label" in totalsRow)),
+          };
+        }),
+        rowCount: () => this.state.committedPhysicalRows,
+        data: this.boundTableData(data),
+        ...(this.state.rowGroups ? { grouped: true } : {}),
+      };
+      this.bound = { table, data };
+    }
+    return this.bound.table;
+  }
+
+  private boundTableData(folded: FoldedTableData): BoundTableData {
+    return {
+      stats: (column) => folded.stats(column),
+      lookup: (where, take) => folded.lookup(where, take),
+      criteria: (where, value) => folded.criteria(where, value),
+      summary: (column, index) => this.boundSummary(column, index),
+    };
+  }
+
+  /** A summary or totals cell, as a table that reads this one stores it. */
+  private boundSummary(columnIndex: number, index: number) {
+    const column = this.state.columns[columnIndex];
+    if (!column) return undefined;
+    if (this.state.excelTable) {
+      if (index > 0) return undefined;
+      const value = finalizeExcelTotalsRowValuesByColumnId(
+        this.state.excelTable,
+        this.state.totalsRowStatsByColumnId,
+      ).get(column.id);
+      return value ?? undefined;
+    }
+    const binding = this.state.summaryBindings.find(
+      (candidate) => candidate.columnId === column.id && candidate.summaryIndex === index,
+    );
+    if (!binding) return undefined;
+    const planned = buildPlannedSummaries([binding], this.state.columns, this.state.context)[0]!;
+    if (!binding.definition.formula) return planned.value;
+    const stats = this.state.summaryRangeStatsByColumnId.get(column.id);
+    if (!stats) return undefined;
+    try {
+      const value = resolveSummaryValue({
+        definition: binding.definition,
+        value: planned.value,
+        formulaContext: {
+          startRow: 1,
+          endRow: this.state.committedPhysicalRows,
+          column: 0,
+          ...(this.crossTables ? { tables: this.crossTables } : {}),
+        },
+        rangeStats: () => stats,
+      });
+      if (!isPlannedFormulaCell(value)) return value;
+      return formulaCellResult(value) === undefined ? undefined : value;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Registers what table `readerId` reads of this one. Streamed rows are not kept, so this must
+   * happen before any row of this table is committed.
+   */
+  prepareRead(
+    readerId: string,
+    needs: { stats: Set<number>; lookups: Set<string>; criteria: Set<string> } | undefined,
+    storesValues: boolean,
+  ) {
+    if (storesValues && this.state.committedLogicalRows > 0) {
+      throw new Error(
+        `Table '${readerId}' reads table '${this.state.tableId}', which already has rows. Streamed rows are not kept, so the values its formulas store would miss them: declare '${readerId}' before committing rows to '${this.state.tableId}'.`,
+      );
+    }
+    if (this.readBy) {
+      throw new Error(
+        `Table '${readerId}' reads table '${this.state.tableId}', which table '${this.readBy}' has already read. Declare every table that reads '${this.state.tableId}' before committing rows to any of them.`,
+      );
+    }
+    if (needs) this.bound!.data.register(needs);
+  }
+
+  /** Called on the first commit of a table that reads this one: this table is complete. */
+  sealForReader(readerId: string) {
+    if (this.failure) this.assertWritable();
+    this.readBy ??= readerId;
   }
 
   /**
@@ -616,6 +1058,12 @@ class StreamTableBuilder<
    */
   async commit(batch: StreamTableCommit<T>) {
     this.assertWritable();
+    if (this.readBy) {
+      throw new Error(
+        `Cannot commit rows to table '${this.state.tableId}': table '${this.readBy}' reads it and has started committing rows, so its formulas and stored values are already written. Commit every row of '${this.state.tableId}' before the first row of '${this.readBy}'.`,
+      );
+    }
+    for (const source of this.readsFrom) source.sealForReader(this.state.tableId);
 
     // The title and group header rows are known now, so body rows are spooled at their final row
     // numbers within the table and need no renumbering when the sheet is written.
@@ -628,6 +1076,8 @@ class StreamTableBuilder<
         }).headerHeight);
     const chunks: Uint8Array[] = [];
     const pivotRows: Array<(column: number) => ReturnType<typeof pivotValueOf>> = [];
+    // Rows of a table other tables read, folded once the batch is planned.
+    const foldedRows: CellData[][] | undefined = this.bound?.data.hasFolds ? [] : undefined;
     let pendingXml = "";
     let pendingNotes = "";
     const noteChunks: Uint8Array[] = [];
@@ -635,8 +1085,25 @@ class StreamTableBuilder<
     // cannot interleave their state changes.
     const checkpoint = this.checkpoint();
 
+    const grouperCheckpoint = this.grouper?.checkpoint();
+
     try {
       for (const row of batch.rows) {
+        if (this.grouper) {
+          const inserted = this.grouper.beforeRecord(
+            row,
+            this.state.committedLogicalRows,
+            this.state.committedPhysicalRows,
+          );
+          if (inserted.rows > 0) {
+            assertRowCount(
+              this.sheetName,
+              headerRows + this.state.committedPhysicalRows + inserted.rows,
+            );
+            pendingXml += inserted.xml;
+            this.state.committedPhysicalRows += inserted.rows;
+          }
+        }
         const expanded = expandCommittedRow(
           this.state.columns,
           row,
@@ -647,7 +1114,17 @@ class StreamTableBuilder<
           this.state.context,
           this.textOverflow,
           this.state.storeFormulaValues,
+          this.crossTables,
         );
+        if (foldedRows) {
+          for (let subRow = 0; subRow < expanded.height; subRow += 1) {
+            foldedRows.push(
+              expanded.valuesByColumn.map((values) =>
+                values.length === 1 ? (subRow === 0 ? values[0]! : null) : (values[subRow] ?? null),
+              ),
+            );
+          }
+        }
         assertRowCount(
           this.sheetName,
           headerRows + this.state.committedPhysicalRows + expanded.height,
@@ -673,6 +1150,11 @@ class StreamTableBuilder<
           widths: this.state.stats.columnWidths,
           paddingWidths: this.state.paddingWidths,
         });
+        trackNumericText(
+          this.state.columns,
+          expanded.valuesByColumn,
+          this.state.stats.numericTextColumns,
+        );
         if (this.state.totalsRowStatsByColumnId.size > 0)
           updateExcelTotalsRowStats({
             columns: this.state.columns,
@@ -691,7 +1173,8 @@ class StreamTableBuilder<
 
         if (expanded.height > 1) {
           expanded.valuesByColumn.forEach((values, columnIndex) => {
-            if (values.length !== 1) return;
+            // A sparkline is drawn in each sub-row, as the buffered builder writes it: no merge.
+            if (values.length !== 1 || this.state.columns[columnIndex]?.sparkline) return;
             this.state.merges.push({
               startRow,
               endRow,
@@ -732,10 +1215,26 @@ class StreamTableBuilder<
           }),
           rowHeight: this.state.defaults?.rowHeight,
           subRowGroups: this.state.subRowGroups,
+          ...(this.state.rowGroups
+            ? {
+                rowGroups: {
+                  levels: this.state.rowGroups.length,
+                  collapsed: this.state.rowGroups.map((level) => level.collapsed),
+                  subRows: this.state.subRowGroups,
+                },
+              }
+            : {}),
           fontOfStyle: this.fontOfStyle,
         });
 
         pendingXml += fragment;
+        this.grouper?.afterRecord(
+          row,
+          this.state.committedLogicalRows,
+          startRow,
+          expanded.height,
+          expanded.valuesByColumn,
+        );
         expanded.notesByColumn?.forEach((notes, columnIndex) => {
           notes.forEach((note, subRowIndex) => {
             if (!note) return;
@@ -780,11 +1279,25 @@ class StreamTableBuilder<
       if (pendingXml) chunks.push(encodeRowChunk(pendingXml));
       if (pendingNotes) noteChunks.push(encodeRowChunk(pendingNotes));
     } catch (error) {
+      // A group reducer that threw may have changed an object accumulator in place, which cannot
+      // be undone: the table then stops accepting rows, as with the table's own reducers.
+      const unsafeGroups =
+        this.grouper?.reducerFailed === true && this.grouper.holdsObjectAccumulators();
       this.restore(checkpoint);
+      if (grouperCheckpoint) this.grouper!.restore(grouperCheckpoint);
+      if (unsafeGroups) {
+        this.failure ??= {
+          error: new Error(
+            `a group summary reducer threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
+            { cause: error },
+          ),
+        };
+      }
       throw error;
     }
 
-    this.stepSummaries(batch.rows, checkpoint);
+    this.stepSummaries(batch.rows, checkpoint, grouperCheckpoint);
+    if (foldedRows) for (const cells of foldedRows) this.bound!.data.feed(cells);
 
     const write = this.writes.then(async () => {
       // A batch planned before the workbook was sealed still lands; only a failed write stops it.
@@ -816,34 +1329,60 @@ class StreamTableBuilder<
    * copy: when one throws, a value accumulator (number, string, ...) is restored and the batch can
    * be retried, but an object accumulator may be half updated, so the table stops accepting rows.
    */
-  private stepSummaries(rows: readonly T[], checkpoint: ReturnType<typeof this.checkpoint>) {
+  private stepSummaries(
+    rows: readonly T[],
+    checkpoint: ReturnType<typeof this.checkpoint>,
+    grouperCheckpoint: ReturnType<StreamRowGrouper<T>["checkpoint"]> | undefined,
+  ) {
     const bindings = this.state.summaryBindings;
-    if (bindings.length === 0) return;
+    if (bindings.length === 0 && this.blockReducers.length === 0) return;
     const firstRowIndex = checkpoint.committedLogicalRows;
-    let current: (typeof bindings)[number] | undefined;
+    const stepContext = { ctx: this.state.context };
+    let current: string | undefined;
+    let block: (typeof this.blockReducers)[number] | undefined;
     try {
       for (const binding of bindings) {
-        current = binding;
+        current = `a summary reducer of column '${binding.columnId}'`;
         let accumulator = binding.runtime.accumulator;
         for (let index = 0; index < rows.length; index += 1) {
-          accumulator = binding.definition.step(accumulator, rows[index]!, firstRowIndex + index);
+          accumulator = binding.definition.step(
+            accumulator,
+            rows[index]!,
+            firstRowIndex + index,
+            stepContext,
+          );
         }
         binding.runtime.accumulator = accumulator;
       }
+      for (const entry of this.blockReducers) {
+        const { blockId, slot, reducer, runtime } = entry;
+        block = entry;
+        current = `reduce() of block "${blockId}" (${slot})`;
+        let accumulator = runtime.accumulator;
+        for (let index = 0; index < rows.length; index += 1) {
+          accumulator = reducer.step(accumulator, rows[index]!, firstRowIndex + index);
+        }
+        runtime.accumulator = accumulator;
+      }
     } catch (error) {
-      const unsafe = checkpoint.accumulators.some(
-        (accumulator) => typeof accumulator === "object" && accumulator !== null,
-      );
+      // The batch's group rows and group reducers ran before these reducers: undo them too. A group
+      // reducer that kept an object may have changed it in place, which cannot be undone.
+      const isObject = (accumulator: unknown) =>
+        typeof accumulator === "object" && accumulator !== null;
+      const unsafe =
+        [...checkpoint.accumulators, ...checkpoint.blockAccumulators].some(isObject) ||
+        (grouperCheckpoint?.stack.some((open) => open.accumulators?.some(isObject)) ?? false);
       this.restore(checkpoint);
+      if (grouperCheckpoint) this.grouper!.restore(grouperCheckpoint);
       if (unsafe) {
         this.failure ??= {
           error: new Error(
-            `a summary reducer of column '${current?.columnId}' threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
+            `${current} threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
             { cause: error },
           ),
         };
       }
-      throw error;
+      throw block ? blockReducerError(block.blockId, block.slot, block.label, error) : error;
     }
   }
 
@@ -887,7 +1426,10 @@ class StreamTableBuilder<
             hyperlink,
             this.sheetName,
             column.id,
-            this.state.committedPhysicalRows + subRowIndex + 1,
+            // A grouped table's sheet rows include its label and subtotal rows: name the record.
+            this.grouper
+              ? this.state.committedLogicalRows + 1
+              : this.state.committedPhysicalRows + subRowIndex + 1,
           ) === "link"
         ) {
           this.state.hyperlinks.push({
@@ -921,7 +1463,9 @@ class StreamTableBuilder<
       autoFilter: state.autoFilter,
       // Reducers run last and only over a planned batch; see `stepSummaries`.
       accumulators: state.summaryBindings.map((binding) => binding.runtime.accumulator),
+      blockAccumulators: this.blockReducers.map(({ runtime }) => runtime.accumulator),
       columnWidths: new Map(state.stats.columnWidths),
+      numericTextColumns: new Set(state.stats.numericTextColumns),
       totalsRowStats: [...state.totalsRowStatsByColumnId.values()].map((stats) => ({
         stats,
         copy: { ...stats },
@@ -954,8 +1498,12 @@ class StreamTableBuilder<
     state.summaryBindings.forEach((binding, index) => {
       binding.runtime.accumulator = checkpoint.accumulators[index];
     });
+    this.blockReducers.forEach(({ runtime }, index) => {
+      runtime.accumulator = checkpoint.blockAccumulators[index];
+    });
     state.stats.columnWidths.clear();
     checkpoint.columnWidths.forEach((width, id) => state.stats.columnWidths.set(id, width));
+    state.stats.numericTextColumns = new Set(checkpoint.numericTextColumns);
     for (const { stats, copy, values } of checkpoint.totalsRowStats) {
       // `min` and `max` only exist once a number was seen, so drop keys the snapshot did not have.
       for (const key of Object.keys(stats)) {
@@ -968,6 +1516,7 @@ class StreamTableBuilder<
     this.sharedStrings.rollback(checkpoint.sharedStrings);
     this.styles.rollback(checkpoint.styles);
     this.bodyStyles.forgetStylesFrom(checkpoint.styles.xfs);
+    this.grouper?.forgetStylesFrom(checkpoint.styles.xfs);
     this.noteCount = checkpoint.noteCount;
     if (checkpoint.noteAuthors !== undefined) this.notes?.authors.rollback(checkpoint.noteAuthors);
   }
@@ -991,24 +1540,56 @@ class StreamTableBuilder<
     const defaults = this.state.defaults;
     const widths = this.state.stats.columnWidths;
     const columnById = new Map(this.state.columns.map((column) => [column.id, column]));
+    // Each summary row resolves its cells on demand, for summaries that read another with
+    // refs.summary(id), to the left or to the right.
+    const rows = new Map<number, (columnId: string) => SummaryResolvedValue | undefined>();
+    const summaryRowOf = (index: number) => {
+      const known = rows.get(index);
+      if (known) return known;
+      const entries = new Map(
+        summaries
+          .filter((entry) => entry.summaryIndex === index)
+          .map((entry) => [entry.columnId, entry]),
+      );
+      const refs = {
+        row: 0,
+        column: (columnId: string) => {
+          const position = this.state.columns.findIndex((column) => column.id === columnId);
+          return position >= 0 && entries.has(columnId) ? position : undefined;
+        },
+        value: (columnId: string): CellData | undefined =>
+          valueOf(columnId) as CellData | undefined,
+      };
+      const valueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+        const summary = entries.get(columnId);
+        const column = columnById.get(columnId);
+        const definition = summary && column?.summary?.[summary.summaryIndex];
+        if (!summary || !column || !definition) return undefined;
+        return resolveSummaryValue({
+          definition,
+          value: summary.value,
+          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+          rangeStats: this.state.summaryRangeStatsByColumnId.has(column.id)
+            ? () => this.state.summaryRangeStatsByColumnId.get(column.id)!
+            : undefined,
+          formulaContext: {
+            startRow: 1,
+            endRow: this.state.committedPhysicalRows,
+            column: 0,
+            logicalRows: [],
+            summaryRow: refs,
+            ...(this.crossTables ? { tables: this.crossTables } : {}),
+          },
+        });
+      });
+      rows.set(index, valueOf);
+      return valueOf;
+    };
     for (const summary of summaries) {
       const column = columnById.get(summary.columnId);
       const definition = column?.summary?.[summary.summaryIndex];
       if (!column || !definition) continue;
-      const value = resolveSummaryValue({
-        definition,
-        value: summary.value,
-        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-        rangeStats: this.state.summaryRangeStatsByColumnId.has(column.id)
-          ? () => this.state.summaryRangeStatsByColumnId.get(column.id)!
-          : undefined,
-        formulaContext: {
-          startRow: 1,
-          endRow: this.state.committedPhysicalRows,
-          column: 0,
-          logicalRows: [],
-        },
-      });
+      const value = summaryRowOf(summary.summaryIndex)(column.id)!;
       const style = summary.unstyled
         ? undefined
         : withTableCellPadding(
@@ -1041,6 +1622,9 @@ class StreamTableBuilder<
 
   getFinalization(): StreamTableFinalization {
     if (this.failure) this.assertWritable();
+    if (this.resolveExcelTableAgain && this.state.excelTable) {
+      this.state.excelTable.totalsRowColumns = this.resolveExcelTableAgain().totalsRowColumns;
+    }
     const summaries = this.finalizeSummaries();
     const defaults = this.state.defaults;
     const totalsRowValuesByColumnId = finalizeExcelTotalsRowValuesByColumnId(
@@ -1058,6 +1642,10 @@ class StreamTableBuilder<
     this.widenColumnsForTrailers(summaries, totalsRowValue);
     return {
       tableId: this.state.tableId,
+      theme: this.state.theme,
+      kind: this.state.schema.kind,
+      ...(this.crossTables ? { crossTables: this.crossTables } : {}),
+      ...(this.bound ? { boundKey: this.bound.table.key } : {}),
       title: this.state.title,
       render: this.state.render,
       titleStyleIndex: this.state.title
@@ -1132,6 +1720,14 @@ class StreamTableBuilder<
       autoFilter: this.state.autoFilter,
       excelTable: this.state.excelTable,
       subRowGroups: this.state.subRowGroups,
+      ...(this.state.rowGroups
+        ? {
+            rowGroups: this.state.rowGroups,
+            recordRowRanges: this.grouper!.recordRanges,
+            rowGroupPageBreaks: this.grouper!.pageBreaks,
+            rowGroupConditionalFormatting: this.grouper!.conditionalFormatting,
+          }
+        : {}),
       noteSpool: this.noteSpool,
       noteCount: this.noteCount,
       totalsRowValuesByColumnId,
@@ -1139,26 +1735,32 @@ class StreamTableBuilder<
         columns: this.state.columns,
         rowStart: 1,
         rowEnd: this.state.committedPhysicalRows,
+        ...(this.grouper ? { rowRanges: this.grouper.recordRanges } : {}),
         columnOffset: 0,
         mode: this.state.schema.kind,
         visualDefaults: this.state.defaults,
+        rowRules: this.state.schema.rows?.conditionalStyle,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: this.state.columns,
         rowStart: 1,
         rowEnd: this.state.committedPhysicalRows,
+        ...(this.grouper ? { rowRanges: this.grouper.recordRanges } : {}),
         columnOffset: 0,
         mode: this.state.schema.kind,
+        ...(this.crossTables ? { tables: this.crossTables } : {}),
       }),
       planner: {
         columns: this.state.columns.map((column) => ({
           id: column.id,
           groupPath: column.groupPath,
+          ...(column.hidden ? { hidden: true } : {}),
         })),
         merges: [...this.state.merges],
         rows: { length: this.state.committedPhysicalRows },
         stats: {
           columnWidths: this.state.stats.columnWidths,
+          numericTextColumns: this.state.stats.numericTextColumns,
         },
       },
     };
@@ -1229,6 +1831,7 @@ class StreamSheetBuilder {
   private readonly tables: StreamTableBuilder<any, string, any>[] = [];
   private readonly charts: ChartPlan[] = [];
   private readonly pivots: StreamPivotPlan[] = [];
+  private readonly blocks: BlockPlan[] = [];
   private readonly hyperlinkBudget = createSheetHyperlinkBudget();
   private disposed = false;
 
@@ -1247,6 +1850,15 @@ class StreamSheetBuilder {
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
     private readonly formulaValues?: WorkbookFormulaValues,
     private readonly timeZone?: TimeZone,
+    private readonly crossTables: StreamCrossTables = {
+      nonce: createCrossTableNonce(),
+      nextKey: (() => {
+        let key = 0;
+        return () => key++;
+      })(),
+      tables: new Map(),
+    },
+    readonly place?: SheetPlace,
   ) {}
 
   async table<
@@ -1256,6 +1868,22 @@ class StreamSheetBuilder {
   >(id: string, params: AnyStreamTableInput<T, TColumnId, TSchemaContext>) {
     if (this.disposed) {
       throw new Error("Stream sheet has been disposed.");
+    }
+
+    const bound = (params as { tables?: Record<string, unknown> }).tables;
+    checkTableBindingNames(id, params.schema.uses, bound);
+    const sources = new Map<string, StreamTableBuilder<any, string, any>>();
+    for (const [name, handle] of Object.entries(bound ?? {})) {
+      const source = tableSourceOf(handle);
+      if (!(source instanceof StreamTableBuilder)) {
+        throw new Error(
+          `Table '${id}': tables.${name} must be a table of this workbook, as returned by await sheet.table(...).`,
+        );
+      }
+      if (!source.belongsTo(this.styles)) {
+        throw new Error(`Table '${id}': tables.${name} is a table of another workbook.`);
+      }
+      sources.set(name, source);
     }
 
     if (isStreamExcelTableInput(params)) {
@@ -1278,11 +1906,14 @@ class StreamSheetBuilder {
               autoFilter: params.autoFilter,
               defaults: params.defaults,
               theme: params.theme,
-              title: params.title,
-              render: params.render,
+              // Not options of an Excel table since 6.0; still checked for JavaScript callers.
+              title: (params as UncheckedExcelTableChrome).title,
+              render: (params as UncheckedExcelTableChrome).render,
               name: params.name,
               style: params.style,
               totalsRow: params.totalsRow,
+              // Not an option of an Excel table; still checked for JavaScript callers.
+              groupBy: (params as { groupBy?: readonly AnyRowGroupLevel[] }).groupBy,
               rightToLeft: this.view?.rightToLeft,
             }
           : {
@@ -1292,6 +1923,7 @@ class StreamSheetBuilder {
               title: params.title,
               render: params.render,
               groupSubRows: params.groupSubRows,
+              groupBy: params.groupBy,
               rightToLeft: this.view?.rightToLeft,
             }),
         // Notes go to their own spool, created on the first note.
@@ -1301,10 +1933,22 @@ class StreamSheetBuilder {
         },
         formulaValues: this.formulaValues,
         timeZone: this.timeZone,
+        ...(bound
+          ? {
+              tables: {
+                sources,
+                nonce: this.crossTables.nonce,
+                nextKey: this.crossTables.nextKey,
+              },
+            }
+          : {}),
       },
     );
     builder.bindToSheet(this.name, this.hyperlinkBudget);
     this.tables.push(builder);
+    // Block KPIs name tables by sheet and id.
+    const name = blockTableName(this.name, id);
+    this.crossTables.tables.set(name, [...(this.crossTables.tables.get(name) ?? []), builder]);
     return builder;
   }
 
@@ -1317,6 +1961,95 @@ class StreamSheetBuilder {
       throw new Error("Stream sheet has been disposed.");
     }
     this.charts.push({ id, spec });
+    return this;
+  }
+
+  block(id: string, spec: BlockSpec) {
+    if (this.disposed) {
+      throw new Error("Stream sheet has been disposed.");
+    }
+    const plan = planBlock({
+      id,
+      spec,
+      sheet: this.name,
+      declared: new Set([
+        ...this.tables.map((table) => table.id),
+        ...this.blocks.map((block) => block.id),
+      ]),
+      tablesBefore: this.tables.length,
+    });
+    const findTable = (slot: BlockValueSlot, name: string, example: string) => {
+      const found = this.crossTables.tables.get(name) ?? [];
+      if (found.length !== 1) {
+        throw new Error(
+          found.length === 0
+            ? `Block "${id}": ${slot} reads ${describeBlockTable(name, this.name)}, which is not a table of this workbook. Use a streamed table's handle: ${example}.`
+            : `Block "${id}": ${slot} reads ${describeBlockTable(name, this.name)}, but several tables have that sheet and id.`,
+        );
+      }
+      return found[0]!;
+    };
+    const formulaBindings = new Map<BlockValueSlot, Map<string, BoundTable>>();
+    const reducers: Array<{
+      label: string;
+      slot: BlockValueSlot;
+      builder: StreamTableBuilder<any, string, any>;
+      reducer: BlockReducer;
+    }> = [];
+    for (const { slot, item } of blockValues(plan)) {
+      if (item.reducer) {
+        reducers.push({
+          label: item.label,
+          slot,
+          builder: findTable(slot, item.reducer.table, "sales.reduce({ init, step })"),
+          reducer: item.reducer,
+        });
+        continue;
+      }
+      if (!item.formula) continue;
+      const bindings = new Map<string, BoundTable>();
+      const builders = new Map<string, StreamTableBuilder<any, string, any>>();
+      for (const name of blockFormulaTables(item.formula)) {
+        const builder = findTable(slot, name, 'sales.column("revenue").sum()');
+        builders.set(name, builder);
+        bindings.set(name, builder.asBoundTable(this.crossTables.nextKey));
+      }
+      let needs: ReturnType<typeof collectTableNeeds>;
+      try {
+        needs = collectTableNeeds([item.formula], bindings, [...bindings.keys()], (name) =>
+          describeBlockTable(name, this.name),
+        );
+      } catch (error) {
+        if (error instanceof Error && error.name === "CrossTableError") {
+          throw new Error(`Block "${id}": ${slot}: ${error.message}`, { cause: error });
+        }
+        throw error;
+      }
+      for (const [name, builder] of builders) {
+        builder.prepareBlockRead(id, needs.get(bindings.get(name)!));
+      }
+      formulaBindings.set(slot, bindings);
+    }
+    // Attached last, and only once every check and init() passed: a block that throws leaves no
+    // reducer stepping on the tables.
+    for (const { builder } of reducers) builder.assertNoRowsForBlock(id);
+    const starts = reducers.map(({ slot, label, reducer }) => {
+      try {
+        return reducer.init();
+      } catch (error) {
+        throw blockReducerError(id, slot, label, error);
+      }
+    });
+    const reducerRuntimes = new Map<BlockValueSlot, { accumulator: unknown }>();
+    reducers.forEach(({ slot, label, builder, reducer }, index) => {
+      reducerRuntimes.set(
+        slot,
+        builder.attachBlockReducer(id, slot, label, reducer, starts[index]),
+      );
+    });
+    plan.formulaBindings = formulaBindings;
+    plan.reducerRuntimes = reducerRuntimes;
+    this.blocks.push(plan);
     return this;
   }
 
@@ -1338,6 +2071,7 @@ class StreamSheetBuilder {
     for (const table of this.tables) {
       table.seal();
       await table.drain();
+      await table.closeRowGroups();
     }
 
     const tables = this.tables.map((table) => ({
@@ -1357,8 +2091,10 @@ class StreamSheetBuilder {
       state: this.state,
       print: this.print,
       tables,
+      blocks: this.blocks.map((block) => ({ ...block })),
       charts: [...this.charts],
       pivots: [...this.pivots],
+      ...(this.place !== undefined ? { place: this.place } : {}),
     };
   }
 
@@ -1391,6 +2127,15 @@ export class StreamWorkbookBuilder {
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
   private readonly properties: WorkbookProperties | undefined;
+  /** Placeholder nonce and keys of the tables other tables read, and every table by name. */
+  private readonly crossTables: StreamCrossTables = {
+    nonce: createCrossTableNonce(),
+    nextKey: (() => {
+      let key = 0;
+      return () => key++;
+    })(),
+    tables: new Map(),
+  };
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
@@ -1456,6 +2201,8 @@ export class StreamWorkbookBuilder {
       this.noteAuthors,
       this.formulaValues,
       this.timeZone,
+      this.crossTables,
+      setup.place,
     );
     this.sheets.push(builder);
     return builder;
@@ -1479,7 +2226,15 @@ export class StreamWorkbookBuilder {
     try {
       await this.writeWorkbook(targetSink);
     } catch (error) {
+      // dispose() removed the temp files the output was reading: say so, without their paths.
+      const disposedDuringOutput = this.disposed;
       await this.release().catch(() => undefined);
+      if (disposedDuringOutput) {
+        throw new Error(
+          "The workbook was disposed while its output was being written. Read the output to the end, or cancel it, before calling dispose().",
+          { cause: error },
+        );
+      }
       throw error;
     }
 
@@ -1488,9 +2243,11 @@ export class StreamWorkbookBuilder {
   }
 
   private async writeWorkbook(targetSink: StreamWorkbookSink) {
-    const finalizedSheets = (await Promise.all(
-      this.sheets.map((sheet) => sheet.finalize()),
-    )) as StreamSheetFinalization[];
+    const finalizedSheets = orderSheetTabs(
+      (await Promise.all(
+        this.sheets.map((sheet) => sheet.finalize()),
+      )) as StreamSheetFinalization[],
+    );
     const workbookSheetDefs: WorkbookSheetEntry[] = [];
     const definedNames: WorkbookDefinedName[] = [];
     // Filled as the worksheets are written; workbook.xml, written last, declares them.
@@ -1502,12 +2259,35 @@ export class StreamWorkbookBuilder {
     const chartParts: StreamWorksheetPart[] = [];
     const mediaParts: Array<StreamWorksheetPart & { mediaType: ImageMediaType }> = [];
     const mediaRegistry = createWorksheetMediaRegistry();
+    // KPIs read tables of any sheet: their values and theme first, as they size the blocks.
+    let blocksReadTables = false;
     for (const sheet of finalizedSheets) {
-      assertSheetFitsExcel(
-        sheet.name,
-        layoutTables({ layout: sheet.layout, tables: sheet.tables }),
-      );
+      if (sheet.blocks.length === 0) continue;
+      blocksReadTables ||= sheet.blocks.some((block) => (block.formulaBindings?.size ?? 0) > 0);
+      prepareSheetBlocks({
+        sheet: sheet.name,
+        blocks: sheet.blocks,
+        tableThemes: new Map(sheet.tables.map((table) => [table.tableId, table.theme])),
+        firstTableTheme: sheet.tables[0]?.theme,
+        rightToLeft: sheet.view?.rightToLeft,
+        nonce: this.crossTables.nonce,
+        formulaValues: this.formulaValues,
+      });
     }
+    const sheetLayouts = finalizedSheets.map((sheet) =>
+      layoutSheet({
+        layout: sheet.layout,
+        tables: sheet.tables,
+        blocks: sheet.blocks,
+        columnWidth: streamColumnWidth,
+      }),
+    );
+    finalizedSheets.forEach((sheet, index) => {
+      assertSheetFitsExcel(sheet.name, [
+        ...sheetLayouts[index]!.tables,
+        ...sheetLayouts[index]!.blocks,
+      ]);
+    });
     // Dropdown lists are known from the schema, so they are registered before any part is written.
     const lookupLists = createLookupListRegistry();
     lookupLists.resolve(
@@ -1519,7 +2299,38 @@ export class StreamWorkbookBuilder {
       ...rawSheetNames,
       ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
     ]);
-    const objects = resolveStreamWorkbookObjects(finalizedSheets, worksheetNames, this.styles);
+    const objects = resolveStreamWorkbookObjects(
+      finalizedSheets.map((sheet) => ({ ...sheet, columnWidth: streamColumnWidth })),
+      worksheetNames,
+      this.styles,
+    );
+    // Tables read by other tables, placed, for the placeholders of the tables that read them.
+    const readsTables =
+      blocksReadTables ||
+      finalizedSheets.some((sheet) => sheet.tables.some((table) => table.crossTables));
+    // KPI formulas of blocks fill their ranges with it.
+    let resolveBlockFormula = (formula: string) => formula;
+    const resolveTables = (() => {
+      if (!readsTables) return (xml: string) => xml;
+      const locations = locateTables(sheetLayouts, worksheetNames);
+      const byKey = new Map<number, StreamTableFinalization>();
+      for (const sheet of finalizedSheets) {
+        for (const table of sheet.tables) {
+          if (table.boundKey !== undefined) byKey.set(table.boundKey, table);
+        }
+      }
+      const nonce = this.crossTables.nonce;
+      const locate = (key: number) => locations.get(byKey.get(key)!)!;
+      // Each table that reads others fills its formulas as its rows are written.
+      const resolveFormula = createCrossTableFormulaResolver(nonce, locate);
+      resolveBlockFormula = (formula) => resolveFormula(formula);
+      for (const sheet of finalizedSheets) {
+        for (const table of sheet.tables) {
+          if (table.crossTables) table.resolveTables = resolveFormula;
+        }
+      }
+      return (xml: string) => resolveCrossTableXml(xml, nonce, locate);
+    })();
     const chartsBySheet = objects.charts;
     const pivotParts: StreamWorksheetPart[] = [];
     let pivotCount = 0;
@@ -1534,13 +2345,26 @@ export class StreamWorkbookBuilder {
 
     for (const sheet of finalizedSheets) {
       worksheetIndex += 1;
-      const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+      const sheetLayout = sheetLayouts[worksheetIndex - 1]!;
+      const positionedTables = sheetLayout.tables;
       assertSubRowGroupsOwnTheirRows(
         worksheetNames[worksheetIndex - 1] ?? sheet.name,
         positionedTables,
         (table) => table.tableId,
-        (table) => table.subRowGroups !== undefined,
+        (table) =>
+          table.rowGroups
+            ? "groups its rows (groupBy)"
+            : table.subRowGroups !== undefined && "groups its sub-rows",
+        sheetLayout.blocks,
       );
+      // Block text is written inline, like table headers.
+      const renderedBlocks = renderSheetBlocks({
+        blocks: sheetLayout.blocks,
+        resolveFormula: resolveBlockFormula,
+        styles: this.styles,
+        sharedStrings: tablelessSharedStrings,
+        textOverflow: this.textOverflow,
+      });
       const conditionalFormatting = buildPositionedConditionalFormatting(positionedTables);
       registerConditionalFormattingDifferentialStyles(
         positionedTables,
@@ -1556,17 +2380,20 @@ export class StreamWorkbookBuilder {
       const worksheetHyperlinks = partitionWorksheetHyperlinks(
         positionedTables.flatMap((positioned) => positioned.table.hyperlinks),
       );
-      const worksheetImages = positionedTables.flatMap((positioned) =>
-        positioned.table.images.map((image) => ({
-          ...image,
-          row:
-            image.row +
-            positioned.rowOffset +
-            getStreamReportChrome(positioned.table).bodyRowOffset -
-            1,
-          column: image.column + positioned.columnOffset,
-        })),
-      );
+      const worksheetImages = [
+        ...renderedBlocks.images,
+        ...positionedTables.flatMap((positioned) =>
+          positioned.table.images.map((image) => ({
+            ...image,
+            row:
+              image.row +
+              positioned.rowOffset +
+              getStreamReportChrome(positioned.table).bodyRowOffset -
+              1,
+            column: image.column + positioned.columnOffset,
+          })),
+        ),
+      ];
       const renderedPivots = objects.pivots[worksheetIndex - 1] ?? [];
       const sheetPivots = renderedPivots.map((pivot, offset) => {
         pivotCount += 1;
@@ -1654,25 +2481,32 @@ export class StreamWorkbookBuilder {
         worksheetName,
         print: sheet.print,
         positionedTables,
+        positionedBlocks: sheetLayout.blocks,
       });
+      const printArea = buildPrintAreaDefinedName({
+        sheetIndex: worksheetIndex - 1,
+        worksheetName,
+        print: sheet.print,
+        targets: printTargets(positionedTables, (table) => table.tableId, sheetLayout.blocks),
+      });
+      if (printArea) definedNames.push(printArea);
       if (printTitles) definedNames.push(printTitles);
+      const worksheetXml = streamWorksheetXml(
+        sheet,
+        worksheetName,
+        positionedTables,
+        worksheetTableParts,
+        conditionalFormatting,
+        this.styles,
+        drawing?.relId,
+        withBlockExtras(mergePivotExtras(renderedPivots), renderedBlocks),
+        this.textOverflow,
+        noteIndex !== undefined,
+        sheetLayout.blocks,
+      );
       worksheetParts.push({
         path: `xl/worksheets/sheet${worksheetIndex}.xml`,
-        source: collectingFutureFunctionNames(
-          streamWorksheetXml(
-            sheet,
-            worksheetName,
-            positionedTables,
-            worksheetTableParts,
-            conditionalFormatting,
-            this.styles,
-            drawing?.relId,
-            mergePivotExtras(renderedPivots),
-            this.textOverflow,
-            noteIndex !== undefined,
-          ),
-          futureFunctions,
-        ),
+        source: collectingFutureFunctionNames(worksheetXml, futureFunctions),
       });
 
       if (
@@ -1696,7 +2530,7 @@ export class StreamWorkbookBuilder {
       tableParts.push(
         ...worksheetTableParts.map((part) => ({
           path: part.path,
-          source: collectingFutureFunctionNames(part.xml, futureFunctions),
+          source: collectingFutureFunctionNames(resolveTables(part.xml), futureFunctions),
         })),
       );
       if (drawing) {
@@ -1879,6 +2713,7 @@ async function* streamWorksheetXml(
   extras?: WorksheetExtras,
   textOverflow?: TextOverflowPolicy,
   hasNotes = false,
+  positionedBlocks: readonly PositionedBlock[] = [],
 ): AsyncIterable<Uint8Array> {
   const merges = positionedTables.flatMap((positioned) => {
     const chrome = getStreamReportChrome(positioned.table);
@@ -1902,6 +2737,7 @@ async function* streamWorksheetXml(
       ...positionTableMerges(positioned),
     ];
   });
+  merges.push(...(extras?.merges ?? []));
   const autoFilteredTables = positionedTables.filter((positioned) => positioned.table.autoFilter);
   const autoFilter =
     autoFilteredTables.length === 1
@@ -1926,14 +2762,40 @@ async function* streamWorksheetXml(
   const lastCol = toWorksheetCol(lastColIndex);
   const rowMap = new Map<number, string[]>();
   const rowHeights = new Map<number, number>();
-  const groupsRows = positionedTables.some((positioned) => positioned.table.subRowGroups);
+  const groupsRows = positionedTables.some(
+    (positioned) => positioned.table.subRowGroups || positioned.table.rowGroups,
+  );
+  const outlineDepth = Math.max(
+    0,
+    ...positionedTables.map(({ table }) =>
+      table.rowGroups
+        ? rowGroupOutlineDepth(table.rowGroups.length, table.subRowGroups !== undefined)
+        : table.subRowGroups
+          ? 1
+          : 0,
+    ),
+  );
+  const rowBreaks = resolvePrintRowBreaks({
+    worksheetName,
+    print: sheet.print,
+    targets: printTargets(positionedTables, (table) => table.tableId, positionedBlocks),
+    groupBreaks: positionedTables.flatMap((positioned) =>
+      (positioned.table.rowGroupPageBreaks ?? []).map(
+        (row) => positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset + row,
+      ),
+    ),
+  });
   const orderedTables = [...positionedTables].sort(
     (left, right) => left.rowOffset - right.rowOffset,
   );
-  // Pivot cells are appended last, so rows can only stream when pivots sit below every table.
-  const pivotsBelowTables = !extras || Math.min(...extras.cells.keys()) >= tablesLastRow;
+  // Extra cells (pivots, blocks) are written before the first table or after the last one, so
+  // body rows can stream from the spool only when no extra row falls between those.
+  const tablesFirstRow = Math.min(...positionedTables.map((positioned) => positioned.rowOffset));
+  const extrasOutsideTables =
+    !extras ||
+    [...extras.cells.keys()].every((row) => row < tablesFirstRow || row >= tablesLastRow);
   const streamRows =
-    pivotsBelowTables &&
+    extrasOutsideTables &&
     orderedTables.every(
       (positioned, index) =>
         index === 0 ||
@@ -1947,11 +2809,15 @@ async function* streamWorksheetXml(
         positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset - 1,
         positioned.columnOffset,
       );
+      const fill = (formula: string | undefined) =>
+        formula !== undefined && positioned.table.resolveTables
+          ? positioned.table.resolveTables(formula, "validation")
+          : formula;
       return {
         ...block,
         ref,
-        formula1: resolveRelativeRefs(block.formula1, ref, positioned.columnOffset),
-        formula2: resolveRelativeRefs(block.formula2, ref, positioned.columnOffset),
+        formula1: fill(resolveRelativeRefs(block.formula1, ref, positioned.columnOffset)),
+        formula2: fill(resolveRelativeRefs(block.formula2, ref, positioned.columnOffset)),
       };
     }),
   );
@@ -1976,6 +2842,23 @@ async function* streamWorksheetXml(
         getStreamReportChrome(positioned.table).bodyRowOffset +
         positioned.table.committedPhysicalRows -
         1,
+      ...(positioned.table.recordRowRanges
+        ? {
+            rowRanges: positioned.table.recordRowRanges.map(
+              ([start, end]) =>
+                [
+                  positioned.rowOffset +
+                    getStreamReportChrome(positioned.table).bodyRowOffset +
+                    start -
+                    1,
+                  positioned.rowOffset +
+                    getStreamReportChrome(positioned.table).bodyRowOffset +
+                    end -
+                    1,
+                ] as const,
+            ),
+          }
+        : {}),
       columnOffset: positioned.columnOffset,
       sheetName: worksheetName,
       defaults: positioned.table.defaults?.sparkline,
@@ -1992,12 +2875,22 @@ async function* streamWorksheetXml(
       }) +
       `${xmlSelfClosing("dimension", { ref: `A1:${lastCol}${lastRow}` })}` +
       `${writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables))}` +
-      writeWorksheetFormatProperties(groupsRows ? 1 : 0) +
+      writeWorksheetFormatProperties(outlineDepth) +
       `${writeStreamColumns(positionedTables, extras)}` +
       `<sheetData>`,
   );
 
   if (streamRows) {
+    const appendExtras = (keep: (row: number) => boolean) => {
+      for (const [rowIndex, cells] of extras?.cells ?? []) {
+        if (keep(rowIndex)) appendCells(rowMap, rowIndex, cells);
+      }
+      for (const [rowIndex, height] of extras?.rowHeights ?? []) {
+        if (keep(rowIndex)) rowHeights.set(rowIndex, height);
+      }
+    };
+    appendExtras((row) => row < tablesFirstRow);
+    yield* flushWorksheetRows(rowMap, rowHeights);
     for (const positioned of orderedTables) {
       appendTableHeaderRows(rowMap, positioned, styles, textOverflow);
       yield* flushWorksheetRows(rowMap, rowHeights);
@@ -2008,9 +2901,7 @@ async function* streamWorksheetXml(
       yield* flushWorksheetRows(rowMap, rowHeights);
     }
 
-    for (const [rowIndex, cells] of extras?.cells ?? []) {
-      appendCells(rowMap, rowIndex, cells);
-    }
+    appendExtras((row) => row >= tablesFirstRow);
     yield* flushWorksheetRows(rowMap, rowHeights);
   } else {
     yield* mergeWorksheetRows(
@@ -2022,8 +2913,20 @@ async function* streamWorksheetXml(
     );
   }
 
+  const ignoredErrors = positionedTables.flatMap((positioned) =>
+    numericTextRanges({
+      columns: positioned.table.planner.columns,
+      numericTextColumns: positioned.table.planner.stats.numericTextColumns,
+      bodyStartRow: positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset,
+      bodyRowCount: positioned.table.planner.rows.length,
+      columnOffset: positioned.columnOffset,
+      ...(positioned.table.recordRowRanges
+        ? { recordRanges: positioned.table.recordRowRanges }
+        : {}),
+    }),
+  );
   yield encodeXml(
-    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups, writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName))}</worksheet>`,
+    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetRowBreaks(rowBreaks)}${writeWorksheetIgnoredErrors(ignoredErrors)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups, writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName))}</worksheet>`,
   );
 }
 
@@ -2129,6 +3032,58 @@ function appendTableTrailerRows(
       summaryRowIndex +
       1;
     const values = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
+    const summaryRowRefs = {
+      row: summaryRowNumber - 1,
+      column: (columnId: string) => {
+        const index = positioned.table.columns.findIndex((candidate) => candidate.id === columnId);
+        return index >= 0 && values.has(columnId) ? positioned.columnOffset + index : undefined;
+      },
+      value: (columnId: string): CellData | undefined =>
+        summaryValueOf(columnId) as CellData | undefined,
+    };
+    const summaryValueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+      const columnIndex = positioned.table.columns.findIndex(
+        (candidate) => candidate.id === columnId,
+      );
+      const column = positioned.table.columns[columnIndex];
+      const summary = values.get(columnId);
+      if (!column || !summary) return undefined;
+      return resolveSummaryValue({
+        definition: column.summary?.[summary.summaryIndex]!,
+        value: summary.value,
+        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+        rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
+          ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
+          : undefined,
+        formulaContext: {
+          startRow: positioned.rowOffset + chrome.bodyRowOffset,
+          endRow:
+            positioned.rowOffset +
+            chrome.bodyRowOffset +
+            positioned.table.committedPhysicalRows -
+            1,
+          column: positioned.columnOffset + columnIndex,
+          ...(positioned.table.rowGroups
+            ? {
+                subtotal: {
+                  rangeHasSubtotals: positioned.table.rowGroups.some((level) => level.subtotals),
+                },
+              }
+            : {}),
+          // Only row-aware summary formulas read this, once per table.
+          get logicalRows() {
+            return (logicalRows ??=
+              positioned.table.logicalRows?.toRanges(
+                positioned.rowOffset + chrome.bodyRowOffset,
+                positioned.table.committedLogicalRows,
+                positioned.table.committedPhysicalRows,
+              ) ?? []);
+          },
+          summaryRow: summaryRowRefs,
+          ...(positioned.table.crossTables ? { tables: positioned.table.crossTables } : {}),
+        },
+      });
+    });
 
     appendCells(
       rowMap,
@@ -2139,36 +3094,16 @@ function appendTableTrailerRows(
           return [];
         }
 
+        const summaryValue = summaryValueOf(column.id)!;
+        const resolveTables = positioned.table.resolveTables;
+
         return [
           serializeSummaryCell(
             summaryRowNumber,
             positioned.columnOffset + columnIndex,
-            resolveSummaryValue({
-              definition: column.summary?.[summary.summaryIndex]!,
-              value: summary.value,
-              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-              rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
-                ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
-                : undefined,
-              formulaContext: {
-                startRow: positioned.rowOffset + chrome.bodyRowOffset,
-                endRow:
-                  positioned.rowOffset +
-                  chrome.bodyRowOffset +
-                  positioned.table.committedPhysicalRows -
-                  1,
-                column: positioned.columnOffset + columnIndex,
-                // Only row-aware summary formulas read this, once per table.
-                get logicalRows() {
-                  return (logicalRows ??=
-                    positioned.table.logicalRows?.toRanges(
-                      positioned.rowOffset + chrome.bodyRowOffset,
-                      positioned.table.committedLogicalRows,
-                      positioned.table.committedPhysicalRows,
-                    ) ?? []);
-                },
-              },
-            }),
+            resolveTables && isPlannedFormulaCell(summaryValue)
+              ? formulaCell(resolveTables(summaryValue.formula), formulaCellResult(summaryValue))
+              : summaryValue,
             getSummaryStyleIndex(positioned.table, summary),
             textOverflow,
           ),
@@ -2438,6 +3373,32 @@ function serializeSummaryCell(
   );
 }
 
+/** Width of a streamed table's column, as the sheet writes it. */
+function streamColumnWidth(table: StreamTableFinalization, columnIndex: number) {
+  return table.columns[columnIndex]!.width;
+}
+
+/** A sheet's pivot cells and block cells together, as the worksheet writer takes them. */
+function withBlockExtras(
+  pivots: WorksheetExtras | undefined,
+  blocks: ReturnType<typeof renderSheetBlocks>,
+): WorksheetExtras | undefined {
+  if (blocks.lastRow < 0) return pivots;
+  const cells = new Map(pivots?.cells);
+  for (const [row, entries] of blocks.cells)
+    cells.set(row, [...(cells.get(row) ?? []), ...entries]);
+  // A logo row or the gap above KPI tiles has no cells, but still needs its height.
+  for (const row of blocks.rowHeights.keys()) if (!cells.has(row)) cells.set(row, []);
+  return {
+    cells,
+    columns: [...(pivots?.columns ?? []), ...blocks.columns],
+    lastRow: Math.max(pivots?.lastRow ?? -1, blocks.lastRow),
+    lastCol: Math.max(pivots?.lastCol ?? -1, blocks.lastCol),
+    merges: [...(pivots?.merges ?? []), ...blocks.merges],
+    rowHeights: blocks.rowHeights,
+  };
+}
+
 /** Takes no strings, so every cell serialized with it writes its text inline. */
 const tablelessSharedStrings: SharedStringsCollector = {
   add: () => -1,
@@ -2537,12 +3498,17 @@ const WORKSHEET_ROW_OR_CELL_REF = /<(row|c) r="([A-Z]*)(\d+)"/g;
  * attribute order and their cells stay in column order, so only the references change. Grouped
  * sub-rows keep their outline attributes.
  */
-function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset: number) {
+function shiftWorksheetRowsXml(
+  content: string,
+  rowOffset: number,
+  columnOffset: number,
+  mapFormula?: (formula: string) => string,
+) {
   if (rowOffset === 0 && columnOffset === 0) {
-    return content;
+    return mapFormula ? shiftFormulaCellsInWorksheetXml(content, 0, 0, mapFormula) : content;
   }
 
-  return shiftFormulaCellsInWorksheetXml(content, rowOffset, columnOffset).replace(
+  return shiftFormulaCellsInWorksheetXml(content, rowOffset, columnOffset, mapFormula).replace(
     WORKSHEET_ROW_OR_CELL_REF,
     (_match, tag: string, column: string, row: string) =>
       tag === "row"
@@ -2552,7 +3518,10 @@ function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset:
 }
 
 /** Reads a table's spool as complete rows of XML, already moved to the table's sheet position. */
-async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGenerator<string> {
+async function* readShiftedTableRows(
+  positioned: PositionedStreamTable,
+  mapFormula = positioned.table.resolveTables,
+): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let pendingRows = "";
 
@@ -2565,6 +3534,7 @@ async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGe
       split.completeContent,
       positioned.rowOffset,
       positioned.columnOffset,
+      mapFormula,
     );
   }
 
@@ -2576,6 +3546,7 @@ async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGe
       split.completeContent,
       positioned.rowOffset,
       positioned.columnOffset,
+      mapFormula,
     );
   }
 
@@ -2717,6 +3688,8 @@ async function* mergeWorksheetRows(
     let cells: string | string[] = parts.map((part) => part.cells).join("");
     if (extraRowIndexes[extraPosition] === rowIndex) {
       extraPosition += 1;
+      const extraHeight = extras!.rowHeights?.get(rowIndex);
+      if (extraHeight !== undefined) rowHeight = Math.max(rowHeight ?? 0, extraHeight);
       const extraCells = extras!.cells.get(rowIndex)!;
       const rowCells = parts.length === 0 ? [...extraCells] : (cells.match(WORKSHEET_CELL) ?? []);
       if (parts.length > 0) upsertWorksheetCells(rowCells, extraCells);

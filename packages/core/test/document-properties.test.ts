@@ -14,7 +14,7 @@ const rows = [{ id: 1 }];
 function buffered(options?: WorkbookOptions) {
   const workbook = createWorkbook(options);
   workbook.sheet("S").table("t", { schema, rows });
-  return unzipWorkbookEntries(workbook.toUint8Array());
+  return unzipWorkbookEntries(workbook.toUint8ArraySync());
 }
 
 async function streamed(options?: WorkbookOptions) {

@@ -37,7 +37,14 @@ export function shiftWorksheetRef(ref: string, rowOffset: number, columnOffset: 
   return `${toWorksheetCol(fromWorksheetCol(col) + columnOffset)}${Number(row) + rowOffset}`;
 }
 
-export function shiftWorksheetRange(ref: string, rowOffset: number, columnOffset: number) {
+export function shiftWorksheetRange(ref: string, rowOffset: number, columnOffset: number): string {
+  // A grouped table's ranges list several areas, separated by spaces as in `sqref`.
+  if (ref.includes(" ")) {
+    return ref
+      .split(" ")
+      .map((area) => shiftWorksheetRange(area, rowOffset, columnOffset))
+      .join(" ");
+  }
   const [start, end] = ref.split(":");
   if (!start || !end) {
     return ref;

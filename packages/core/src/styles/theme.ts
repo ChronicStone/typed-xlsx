@@ -9,6 +9,8 @@ export type SpreadsheetTableSlotName =
   | "groupHeaderFiller"
   | "header"
   | "summary"
+  | "rowGroupHeader"
+  | "rowGroupSubtotal"
   | "cellBase"
   | "cellUnlocked"
   | "cellLocked"
@@ -34,7 +36,23 @@ export type SpreadsheetPivotSlotName =
   | "pivotTotal"
   | "pivotStripe";
 
-export type SpreadsheetThemeSlotName = SpreadsheetTableSlotName | SpreadsheetPivotSlotName;
+/**
+ * Slots that style sheet blocks (`sheet.block()`): the title, the subtitle, the label and value of
+ * a field line, and the label and value of a KPI tile. Built from the theme's tokens, so a block
+ * matches the tables of its theme.
+ */
+export type SpreadsheetBlockSlotName =
+  | "blockTitle"
+  | "blockSubtitle"
+  | "blockFieldLabel"
+  | "blockFieldValue"
+  | "blockKpiLabel"
+  | "blockKpiValue";
+
+export type SpreadsheetThemeSlotName =
+  | SpreadsheetTableSlotName
+  | SpreadsheetPivotSlotName
+  | SpreadsheetBlockSlotName;
 
 /** What a pivot style can change. Excel ignores font names and sizes, number formats and alignment there. */
 export interface PivotAreaStyle {
@@ -158,7 +176,7 @@ const DEFAULT_THICK_BORDER_STYLE: BorderStyle = {
   left: { style: "medium", color: { rgb: "000000" } },
 };
 
-const DEFAULT_THEME_TOKENS: SpreadsheetThemeTokens = {
+export const DEFAULT_THEME_TOKENS: SpreadsheetThemeTokens = {
   colors: {
     titleFill: "0F172A",
     titleText: "F8FAFC",
@@ -206,11 +224,22 @@ const TABLE_SLOT_NAMES: readonly SpreadsheetTableSlotName[] = [
   "groupHeaderFiller",
   "header",
   "summary",
+  "rowGroupHeader",
+  "rowGroupSubtotal",
   "cellBase",
   "cellUnlocked",
   "cellLocked",
   "cellHidden",
   "hyperlink",
+];
+
+const BLOCK_SLOT_NAMES: readonly SpreadsheetBlockSlotName[] = [
+  "blockTitle",
+  "blockSubtitle",
+  "blockFieldLabel",
+  "blockFieldValue",
+  "blockKpiLabel",
+  "blockKpiValue",
 ];
 
 const PIVOT_SLOT_NAMES: readonly SpreadsheetPivotSlotName[] = [
@@ -222,7 +251,8 @@ const PIVOT_SLOT_NAMES: readonly SpreadsheetPivotSlotName[] = [
   "pivotStripe",
 ];
 
-type TableSlots = Record<SpreadsheetTableSlotName, CellStyle>;
+/** Slots that take a full cell style: the table slots and the block slots. */
+type TableSlots = Record<SpreadsheetTableSlotName | SpreadsheetBlockSlotName, CellStyle>;
 type PivotSlots = Record<SpreadsheetPivotSlotName, PivotAreaStyle>;
 
 /** Keeps the parts of a cell style that a pivot style can use. */
@@ -290,6 +320,19 @@ function createDefaultSlots(tokens: SpreadsheetThemeTokens): TableSlots {
       border: tokens.borders.thin,
       alignment: { vertical: "center" },
     },
+    // Label row of a `groupBy` group: the column group band's lighter fill, across the table.
+    rowGroupHeader: {
+      fill: { color: { rgb: tokens.colors.groupHeaderFillerFill } },
+      font: { bold: true, color: { rgb: tokens.colors.groupHeaderText } },
+      border: tokens.borders.thin,
+      alignment: { vertical: "center" },
+    },
+    // Subtotal rows of a group: the summary text, without the grand total's fill.
+    rowGroupSubtotal: {
+      font: { bold: true, color: { rgb: tokens.colors.summaryText } },
+      border: tokens.borders.thin,
+      alignment: { vertical: "center" },
+    },
     cellBase: {
       border: tokens.borders.thin,
       alignment: { vertical: "center" },
@@ -308,6 +351,45 @@ function createDefaultSlots(tokens: SpreadsheetThemeTokens): TableSlots {
     },
     hyperlink: {
       font: { color: { rgb: tokens.colors.hyperlink }, underline: true },
+    },
+    ...createBlockSlots(tokens),
+  };
+}
+
+/** Block slots: dark title text on the sheet, and KPI tiles in the colours of the table header. */
+export function createBlockSlots(
+  tokens: SpreadsheetThemeTokens,
+): Record<SpreadsheetBlockSlotName, CellStyle> {
+  // White sides between tiles that touch, so each KPI reads as its own tile.
+  const tileGap = { style: "medium", color: { rgb: "FFFFFF" } } as const;
+  return {
+    blockTitle: {
+      font: { bold: true, size: 16, color: { rgb: tokens.colors.titleFill } },
+      alignment: { vertical: "center", wrapText: true },
+    },
+    blockSubtitle: {
+      font: { size: 11, color: { rgb: tokens.colors.lockedText } },
+      alignment: { vertical: "center", wrapText: true },
+    },
+    blockFieldLabel: {
+      font: { bold: true, size: 10, color: { rgb: tokens.colors.lockedText } },
+      alignment: { vertical: "center" },
+    },
+    blockFieldValue: {
+      font: { size: 10, color: { rgb: tokens.colors.titleFill } },
+      alignment: { vertical: "center", wrapText: true },
+    },
+    blockKpiLabel: {
+      fill: { color: { rgb: tokens.colors.headerFill } },
+      font: { size: 9, color: { rgb: tokens.colors.headerText } },
+      border: { left: tileGap, right: tileGap },
+      alignment: { vertical: "bottom", wrapText: true },
+    },
+    blockKpiValue: {
+      fill: { color: { rgb: tokens.colors.headerFill } },
+      font: { bold: true, size: 16, color: { rgb: tokens.colors.headerText } },
+      border: { left: tileGap, right: tileGap, bottom: tileGap },
+      alignment: { vertical: "center", shrinkToFit: true },
     },
   };
 }
@@ -445,7 +527,7 @@ function resolveSlots<TTokens extends object>(
       ...resolvePivotSlots(tokens, tableSlots, pivotOverrides),
     }) as Record<SpreadsheetThemeSlotName, CellStyle>;
 
-  TABLE_SLOT_NAMES.forEach((slotName) => {
+  [...TABLE_SLOT_NAMES, ...BLOCK_SLOT_NAMES].forEach((slotName) => {
     const input = slotInputs?.[slotName];
     if (!input) {
       return;

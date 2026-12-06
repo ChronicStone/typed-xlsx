@@ -1,0 +1,45 @@
+{
+  "id": "customer-statement",
+  "domain": "finance",
+  "title": "Customer Statement of Account",
+  "description": "A statement a credit controller emails at month end: the letterhead, every invoice, payment and credit note, the balance due below the lines, and a remittance slip on a second printed page.",
+  "developerHook": "Three blocks around one table: a letterhead above, the amount due below that reads the table's totals, and a print area with a page break after the amount due, so the slip prints on its own page.",
+  "tags": ["finance", "collections", "printing"],
+  "features": [
+    "header block with logo",
+    "block below a table",
+    "print area and page break by block id",
+    "KPIs from the table's totals",
+    "row styles and conditional row styles",
+    "numbers stored as text",
+    "collector notes in Paris time (column timeZone)",
+    "rich text: bold invoice number in a note"
+  ],
+  "covers": [
+    "block-header",
+    "block-logo",
+    "block-place",
+    "kpi-formula",
+    "kpi-reduce",
+    "kpi-static",
+    "cross-summary",
+    "print-area",
+    "row-style",
+    "row-conditional",
+    "numeric-text",
+    "hex-colors",
+    "computed-excel",
+    "rich-text",
+    "time-zone"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/customer-statement.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-amber",
+    "landingEyebrow": "Sheet blocks",
+    "playgroundSummary": "Eleven ledger lines for one customer between a letterhead and the balance due. Printed, the statement fills page 1 and the remittance slip page 2; the internal notes table stays off paper."
+  }
+}

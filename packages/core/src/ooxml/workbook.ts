@@ -7,10 +7,17 @@ import { collectFutureFunctionNames, futureFunctionDefinedNames } from "./future
 import type { SheetVisibility } from "../print/types";
 import {
   assertVisibleSheet,
+  buildPrintAreaDefinedName,
   buildPrintTitlesDefinedName,
+  printTargets,
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
-import { layoutTables } from "../workbook/internal/layout";
+import { layoutSheet } from "../workbook/internal/layout";
+import {
+  createCrossTableFormulaResolver,
+  locateTables,
+  resolveCrossTableXml,
+} from "../workbook/internal/cross-table";
 import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
@@ -155,6 +162,9 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     ...plan.sheets.map((sheet) => sheet.name),
     ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
   ]);
+  const sheetLayouts = plan.sheets.map((sheet) =>
+    layoutSheet({ layout: sheet.layout, tables: sheet.tables, blocks: sheet.blocks }),
+  );
   const worksheetParts: WorkbookXmlPart[] = [];
   const tableParts: WorkbookXmlPart[] = [];
   const drawingParts: WorkbookXmlPart[] = [];
@@ -177,6 +187,18 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   let pictureIndex = 0;
   const noteAuthors = createNoteAuthors();
   const sheetNotes: WorksheetNote[][] = [];
+  const crossTables = plan.crossTables;
+  // Formulas that read report tables hold placeholders until the tables are placed.
+  const tableRefs = crossTables
+    ? (() => {
+        const locations = locateTables(sheetLayouts, sheetNames);
+        const locate = (key: number) => locations.get(crossTables.tables.get(key)!)!;
+        return {
+          formula: createCrossTableFormulaResolver(crossTables.nonce, locate),
+          xml: (xml: string) => resolveCrossTableXml(xml, crossTables.nonce, locate),
+        };
+      })()
+    : undefined;
 
   plan.sheets.forEach((sheet, sheetIndex) => {
     const serialized = serializeWorksheet(
@@ -189,6 +211,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       plan.textOverflow,
       noteAuthors,
       plan.features?.sparklines,
+      tableRefs?.formula,
     );
     const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
@@ -244,7 +267,12 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
           noteIndex,
         }),
       });
-      tableParts.push(...serialized.tableParts.map((part) => ({ path: part.path, xml: part.xml })));
+      tableParts.push(
+        ...serialized.tableParts.map((part) => ({
+          path: part.path,
+          xml: tableRefs ? tableRefs.xml(part.xml) : part.xml,
+        })),
+      );
     }
     if (drawing) {
       drawingIndex += 1;
@@ -275,13 +303,21 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   });
 
   const definedNames = plan.sheets.flatMap((sheet, sheetIndex) => {
+    const { tables: positionedTables, blocks: positionedBlocks } = sheetLayouts[sheetIndex]!;
+    const printArea = buildPrintAreaDefinedName({
+      sheetIndex,
+      worksheetName: sheetNames[sheetIndex]!,
+      print: sheet.print,
+      targets: printTargets(positionedTables, (table) => table.id, positionedBlocks),
+    });
     const printTitles = buildPrintTitlesDefinedName({
       sheetIndex,
       worksheetName: sheetNames[sheetIndex]!,
       print: sheet.print,
-      positionedTables: layoutTables({ layout: sheet.layout, tables: sheet.tables }),
+      positionedTables,
+      positionedBlocks,
     });
-    return printTitles ? [printTitles] : [];
+    return [printArea, printTitles].filter((name) => name !== undefined);
   });
   const workbookSheets: WorkbookSheetEntry[] = plan.sheets.map((sheet, sheetIndex) => ({
     name: sheetNames[sheetIndex]!,

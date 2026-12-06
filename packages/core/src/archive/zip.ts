@@ -50,7 +50,7 @@ type Crc32Update = (previous: number, bytes: Uint8Array) => number;
 
 let crc32Update: Crc32Update | undefined;
 
-// Node 20.15 and 22.2 have `zlib.crc32`, many times faster than the table; browsers do not.
+// Node (22.2+), Bun and Deno have `zlib.crc32`, many times faster than the table; browsers do not.
 function resolveCrc32Update(): Crc32Update {
   const zlib = (getBuiltinModule("node:zlib") ?? getBuiltinModule("zlib")) as
     | { crc32?: (data: Uint8Array, value?: number) => number }

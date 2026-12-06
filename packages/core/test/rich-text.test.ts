@@ -59,7 +59,7 @@ describe("rich text", () => {
     const bytes = createWorkbook()
       .sheet("Invoices")
       .table("invoices", { title, schema, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     expectRichText(unzipWorkbookEntries(bytes));
   });
 
@@ -74,7 +74,9 @@ describe("rich text", () => {
 
   it("sizes columns from the plain text", () => {
     const sheet = readWorkbookEntry(
-      unzipWorkbookEntries(createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array()),
+      unzipWorkbookEntries(
+        createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync(),
+      ),
       "xl/worksheets/sheet1.xml",
     );
     // "Overdue since 3 days" is 20 characters; the column is 20 + 5 wide, plus 2 for the default
@@ -93,14 +95,14 @@ describe("rich text", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema: long, rows: [{ n: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow("Excel allows 32,767");
     const sheet = readWorkbookEntry(
       unzipWorkbookEntries(
         createWorkbook({ textOverflow: "truncate" })
           .sheet("S")
           .table("t", { schema: long, rows: [{ n: 1 }] })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );
@@ -137,7 +139,7 @@ describe("rich text", () => {
       createWorkbook()
         .sheet("S")
         .table("t", { schema: lookalike, rows: [{ a: 1 }] })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow("got a object value");
   });
 });
@@ -187,7 +189,7 @@ describe("rich text fonts", () => {
           createWorkbook()
             .sheet("S")
             .table("t", { title: italicTitle, schema: styled, rows: styledRows })
-            .toUint8Array(),
+            .toUint8ArraySync(),
         ),
         "xl/worksheets/sheet1.xml",
       ),

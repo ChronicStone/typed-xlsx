@@ -12,6 +12,7 @@ import { TableBodyStyles } from "../styles/body";
 import { serializeCell, toCellRef } from "./cells";
 import type { SharedStringsCollector } from "./shared-strings";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
+import { numericTextRanges, writeWorksheetIgnoredErrors } from "./ignored-errors";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "./xml";
 import { getDefaultRowHeight } from "../planner/metrics";
 import {
@@ -45,7 +46,12 @@ import { writeExcelTableXml, writeWorksheetTableParts, type WorksheetTablePart }
 import { writeWorksheetDrawing } from "./drawing";
 import { createNoteAuthors, writeWorksheetLegacyDrawing, type NoteAuthors } from "./comments";
 import { positionHeaderNotes, toWorksheetNote } from "../workbook/internal/notes";
-import { writeWorksheetPrintSetup, writeWorksheetProperties } from "./print";
+import {
+  writeWorksheetPrintSetup,
+  writeWorksheetProperties,
+  writeWorksheetRowBreaks,
+} from "./print";
+import { printTargets, resolvePrintRowBreaks } from "../workbook/internal/sheet-setup";
 import { worksheetSparklineNamespaceAttributes } from "../sparkline/runtime";
 import { missingCoreFeature, type BufferedFeatures } from "../workbook/internal/features";
 import {
@@ -54,10 +60,25 @@ import {
   widenColumnForTrailer,
 } from "../workbook/internal/summaries";
 import { staticColumnNumFmt } from "../planner/metrics";
-import { resolveSummaryValue } from "../workbook/internal/summaries";
+import { normalizeSummaryInput } from "../summary/builder";
+import {
+  recordRangesBetween,
+  recordRowRanges,
+  rowGroupOutlineDepth,
+  rowGroupPageBreaks,
+  type PlannedRowGroup,
+} from "../row-groups/plan";
+import {
+  RowGroupStyles,
+  writeRowGroupHeaderCells,
+  writeRowGroupSubtotalCells,
+} from "../row-groups/write";
+import type { SummaryResolvedValue } from "../summary/runtime";
+import { lazySummaryRow, resolveSummaryValue } from "../workbook/internal/summaries";
+import { renderSheetBlocks } from "../block/render";
 import {
   assertSubRowGroupsOwnTheirRows,
-  layoutTables,
+  layoutSheet,
   positionTableMerges,
   resolveSheetViewFreezePane,
   tableBodyRowCount,
@@ -65,7 +86,7 @@ import {
   type PositionedTable,
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
-import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
+import { formulaCell, formulaCellResult, isFormulaCell, type CellData } from "../cell-data";
 import {
   createFormulaRangeStats,
   stepFormulaRangeStats,
@@ -94,17 +115,35 @@ export function serializeWorksheet(
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
   sparklines?: BufferedFeatures["sparklines"],
+  /** Fills the placeholders of formulas that read report tables (cross-table formulas). */
+  resolveTables: (formula: string, limit?: "validation") => string = (formula) => formula,
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
   const rowOutlines = new Map<number, WorksheetRowOutline>();
-  const positionedTables = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+  const sheetLayout = layoutSheet({
+    layout: sheet.layout,
+    tables: sheet.tables,
+    blocks: sheet.blocks,
+  });
+  const positionedTables = sheetLayout.tables;
   assertSubRowGroupsOwnTheirRows(
     worksheetName,
     positionedTables,
     (table) => table.id,
-    (table) => table.subRowGroups !== undefined,
+    (table) =>
+      table.rowGroups
+        ? "groups its rows (groupBy)"
+        : table.subRowGroups !== undefined && "groups its sub-rows",
+    sheetLayout.blocks,
   );
+  const renderedBlocks = renderSheetBlocks({
+    blocks: sheetLayout.blocks,
+    resolveFormula: (formula) => resolveTables(formula),
+    styles,
+    sharedStrings,
+    textOverflow,
+  });
   const merges: PositionedMergeRange[] = [];
   const autoFilter = resolveSheetAutoFilter(positionedTables);
   const tableParts = buildWorksheetTableParts(positionedTables, startingTableIndex, textOverflow);
@@ -115,11 +154,24 @@ export function serializeWorksheet(
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
     ),
   );
+  const ignoredErrors = positionedTables.flatMap((positioned) =>
+    numericTextRanges({
+      columns: positioned.table.planner.columns,
+      numericTextColumns: positioned.table.planner.stats.numericTextColumns,
+      bodyStartRow: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+      bodyRowCount: positioned.table.planner.rows.length,
+      columnOffset: positioned.columnOffset,
+      ...(positioned.table.rowGroups
+        ? { recordRanges: recordRowRanges(positioned.table.planner.rows) }
+        : {}),
+    }),
+  );
   const dataValidations = positionedTables.flatMap((positioned) =>
     buildPositionedDataValidations(
       positioned.table.dataValidations,
       positioned.columnOffset,
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+      positioned.table.crossTables ? resolveTables : undefined,
     ),
   );
   const hyperlinks = positionedTables.flatMap((positioned) =>
@@ -154,13 +206,16 @@ export function serializeWorksheet(
       ),
     ];
   });
-  const images = positionedTables.flatMap((positioned) =>
-    buildPositionedImages(
-      positioned.table.images ?? [],
-      positioned.columnOffset,
-      positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+  const images = [
+    ...renderedBlocks.images,
+    ...positionedTables.flatMap((positioned) =>
+      buildPositionedImages(
+        positioned.table.images ?? [],
+        positioned.columnOffset,
+        positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+      ),
     ),
-  );
+  ];
   if (
     !sparklines &&
     positionedTables.some((positioned) =>
@@ -180,6 +235,23 @@ export function serializeWorksheet(
             getReportChrome(positioned.table).bodyRowOffset +
             positioned.table.planner.rows.length -
             1,
+          ...(positioned.table.rowGroups
+            ? {
+                rowRanges: recordRowRanges(positioned.table.planner.rows).map(
+                  ([start, end]) =>
+                    [
+                      positioned.rowOffset +
+                        getReportChrome(positioned.table).bodyRowOffset +
+                        start -
+                        1,
+                      positioned.rowOffset +
+                        getReportChrome(positioned.table).bodyRowOffset +
+                        end -
+                        1,
+                    ] as const,
+                ),
+              }
+            : {}),
           columnOffset: positioned.columnOffset,
           sheetName: worksheetName,
           defaults: positioned.table.defaults?.sparkline,
@@ -197,6 +269,7 @@ export function serializeWorksheet(
       styles,
       conditionalFormatting,
       textOverflow,
+      positioned.table.crossTables ? resolveTables : undefined,
     );
     if (chrome.titleMerge) {
       merges.push({
@@ -217,10 +290,19 @@ export function serializeWorksheet(
     merges.push(...positionTableMerges(positioned));
   }
 
-  for (const [rowIndex, cells] of extras?.cells ?? []) {
+  for (const [rowIndex, cells] of [...renderedBlocks.cells, ...(extras?.cells ?? [])]) {
     rowMap.unorderedRows.add(rowIndex);
     rowMap.set(rowIndex, [...(rowMap.get(rowIndex) ?? []), ...cells]);
   }
+  for (const [rowIndex, height] of renderedBlocks.rowHeights) {
+    raiseRowHeight(rowHeights, rowIndex, height);
+    // A logo row or the gap above KPI tiles has no cells, but still needs its height.
+    if (!rowMap.has(rowIndex)) {
+      rowMap.unorderedRows.add(rowIndex);
+      rowMap.set(rowIndex, []);
+    }
+  }
+  merges.push(...renderedBlocks.merges);
 
   const sortedRows = [...rowMap.entries()].sort(([left], [right]) => left - right);
   const rowNodes = sortedRows.map(([rowIndex, cells]) =>
@@ -231,11 +313,24 @@ export function serializeWorksheet(
       rowOutlines.get(rowIndex),
     ),
   );
-  const groupsRows = sheet.tables.some((table) => table.subRowGroups);
+  const groupsRows = sheet.tables.some((table) => table.subRowGroups || table.rowGroups);
+  const outlineDepth = Math.max(
+    0,
+    ...sheet.tables.map((table) =>
+      table.rowGroups
+        ? rowGroupOutlineDepth(table.rowGroups.length, table.subRowGroups !== undefined)
+        : table.subRowGroups
+          ? 1
+          : 0,
+    ),
+  );
   const endRow = sortedRows.length > 0 ? sortedRows[sortedRows.length - 1]![0] : 0;
-  const endCol = positionedTables.reduce((max, positioned) => {
-    return Math.max(max, positioned.columnOffset + positioned.width - 1);
-  }, extras?.lastCol ?? 0);
+  const endCol = positionedTables.reduce(
+    (max, positioned) => {
+      return Math.max(max, positioned.columnOffset + positioned.width - 1);
+    },
+    Math.max(extras?.lastCol ?? 0, renderedBlocks.lastCol),
+  );
 
   const dataBarExtension = writeWorksheetConditionalFormattingExtension(
     conditionalFormatting,
@@ -260,9 +355,12 @@ export function serializeWorksheet(
           ref: `A1:${endCol >= 0 ? toWorksheetCol(endCol) : "A"}${endRow + 1}`,
         }),
         writeWorksheetViews(resolveSheetViewFreezePane(sheet.view, positionedTables)),
-        writeWorksheetFormatProperties(groupsRows ? 1 : 0),
+        writeWorksheetFormatProperties(outlineDepth),
         writeWorksheetColumns(
-          mergeWorksheetColumns(buildWorksheetColumns(positionedTables), extras),
+          mergeWorksheetColumns(
+            [...buildWorksheetColumns(positionedTables), ...renderedBlocks.columns],
+            extras,
+          ),
         ),
         xmlElement("sheetData", undefined, rowNodes),
         writeWorksheetProtection(sheet.protection),
@@ -272,6 +370,23 @@ export function serializeWorksheet(
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
         writeWorksheetPrintSetup(sheet.print),
+        writeWorksheetRowBreaks(
+          resolvePrintRowBreaks({
+            worksheetName,
+            print: sheet.print,
+            targets: printTargets(positionedTables, (table) => table.id, sheetLayout.blocks),
+            groupBreaks: positionedTables.flatMap((positioned) =>
+              positioned.table.rowGroups
+                ? rowGroupPageBreaks(
+                    positioned.table.planner.rows,
+                    positioned.table.rowGroups,
+                    positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+                  )
+                : [],
+            ),
+          }),
+        ),
+        writeWorksheetIgnoredErrors(ignoredErrors),
         writeWorksheetDrawing(
           images.length > 0 || (sheet.charts?.length ?? 0) > 0 ? "rIdDrawing1" : undefined,
         ),
@@ -416,6 +531,7 @@ function writeTableIntoRowMap(
   styles: StylesCollector,
   conditionalFormatting: BufferedTablePlan<any>["conditionalFormatting"],
   textOverflow: TextOverflowPolicy | undefined,
+  resolveTables: ((formula: string) => string) | undefined,
 ) {
   const { table, rowOffset, columnOffset } = positioned;
   const reportChrome = getReportChrome(table);
@@ -519,16 +635,87 @@ function writeTableIntoRowMap(
     table.planner.columns.map((column) => column.id),
   );
 
+  const bodyStartRow = rowOffset + reportChrome.bodyRowOffset;
+  const rowGroupStyles = table.rowGroups
+    ? new RowGroupStyles(styles, table.defaults, table.rowGroups)
+    : undefined;
+  // Detail values of a group's column, folded once per group, for stored subtotal values.
+  const groupRangeStats = new Map<object, Map<number, FormulaRangeStats>>();
+  const groupColumnStats = (group: PlannedRowGroup) => (columnIndex: number) => {
+    let byColumn = groupRangeStats.get(group);
+    if (!byColumn) groupRangeStats.set(group, (byColumn = new Map()));
+    let stats = byColumn.get(columnIndex);
+    if (!stats) {
+      stats = createFormulaRangeStats();
+      for (let index = group.contentStart; index <= group.contentEnd; index += 1) {
+        const row = table.planner.rows[index]!;
+        if (!row.group) stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+      }
+      byColumn.set(columnIndex, stats);
+    }
+    return stats;
+  };
+  const groupColumns = table.planner.columns.map((column) => ({
+    id: column.id,
+    hidden: column.hidden,
+    summary: normalizeSummaryInput(column.summary),
+  }));
+
   table.planner.rows.forEach((row, rowIndex) => {
-    const sheetRowIndex = rowOffset + reportChrome.bodyRowOffset + rowIndex;
+    const sheetRowIndex = bodyStartRow + rowIndex;
     const bodyRowHeight = Math.max(row.height, table.defaults?.rowHeight ?? 0);
     raiseRowHeight(rowHeights, sheetRowIndex, bodyRowHeight);
-    const outline = resolveSubRowOutline(
-      table.subRowGroups,
-      row.physicalRowIndex - row.logicalRowStartIndex,
-      row.logicalRowHeight,
-    );
+    const outline =
+      row.outline ??
+      resolveSubRowOutline(
+        table.subRowGroups,
+        row.physicalRowIndex - row.logicalRowStartIndex,
+        row.logicalRowHeight,
+      );
     if (outline) rowOutlines.set(sheetRowIndex, outline);
+    if (row.group) {
+      const group = row.group.group;
+      writeCells(
+        rowMap,
+        sheetRowIndex,
+        row.group.kind === "header"
+          ? writeRowGroupHeaderCells({
+              group,
+              columns: groupColumns,
+              row: sheetRowIndex,
+              columnOffset,
+              styles: rowGroupStyles!,
+              sharedStrings,
+              textOverflow,
+            })
+          : writeRowGroupSubtotalCells({
+              group,
+              summaryIndex: row.group.summaryIndex!,
+              columns: groupColumns,
+              row: sheetRowIndex,
+              startRow: bodyStartRow + group.contentStart,
+              endRow: bodyStartRow + group.contentEnd,
+              columnOffset,
+              styles: rowGroupStyles!,
+              sharedStrings,
+              textOverflow,
+              rangeStats: table.storeFormulaValues ? groupColumnStats(group) : undefined,
+              records: () =>
+                recordRangesBetween(
+                  table.planner.rows,
+                  group.contentStart,
+                  group.contentEnd,
+                  bodyStartRow,
+                ),
+              conditionalFormatting: (blocks, cellRow, column) =>
+                conditionalFormatting?.push(
+                  ...materializeSummaryConditionalFormatting(blocks, toCellRef(cellRow, column)),
+                ),
+              ...(table.crossTables ? { tables: table.crossTables } : {}),
+            }),
+      );
+      return;
+    }
     writeCells(
       rowMap,
       sheetRowIndex,
@@ -538,10 +725,13 @@ function writeTableIntoRowMap(
           columnOffset + columnIndex,
           isFormulaCell(cell.value)
             ? formulaCell(
-                shiftFormulaA1Refs(
-                  cell.value.formula,
-                  rowOffset + reportChrome.bodyRowOffset - 1,
-                  columnOffset,
+                withTables(
+                  resolveTables,
+                  shiftFormulaA1Refs(
+                    cell.value.formula,
+                    rowOffset + reportChrome.bodyRowOffset - 1,
+                    columnOffset,
+                  ),
                 ),
                 formulaCellResult(cell.value),
               )
@@ -569,7 +759,7 @@ function writeTableIntoRowMap(
     if (!stats) {
       stats = createFormulaRangeStats();
       for (const row of table.planner.rows) {
-        stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
+        if (!row.group) stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
       }
       rangeStatsByColumn.set(columnIndex, stats);
     }
@@ -580,6 +770,56 @@ function writeTableIntoRowMap(
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     const summariesByColumn = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
+    const summaryRowRefs = {
+      row: worksheetRowIndex,
+      column: (columnId: string) => {
+        const index = table.planner.columns.findIndex((candidate) => candidate.id === columnId);
+        return index >= 0 && summariesByColumn.has(columnId) ? columnOffset + index : undefined;
+      },
+      value: (columnId: string): CellData | undefined =>
+        summaryValueOf(columnId) as CellData | undefined,
+    };
+    const summaryValueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+      const columnIndex = table.planner.columns.findIndex((candidate) => candidate.id === columnId);
+      const column = table.planner.columns[columnIndex];
+      const summary = summariesByColumn.get(columnId);
+      if (!column || !summary) return undefined;
+      return resolveSummaryValue({
+        definition: column.summary?.[summary.summaryIndex]!,
+        value: summary.value,
+        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+        rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
+        formulaContext: {
+          startRow: rowOffset + reportChrome.bodyRowOffset,
+          endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
+          column: columnOffset + columnIndex,
+          ...(table.rowGroups
+            ? {
+                subtotal: {
+                  rangeHasSubtotals: table.rowGroups.some((level) => level.subtotals),
+                },
+              }
+            : {}),
+          logicalRows: table.planner.rows
+            .filter(
+              (row, index, rows) =>
+                !row.group &&
+                (index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex),
+            )
+            .map((row) => ({
+              startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
+              endRow:
+                rowOffset +
+                reportChrome.bodyRowOffset +
+                row.logicalRowStartIndex +
+                row.logicalRowHeight -
+                1,
+            })),
+          summaryRow: summaryRowRefs,
+          ...(table.crossTables ? { tables: table.crossTables } : {}),
+        },
+      });
+    });
     writeCells(
       rowMap,
       worksheetRowIndex,
@@ -589,31 +829,7 @@ function writeTableIntoRowMap(
           return [];
         }
 
-        const value = resolveSummaryValue({
-          definition: column.summary?.[summary.summaryIndex]!,
-          value: summary.value,
-          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-          rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
-          formulaContext: {
-            startRow: rowOffset + reportChrome.bodyRowOffset,
-            endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
-            column: columnOffset + columnIndex,
-            logicalRows: table.planner.rows
-              .filter(
-                (row, index, rows) =>
-                  index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex,
-              )
-              .map((row) => ({
-                startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
-                endRow:
-                  rowOffset +
-                  reportChrome.bodyRowOffset +
-                  row.logicalRowStartIndex +
-                  row.logicalRowHeight -
-                  1,
-              })),
-          },
-        });
+        const value = summaryValueOf(column.id)!;
         const style = summary.unstyled
           ? undefined
           : withTableCellPadding(
@@ -631,7 +847,9 @@ function writeTableIntoRowMap(
           serializeCell(
             worksheetRowIndex,
             columnOffset + columnIndex,
-            value,
+            resolveTables && isFormulaCell(value)
+              ? formulaCell(resolveTables(value.formula), formulaCellResult(value))
+              : value,
             sharedStrings,
             style ? styles.addStyle(style) : undefined,
             undefined,
@@ -813,6 +1031,7 @@ function buildPositionedDataValidations(
   blocks: BufferedTablePlan<any>["dataValidations"] | undefined,
   columnOffset: number,
   rowOffset: number,
+  resolveTables?: (formula: string, limit?: "validation") => string,
 ) {
   if (!blocks || blocks.length === 0) {
     return [];
@@ -823,10 +1042,29 @@ function buildPositionedDataValidations(
     return {
       ...block,
       ref,
-      formula1: resolveRelativeRefs(block.formula1, ref, columnOffset),
-      formula2: resolveRelativeRefs(block.formula2, ref, columnOffset),
+      formula1: withTables(
+        resolveTables,
+        resolveRelativeRefs(block.formula1, ref, columnOffset),
+        "validation",
+      ),
+      formula2: withTables(
+        resolveTables,
+        resolveRelativeRefs(block.formula2, ref, columnOffset),
+        "validation",
+      ),
     };
   });
+}
+
+/** `formula` with its cross-table placeholders filled, when the table reads other tables. */
+function withTables<TFormula extends string | undefined>(
+  resolveTables: ((formula: string, limit?: "validation") => string) | undefined,
+  formula: TFormula,
+  limit?: "validation",
+): TFormula {
+  return (
+    resolveTables && formula !== undefined ? resolveTables(formula, limit) : formula
+  ) as TFormula;
 }
 
 /**

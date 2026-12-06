@@ -1,15 +1,12 @@
+import { assertColumnWidths } from "../workbook/internal/limits";
 import type { TimeZone } from "../time-zone";
 import type { HeaderNoteInput, NoteInput } from "../notes/types";
 import type { RichText } from "../rich-text";
-import {
-  resolveAccessor,
-  type Accessor,
-  type AccessorContext,
-  type AccessorValue,
-} from "../core/accessor";
+import { resolveAccessor, type Accessor, type AccessorValue } from "../core/accessor";
 import type { Path } from "../core/path";
 import type {
   AllowedKeys,
+  CheckColors,
   ErrorMessage,
   JoinUnion,
   OptionKeys,
@@ -24,6 +21,8 @@ import {
   assertVisualFormatOptions,
   type ColorScaleOptions,
   type DataBarOptions,
+  type IconSetInput,
+  type IconSetName,
 } from "../styles/visual-formats";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
@@ -48,6 +47,8 @@ import type {
   ImageUrlSourceValue,
 } from "../image/types";
 import { normalizeSummaryInput } from "../summary/builder";
+import type { FormulaTables, NoFormulaTables } from "../formula/tables";
+import type { ChartTableShapeOf } from "../chart/types";
 import type { SummaryInput } from "../summary/builder";
 import type {
   FormulaCondition,
@@ -70,16 +71,18 @@ export type SchemaTextContext<TContext extends SchemaContext = SchemaContext> = 
   ctx: TContext;
 };
 
-type RowBoundContext<T extends object, TExtra extends object> = T & TExtra;
+/**
+ * The argument of a `style`, `format`, `transform`, hyperlink or note callback: the row's fields,
+ * then `row`, `ctx`, `rowIndex` and the callback's own keys, which win over a row field with the
+ * same name, as they do at runtime.
+ */
+type RowBoundContext<T extends object, TExtra extends object> = {
+  [K in keyof T as K extends keyof TExtra ? never : K]: T[K];
+} & TExtra;
 
 export interface StructureConditionDefinition<TContext extends SchemaContext = SchemaContext> {
   ({ ctx }: { ctx: TContext }): boolean;
 }
-
-export type RowAccessorContext<
-  T extends object,
-  TContext extends SchemaContext = SchemaContext,
-> = RowBoundContext<T, AccessorContext<T, TContext>>;
 
 export interface RowTransformContext<
   T extends object,
@@ -159,12 +162,15 @@ export type FormulaFn<
   TContext extends SchemaContext = SchemaContext,
   TBooleanColumnId extends TPrevColumnId = never,
   TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
+  TTables = NoFormulaTables,
 > = (context: {
   row: TRowContext;
   refs: FormulaColumnRefs<TPrevColumnId, TGroupId | TDynamicId, TBooleanColumnId> &
     FormulaRefs<TPrevColumnId, TGroupId, TDynamicId, TBooleanColumnId>;
   fx: FormulaFunctions<TPrevColumnId, TGroupId | TDynamicId>;
   ctx: TContext;
+  /** The tables the schema declared with `.uses()`, bound to tables of the workbook. */
+  tables: FormulaTables<TTables, TPrevColumnId, TGroupId | TDynamicId>;
 }) => FormulaValue<TPrevColumnId, TGroupId | TDynamicId>;
 
 export type TransformFn<
@@ -181,6 +187,39 @@ export type StyleFn<T extends object, TContext extends SchemaContext = SchemaCon
   context: BoundRowStyleContext<T, TContext>,
 ) => CellStyle | undefined;
 
+/**
+ * Style for whole body rows, set once per schema with `.rows()`. Title, header and summary rows
+ * are not covered.
+ */
+export interface SchemaRowsDefinition<
+  T extends object,
+  TContext extends SchemaContext = SchemaContext,
+  TColumnId extends string = string,
+  TScopeId extends string = string,
+> {
+  /**
+   * Style of every cell in the row, computed when the file is built: a fixed style, or one per row
+   * from the same arguments as a column's `style`. A column's own `style` and `format` win over it,
+   * property by property, so a money format survives a row fill.
+   */
+  style?: CellStyle | StyleFn<T, TContext>;
+  /**
+   * Rules Excel evaluates live, written once for the whole table: a reference such as
+   * `refs.column("status")` is fixed on its column and moves with the row (`$B2`). A column's own
+   * `conditionalStyle` wins over these rules.
+   */
+  conditionalStyle?: ConditionalStyleInput<TColumnId, TScopeId>;
+}
+
+/** `.rows()` as stored on a built schema. */
+export interface ResolvedSchemaRows<
+  T extends object,
+  TContext extends SchemaContext = SchemaContext,
+> {
+  style?: CellStyle | StyleFn<T, TContext>;
+  conditionalStyle?: ConditionalStyleRule<string, string>[];
+}
+
 type FormulaLikeReference<TCurrentColumnId extends string, TColumnId extends string> =
   | TColumnId
   | TCurrentColumnId;
@@ -191,7 +230,7 @@ type FormulaLikeReference<TCurrentColumnId extends string, TColumnId extends str
  * - `"auto"` (default): a worksheet hyperlink while the sheet holds fewer than 65,530 of them
  *   (Excel's limit), then a `HYPERLINK()` formula cell.
  * - `"link"`: always a worksheet hyperlink; throws past 65,530 on one sheet.
- * - `"formula"`: always a `HYPERLINK("<target>", <value>)` formula cell, with no limit. A formula
+ * - `"formula"`: always a `HYPERLINK("<target>", <value>)` formula cell, with no count limit; its target must fit HYPERLINK()'s 255 characters. A formula
  *   link has no tooltip and shows rich text as plain text.
  */
 export type HyperlinkMode = "auto" | "link" | "formula";
@@ -390,6 +429,31 @@ type WithColumnValue<TColumnValues, TId extends string, TValue> = TColumnValues 
 
 type EmptyColumnValues = Record<never, never>;
 
+/**
+ * Where a column is shown, relative to a column, group or dynamic block declared before it at the
+ * same level. It is still declared, and computed, after the columns its formula reads.
+ */
+export type ColumnPlacement<TId extends string = string> =
+  | { before: TId; after?: never }
+  | { after: TId; before?: never };
+
+/**
+ * The tables a schema reads (`.uses()`) ride along in its column values under this key, which no
+ * column id can take. A schema that reads none keeps the exact types it had. A plain key rather
+ * than a symbol: code that exports such a schema can emit declarations for it.
+ */
+type WithTables<TColumnValues, TTables> = TColumnValues & {
+  readonly "~tables"?: TTables;
+};
+/** The tables of a schema's column values: `{}` when it reads none. */
+type TablesOfValues<TColumnValues> = TColumnValues extends {
+  readonly "~tables"?: infer TTables;
+}
+  ? unknown extends TTables
+    ? NoFormulaTables
+    : Exclude<TTables, undefined>
+  : NoFormulaTables;
+
 export interface ColumnDefinition<
   T extends object,
   TContext extends SchemaContext = SchemaContext,
@@ -400,6 +464,7 @@ export interface ColumnDefinition<
   TGroupId extends string = never,
   TDynamicId extends string = never,
   TReference extends string = TPrevColumnId,
+  TTables = NoFormulaTables,
 > extends BaseSchemaNodeDefinition<T, TContext> {
   kind?: "column";
   type?: ColumnRendererType;
@@ -421,15 +486,33 @@ export interface ColumnDefinition<
    * scales). Numeric columns only. Summary and totals rows are not covered.
    */
   colorScale?: ColorScaleOptions;
-  validation?: ValidationInput<TReference, TGroupId | TDynamicId, SchemaTextContext<TContext>>;
+  /**
+   * An icon in each body cell, chosen by the cell's value (Excel's icon sets). Numeric columns only.
+   * Summary and totals rows are not covered.
+   */
+  iconSet?: IconSetInput;
+  validation?: ValidationInput<
+    TReference,
+    TGroupId | TDynamicId,
+    SchemaTextContext<TContext>,
+    TTables
+  >;
   sparkline?: SparklineInput<TPrevColumnId, TGroupId, TDynamicId>;
   headerStyle?: CellStyle;
   width?: number;
   autoWidth?: boolean;
   minWidth?: number;
   maxWidth?: number;
-  summary?: SummaryInput<T, TContext>;
-  formula?: FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext>;
+  summary?: SummaryInput<T, TContext, TPrevColumnId, TTables>;
+  formula?: FormulaFn<
+    TPrevColumnId,
+    TGroupId,
+    TDynamicId,
+    TContext,
+    never,
+    FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
+    TTables
+  >;
   expansion?: ColumnExpansion;
   totalsRow?: ExcelTableTotalsRowDefinition<TContext>;
   /**
@@ -449,6 +532,18 @@ export interface ColumnDefinition<
    * and pivots read them, and the reader can unhide it.
    */
   hidden?: boolean;
+  /**
+   * Shows the column before or after a column, group or dynamic block declared earlier at the same
+   * level, such as a total placed before the columns it adds up. Formulas still read columns
+   * declared before this one; their references point at the final positions.
+   */
+  place?: ColumnPlacement<TPrevColumnId | TGroupId | TDynamicId | (string & {})>;
+  /**
+   * Keeps Excel's "number stored as text" warning (the green triangle) on this column's text cells
+   * that look like numbers. By default typed-xlsx turns it off for them, since text such as a
+   * postcode or a SKU is text on purpose.
+   */
+  errorIndicator?: boolean;
 }
 
 type AccessorColumnInput<
@@ -481,8 +576,9 @@ type FormulaFnArgs<
   TContext extends SchemaContext,
   TBooleanColumnId extends TPrevColumnId,
   TRowContext = FormulaRowContext<TPrevColumnId, TGroupId | TDynamicId>,
+  TTables = NoFormulaTables,
 > = Parameters<
-  FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId, TRowContext>
+  FormulaFn<TPrevColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId, TRowContext, TTables>
 >[0];
 
 type SparklineRendererColumnInput<
@@ -549,6 +645,7 @@ type BaseImageColumnInput<
   | "colorScale"
   | "conditionalStyle"
   | "dataBar"
+  | "iconSet"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -571,6 +668,7 @@ type BaseImageColumnInput<
   colorScale?: never;
   conditionalStyle?: never;
   dataBar?: never;
+  iconSet?: never;
   defaultValue?: never;
   expansion?: never;
   formula?: never;
@@ -907,7 +1005,11 @@ type ValidateColumnKeys<TDef, TKeys, TOptions, TAccessorChecks> = {
             // and the error lands on `accessor` even when TypeScript can't tell which shape
             // to explain it with (a definition without `type`).
             TAccessorChecks[ColumnKindOf<TDef> & keyof TAccessorChecks]
-          : unknown
+          : K extends "style" | "headerStyle" | "dataBar" | "colorScale"
+            ? CheckColors<TDef[K]>
+            : K extends "iconSet"
+              ? CheckIconSetSteps<TDef[K]>
+              : unknown
         : ErrorMessage<`'${K & string}' is not an option of ${ColumnKindLabel<ColumnKindOf<TDef>>}columns. Options: ${JoinUnion<TOptions[ColumnKindOf<TDef> & keyof TOptions]>}`>
       : unknown;
 };
@@ -935,6 +1037,7 @@ type ReportColumnInputs<
   TTransformed,
   TDefault,
   TResult,
+  TTables = NoFormulaTables,
 > = {
   // Value and formula shapes are built from `ColumnDefinition` in one `Omit`: every column builds
   // them, and an `Omit` of an `Omit` doubled the mapped types created per column.
@@ -946,7 +1049,8 @@ type ReportColumnInputs<
       TColumnId,
       TGroupId,
       TDynamicId,
-      FormulaLikeReference<TId, TColumnId>
+      FormulaLikeReference<TId, TColumnId>,
+      TTables
     >,
     ValueColumnOmittedKeys
   > & {
@@ -965,19 +1069,28 @@ type ReportColumnInputs<
       TColumnId,
       TGroupId,
       TDynamicId,
-      FormulaLikeReference<TId, TColumnId>
+      FormulaLikeReference<TId, TColumnId>,
+      TTables
     >,
     FormulaColumnOmittedKeys
   > & {
     type?: never;
     accessor?: never;
     formula: (
-      context: FormulaFnArgs<TColumnId, TGroupId, TDynamicId, TContext, TBooleanColumnId>,
+      context: FormulaFnArgs<
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TContext,
+        TBooleanColumnId,
+        FormulaRowContext<TColumnId, TGroupId | TDynamicId>,
+        TTables
+      >,
     ) => TResult;
   };
   sparkline: Omit<
     SparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "transform" | "formula" | "dataBar" | "colorScale"
+    "accessor" | "transform" | "formula" | "dataBar" | "colorScale" | "iconSet" | "errorIndicator"
   >;
   badge: Omit<
     AccessorColumnInput<
@@ -992,7 +1105,7 @@ type ReportColumnInputs<
       CellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "transform" | "dataBar" | "colorScale"
+    "formula" | "transform" | "dataBar" | "colorScale" | "iconSet"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -1006,7 +1119,14 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
+    | "formula"
+    | "format"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
+    | "errorIndicator"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1055,7 +1175,7 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink" | "dataBar" | "colorScale"
+    "transform" | "formula" | "hyperlink" | "dataBar" | "colorScale" | "iconSet"
   > & {
     // Typed from `TAccessor` itself, like the value shape's `transform`.
     transform?: (
@@ -1095,6 +1215,7 @@ type ValueColumnOmittedKeys =
   | "defaultValue"
   | "formula";
 type FormulaColumnOmittedKeys =
+  | "errorIndicator"
   | "id"
   | "accessor"
   | "image"
@@ -1109,8 +1230,10 @@ type FormulaColumnOmittedKeys =
  */
 type ImageColumnRejectedKeys =
   | "colorScale"
+  | "errorIndicator"
   | "conditionalStyle"
   | "dataBar"
+  | "iconSet"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -1139,6 +1262,7 @@ type ExcelTableColumnInputs<
   TTransformed,
   TDefault,
   TResult,
+  TTables = NoFormulaTables,
 > = {
   value: Omit<
     ColumnDefinition<
@@ -1148,7 +1272,8 @@ type ExcelTableColumnInputs<
       TColumnId,
       TGroupId,
       TDynamicId,
-      FormulaLikeReference<TId, TColumnId>
+      FormulaLikeReference<TId, TColumnId>,
+      TTables
     >,
     ValueColumnOmittedKeys | "summary"
   > & {
@@ -1167,7 +1292,8 @@ type ExcelTableColumnInputs<
       TColumnId,
       TGroupId,
       TDynamicId,
-      FormulaLikeReference<TId, TColumnId>
+      FormulaLikeReference<TId, TColumnId>,
+      TTables
     >,
     FormulaColumnOmittedKeys | "defaultValue" | "summary"
   > & {
@@ -1180,13 +1306,22 @@ type ExcelTableColumnInputs<
         TDynamicId,
         TContext,
         TBooleanColumnId,
-        FormulaScalarRowContext<TColumnId, TGroupId | TDynamicId>
+        FormulaScalarRowContext<TColumnId, TGroupId | TDynamicId>,
+        TTables
       >,
     ) => TResult;
   };
   sparkline: Omit<
     ExcelTableSparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "defaultValue" | "formula" | "summary" | "transform" | "dataBar" | "colorScale"
+    | "accessor"
+    | "defaultValue"
+    | "formula"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
+    | "errorIndicator"
   >;
   badge: Omit<
     ExcelTableAccessorColumnInput<
@@ -1201,7 +1336,7 @@ type ExcelTableColumnInputs<
       PrimitiveCellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "summary" | "transform" | "dataBar" | "colorScale"
+    "formula" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -1215,7 +1350,14 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
+    | "formula"
+    | "format"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
+    | "errorIndicator"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1264,7 +1406,7 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink" | "summary" | "dataBar" | "colorScale"
+    "transform" | "formula" | "hyperlink" | "summary" | "dataBar" | "colorScale" | "iconSet"
   > & {
     transform?: (
       context: RowTransformContext<T, AccessorValue<T, TAccessor>, TContext>,
@@ -1281,7 +1423,7 @@ type ExcelTableColumnInputs<
 type AccessorInputOf<T extends object, TAccessor, TContext> = [TAccessor] extends [never]
   ? // Any string rather than every field: the key check validates the field and offers the
     // names, and a union of every field here cost a pass over the row type per column.
-    (string & {}) | ((context: T & AccessorContext<T, TContext>, ctx: TContext) => unknown)
+    (string & {}) | ((row: T, ctx: TContext) => unknown)
   : // Any string too: the key check reports a wrong field, and a literal here would combine with
     // its message into `never`, which collapses the whole definition.
     TAccessor | (string & {});
@@ -1445,17 +1587,79 @@ type NonNumericKind<TValue> = [TValue] extends [string]
  * `dataBar` and `colorScale` shade a cell by its number, so they are only offered on columns whose
  * cells hold numbers (`null` and `undefined` allowed). The error sits on the key at fault.
  */
-type NumericVisualCheck<TDef, TValue> = TDef extends { dataBar: unknown } | { colorScale: unknown }
+type NumericVisualCheck<TDef, TValue> = TDef extends
+  | { dataBar: unknown }
+  | { colorScale: unknown }
+  | { iconSet: unknown }
   ? [Exclude<TValue, null | undefined>] extends [never]
     ? unknown
     : [Exclude<TValue, null | undefined>] extends [number]
       ? unknown
       : {
           [
-            K in keyof TDef & ("dataBar" | "colorScale")
+            K in keyof TDef & ("dataBar" | "colorScale" | "iconSet")
           ]: ErrorMessage<`'${K & string}' needs a numeric column, and this column's cells hold ${NonNumericKind<Exclude<TValue, null | undefined>>}. Use it on a number column, or convert the value in the accessor or transform`>;
         }
   : unknown;
+
+/** Icons in a set, read from its name (`"3-arrows"` has 3). */
+type IconCount<TIcons> = TIcons extends `${infer TCount extends 3 | 4 | 5}-${string}`
+  ? TCount
+  : never;
+type StepCount<TCount> = TCount extends 3 ? 2 : TCount extends 4 ? 3 : TCount extends 5 ? 4 : never;
+
+/**
+ * Checks an `iconSet` on its keys: a set Excel has, `steps` with one entry fewer than the set has
+ * icons (reported on `icons`), and steps for `unit: "number"`.
+ */
+type CheckIconSetSteps<TIconSet> = TIconSet extends { readonly icons: infer TIcons extends string }
+  ? string extends TIcons
+    ? unknown
+    : TIcons extends IconSetName
+      ? TIconSet extends { readonly steps: infer TSteps extends readonly unknown[] }
+        ? TSteps["length"] extends StepCount<IconCount<TIcons>>
+          ? unknown
+          : // On \`icons\`: a message on an array key would be reported once per step.
+            {
+              icons: ErrorMessage<`'${TIcons}' has ${IconCount<TIcons>} icons, so steps takes ${StepCount<IconCount<TIcons>>} values (where each icon after the first starts), not ${TSteps["length"]}`>;
+            }
+        : TIconSet extends { readonly unit: "number" }
+          ? {
+              unit: ErrorMessage<`unit "number" reads steps as cell values: give steps, or use "percent" or "percentile" for Excel's even split`>;
+            }
+          : unknown
+      : {
+          icons: ErrorMessage<`'${TIcons}' is not an Excel icon set. Sets: ${JoinUnion<IconSetName>}`>;
+        }
+  : unknown;
+
+/**
+ * `place` names a column, group or dynamic block declared before this column. An unknown id gets a
+ * message on the key, listing the ids declared so far.
+ */
+type PlaceCheck<TDef, TIds extends string> = TDef extends { place: infer TPlace }
+  ? TPlace extends { before: infer TTarget extends string }
+    ? PlaceTargetCheck<TTarget, TIds, "before">
+    : TPlace extends { after: infer TTarget extends string }
+      ? PlaceTargetCheck<TTarget, TIds, "after">
+      : unknown
+  : unknown;
+
+type PlaceTargetCheck<
+  TTarget extends string,
+  TIds extends string,
+  TSide extends string,
+> = string extends TTarget
+  ? unknown
+  : [TTarget] extends [TIds]
+    ? unknown
+    : {
+        place: {
+          [
+            K in TSide
+          ]: ErrorMessage<`'${TTarget}' is not a column, group or dynamic block declared before this column. Declared: ${JoinUnion<TIds>}`>;
+        };
+      };
 
 /** Value a column writes into its cells, by column kind. */
 type ColumnValueOf<
@@ -1479,11 +1683,21 @@ type ColumnValueOfKind<
   ? FormulaColumnValue<TResult>
   : TKind extends "checkbox"
     ? boolean
-    : TKind extends "image" | "image-url" | "sparkline"
-      ? never
-      : TKind extends "badge"
-        ? ColumnCellValue<AccessorValue<T, TAccessor>>
-        : AccessorColumnValue<AccessorValue<T, TAccessor>, TTransformed, TDefault>;
+    : TKind extends "sparkline"
+      ? SparklineColumnValue
+      : TKind extends "image" | "image-url"
+        ? never
+        : TKind extends "badge"
+          ? ColumnCellValue<AccessorValue<T, TAccessor>>
+          : AccessorColumnValue<AccessorValue<T, TAccessor>, TTransformed, TDefault>;
+
+/**
+ * The value type of a sparkline column: it holds no cell value, and the brand lets
+ * `typed-xlsx/core`, which has no sparklines, refuse the schema when it is given to `.table()`.
+ */
+export interface SparklineColumnValue {
+  readonly "~sparkline": true;
+}
 
 type BooleanColumnIdOf<TDef, TId extends string> =
   ColumnKindOf<TDef> extends "checkbox" ? TId : never;
@@ -1522,10 +1736,17 @@ export interface SchemaDefinition<
   TSchemaContext extends SchemaContext = SchemaContext,
   TKind extends SchemaKind = "report",
   TColumnValues = { [K in TColumnId]: unknown },
+  TTables = NoFormulaTables,
 > {
   kind: TKind;
   columns: SchemaNode<T, TSchemaContext>[];
-  theme?: SpreadsheetTheme;
+  // `| undefined` on optional fields: the builders set them to undefined, which projects with
+  // exactOptionalPropertyTypes would otherwise reject inside the shipped declarations.
+  theme?: SpreadsheetTheme | undefined;
+  /** Whole-row style and conditional rules, from `.rows()`. */
+  rows?: ResolvedSchemaRows<T, TSchemaContext> | undefined;
+  /** Names of the tables the schema reads, declared with `.uses()`. */
+  uses?: readonly string[] | undefined;
   readonly __columnIds?: TColumnId | undefined;
   readonly __columnValues?: TColumnValues | undefined;
   readonly __groupIds?: TGroupId | undefined;
@@ -1533,6 +1754,18 @@ export interface SchemaDefinition<
   // No `| undefined`: the table API reads the context type through `Required<…>["__context"]`.
   readonly __context?: TSchemaContext;
   readonly __kind?: TKind | undefined;
+  /**
+   * The tables the schema reads with `.uses()`, each with its column value types. A parameter, so
+   * a schema that reads tables is not assignable to one typed as reading none: `.table()` then
+   * always asks for `tables`. Written as a function parameter so the check goes that way only.
+   */
+  readonly "~tables"?: ((tables: TTables) => void) | undefined;
+  /**
+   * The same check without `strictFunctionTypes`, which makes function parameters bivariant: the
+   * names of the tables read. `"rates"[]` is not assignable to `never[]`, and `any` tables still
+   * accept every schema.
+   */
+  readonly "~reads"?: readonly (keyof TTables)[] | undefined;
 }
 
 export type ReportSchemaDefinition<
@@ -1542,7 +1775,17 @@ export type ReportSchemaDefinition<
   TDynamicId extends string = never,
   TSchemaContext extends SchemaContext = SchemaContext,
   TColumnValues = { [K in TColumnId]: unknown },
-> = SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, "report", TColumnValues>;
+  TTables = NoFormulaTables,
+> = SchemaDefinition<
+  T,
+  TColumnId,
+  TGroupId,
+  TDynamicId,
+  TSchemaContext,
+  "report",
+  TColumnValues,
+  TTables
+>;
 
 export type ExcelTableSchemaDefinition<
   T extends object,
@@ -1551,6 +1794,7 @@ export type ExcelTableSchemaDefinition<
   TDynamicId extends string = never,
   TSchemaContext extends SchemaContext = SchemaContext,
   TColumnValues = { [K in TColumnId]: unknown },
+  TTables = NoFormulaTables,
 > = SchemaDefinition<
   T,
   TColumnId,
@@ -1558,27 +1802,102 @@ export type ExcelTableSchemaDefinition<
   TDynamicId,
   TSchemaContext,
   "excel-table",
-  TColumnValues
+  TColumnValues,
+  TTables
 >;
 
 export type SchemaColumnId<TSchema> =
-  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any> ? TColumnId : never;
+  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any, any, any>
+    ? TColumnId
+    : never;
 export type SchemaGroupId<TSchema> =
-  TSchema extends SchemaDefinition<any, any, infer TGroupId, any, any, any> ? TGroupId : never;
+  TSchema extends SchemaDefinition<any, any, infer TGroupId, any, any, any, any, any>
+    ? TGroupId
+    : never;
 export type SchemaDynamicId<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, infer TDynamicId, any, any> ? TDynamicId : never;
+  TSchema extends SchemaDefinition<any, any, any, infer TDynamicId, any, any, any, any>
+    ? TDynamicId
+    : never;
 export type SchemaContextOf<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, infer TSchemaContext, any>
+  TSchema extends SchemaDefinition<any, any, any, any, infer TSchemaContext, any, any, any>
     ? TSchemaContext
     : never;
 export type SchemaGroupContext<TSchema> = SchemaContextOf<TSchema>;
 /** Value type of each column, as written into its cells. */
 export type SchemaColumnValues<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, any, any, infer TColumnValues>
+  TSchema extends SchemaDefinition<any, any, any, any, any, any, infer TColumnValues, any>
     ? { [K in keyof TColumnValues]: TColumnValues[K] }
     : never;
+/** One table of `.uses()`: its schema, or `{ schema, select }` to read only some of its columns. */
+export type SchemaUsesInput =
+  | SchemaDefinition<any, any, any, any, any, any, any, any>
+  | {
+      schema: SchemaDefinition<any, any, any, any, any, any, any, any>;
+      select?: { include?: readonly string[]; exclude?: readonly string[] };
+    };
+
+type SchemaUsesColumns<TInput> = TInput extends {
+  schema: infer TSchema;
+  select?: infer TSelection;
+}
+  ? ChartTableShapeOf<TSchema, TSelection>["columns"]
+  : ChartTableShapeOf<TInput, undefined>["columns"];
+
+/** `.uses()` input as the tables a schema reads: each name with its column value types. */
+export type SchemaUsesShape<TUses> = { [TName in keyof TUses]: SchemaUsesColumns<TUses[TName]> };
+
+/**
+ * The tables a schema reads (`.uses()`), each with its column value types: `{}` when it reads none.
+ * When the schema's tables are typed `any`, as in a helper that takes any schema, it is `any`.
+ */
+export type SchemaTablesOf<TSchema> = TSchema extends {
+  readonly "~tables"?: ((tables: infer TTables) => void) | undefined;
+}
+  ? unknown extends TTables
+    ? 0 extends 1 & TTables
+      ? any
+      : NoFormulaTables
+    : TTables
+  : NoFormulaTables;
+
+/**
+ * The schema a builder builds: the plain `ReportSchemaDefinition` or `ExcelTableSchemaDefinition`,
+ * with the tables it reads as its last type parameter when it reads any.
+ */
+type BuiltSchema<
+  TKind extends SchemaKind,
+  T extends object,
+  TColumnId extends string,
+  TGroupId extends string,
+  TDynamicId extends string,
+  TSchemaContext extends SchemaContext,
+  TColumnValues,
+> = [keyof TablesOfValues<TColumnValues>] extends [never]
+  ? TKind extends "excel-table"
+    ? ExcelTableSchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, TColumnValues>
+    : ReportSchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, TColumnValues>
+  : TKind extends "excel-table"
+    ? ExcelTableSchemaDefinition<
+        T,
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TSchemaContext,
+        TColumnValues,
+        TablesOfValues<TColumnValues>
+      >
+    : ReportSchemaDefinition<
+        T,
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TSchemaContext,
+        TColumnValues,
+        TablesOfValues<TColumnValues>
+      >;
+
 export type SchemaKindOf<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, any, infer TKind> ? TKind : never;
+  TSchema extends SchemaDefinition<any, any, any, any, any, infer TKind, any, any> ? TKind : never;
 
 interface GroupOptions<TContext extends SchemaContext> {
   header?: LazyText<SchemaTextContext<TContext>>;
@@ -1622,6 +1941,7 @@ function normalizeColumnDefinition<T extends object, TContext extends SchemaCont
   >;
   const { sparkline, ...definitionWithoutSparkline } = normalizedDefinition;
   assertVisualFormatOptions(id, normalizedDefinition);
+  assertColumnWidths(id, normalizedDefinition);
 
   return {
     kind: "column" as const,
@@ -2061,12 +2381,15 @@ abstract class BaseSchemaBuilder<
    * columns actually written are checked when the table is written.
    */
   protected readonly ids = new Set<string>();
+  /** Names of the tables declared with `.uses()`, in order. */
+  protected readonly usedTables = new Set<string>();
   protected currentTheme?: SpreadsheetTheme;
+  protected currentRows?: ResolvedSchemaRows<T, TSchemaContext>;
 
   protected abstract createChildBuilder(): this;
   protected abstract buildSchema(
     kind: SchemaKind,
-  ): SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, any, TColumnValues>;
+  ): SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, any, TColumnValues, any>;
   protected abstract readonly schemaKind: SchemaKind;
 
   protected ensureIdAvailable(id: string) {
@@ -2075,6 +2398,23 @@ abstract class BaseSchemaBuilder<
     }
 
     this.ids.add(id);
+  }
+
+  /** A placement names an id declared before the column at the same level. */
+  protected assertPlacement(id: string, place: ColumnPlacement | undefined) {
+    if (place === undefined) return;
+    const target = place.before ?? place.after;
+    const side = place.before !== undefined ? "before" : "after";
+    if (typeof target !== "string" || (place.before !== undefined && place.after !== undefined)) {
+      throw new Error(
+        `Column '${id}': place takes either { before: id } or { after: id }, with the id of a column, group or dynamic block.`,
+      );
+    }
+    if (!this.ids.has(target)) {
+      throw new Error(
+        `Column '${id}' is placed ${side} '${target}', which is not declared before it at the same level. A column can be placed next to a column, group or dynamic block declared earlier in the same group (or at the top level, for a top-level column).`,
+      );
+    }
   }
 
   protected addColumnNode(node: SchemaNode<T, TSchemaContext>) {
@@ -2095,6 +2435,11 @@ abstract class BaseSchemaBuilder<
 
     const childBuilder = this.createChildBuilder();
     build(childBuilder);
+    if (childBuilder.currentRows) {
+      throw new Error(
+        `rows() was called inside group '${id}'. Row styles cover the whole table: call rows() on the schema, after its columns.`,
+      );
+    }
     this.addColumnNode(normalizeGroupNode<T, TSchemaContext>(id, options, childBuilder));
   }
 
@@ -2127,6 +2472,13 @@ abstract class BaseSchemaBuilder<
       );
     }
 
+    if (set.currentRows) {
+      throw new Error(
+        "This column set calls rows(). Row styles belong to the schema that owns the rows: call rows() on the schema instead of the set.",
+      );
+    }
+
+    for (const name of set.usedTables) this.usedTables.add(name);
     // The set's top-level nodes land at this level; ids nested in its groups follow the same
     // rule as any group's.
     for (const node of set.nodes as SchemaNode<T, TSchemaContext>[]) {
@@ -2138,6 +2490,49 @@ abstract class BaseSchemaBuilder<
   theme(theme: SpreadsheetTheme) {
     this.currentTheme = theme;
     return this;
+  }
+
+  /** `rows()`; public on each builder, so the base keeps column ids out of a parameter. */
+  protected rowsImpl(definition: SchemaRowsDefinition<T, TSchemaContext, string, string>) {
+    if (this.currentRows) {
+      throw new Error(
+        "rows() was already called on this schema. Put the style and the conditional rules in one rows() call.",
+      );
+    }
+    const conditionalStyle = normalizeConditionalStyleInput(definition.conditionalStyle) as
+      | ConditionalStyleRule<string, string>[]
+      | undefined;
+    this.currentRows = {
+      ...(definition.style ? { style: definition.style } : {}),
+      ...(conditionalStyle ? { conditionalStyle } : {}),
+    };
+  }
+
+  protected usesImpl(tables: Record<string, unknown>) {
+    if (typeof tables !== "object" || tables === null || Array.isArray(tables)) {
+      throw new Error(".uses() takes an object of schemas, such as .uses({ rates: ratesSchema }).");
+    }
+    for (const [name, input] of Object.entries(tables)) {
+      const schema =
+        typeof input === "object" && input !== null && "schema" in input
+          ? (input as { schema: unknown }).schema
+          : input;
+      if (
+        typeof schema !== "object" ||
+        schema === null ||
+        !Array.isArray((schema as { columns?: unknown }).columns)
+      ) {
+        throw new Error(
+          `.uses(): '${name}' must be a built schema (createExcelSchema<Row>()...build()), or { schema, select }.`,
+        );
+      }
+      this.usedTables.add(name);
+    }
+  }
+
+  /** The `uses` field of the built schema: only set when the schema reads other tables. */
+  protected usesField() {
+    return this.usedTables.size > 0 ? { uses: [...this.usedTables] } : {};
   }
 
   group<const TId extends string, TResult>(
@@ -2314,6 +2709,8 @@ export class SchemaBuilder<
       kind: "report" as const,
       columns: [...this.nodes],
       theme: this.currentTheme,
+      ...(this.currentRows ? { rows: this.currentRows } : {}),
+      ...this.usesField(),
     } satisfies ReportSchemaDefinition<
       T,
       TColumnId,
@@ -2328,7 +2725,8 @@ export class SchemaBuilder<
    * Typed with its kind, so `.table()` offers report options. The base `build()` typed the kind as
    * `any`, which made every schema take Excel table options such as `totalsRow`.
    */
-  override build(): ReportSchemaDefinition<
+  override build(): BuiltSchema<
+    "report",
     T,
     TColumnId,
     TGroupId,
@@ -2336,7 +2734,7 @@ export class SchemaBuilder<
     TSchemaContext,
     TColumnValues
   > {
-    return this.buildSchema();
+    return this.buildSchema() as never;
   }
 
   /**
@@ -2357,6 +2755,43 @@ export class SchemaBuilder<
   >;
   columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
     this.columnsImpl(set);
+    return this;
+  }
+
+  /**
+   * Styles whole body rows: `style` is computed when the file is built, with the same arguments as
+   * a column's `style`; `conditionalStyle` is one rule Excel evaluates live over the whole table.
+   * Call it once, after the columns, so `refs` knows them. A column's own `style`, `format` and
+   * `conditionalStyle` win over it.
+   */
+  rows(
+    definition: SchemaRowsDefinition<T, TSchemaContext, TColumnId, TGroupId | TDynamicId>,
+  ): this {
+    this.rowsImpl(definition as never);
+    return this;
+  }
+
+  /**
+   * Declares the tables this schema's formulas and validation lists read, by the schema of each:
+   * `.uses({ rates: ratesSchema })`. Columns declared after it get `tables.rates` in `formula`,
+   * `validation` and summary formulas, typed with the columns of `ratesSchema`. The workbook binds
+   * each name to one of its tables with the `tables` option of `.table()`. Pass
+   * `{ schema, select }` to read only some columns, so a table whose `select` left out the others
+   * can be bound.
+   */
+  uses<const TUses extends Record<string, SchemaUsesInput>>(
+    tables: TUses,
+  ): SchemaBuilder<
+    T,
+    TColumnId,
+    TGroupId,
+    TDynamicId,
+    TSchemaContext,
+    TBooleanColumnId,
+    WithTables<TColumnValues, SchemaUsesShape<TUses>>
+  >;
+  uses(tables: Record<string, unknown>): unknown {
+    this.usesImpl(tables);
     return this;
   }
 
@@ -2389,10 +2824,12 @@ export class SchemaBuilder<
           TAccessor,
           TTransformed,
           TDefault,
-          TResult
+          TResult,
+          TablesOfValues<TColumnValues>
         >
       > &
-      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>> &
+      PlaceCheck<TDef, TColumnId | TGroupId | TDynamicId>,
   ): SchemaBuilder<
     T,
     TColumnId | TId,
@@ -2407,6 +2844,7 @@ export class SchemaBuilder<
     >
   >;
   column(id: string, definition: object): unknown {
+    this.assertPlacement(id, (definition as { place?: ColumnPlacement }).place);
     this.ensureIdAvailable(id);
     this.addColumnNode(normalizeColumnDefinition(id, definition as any));
     return this;
@@ -2574,6 +3012,8 @@ export class ExcelTableSchemaBuilder<
       kind: "excel-table" as const,
       columns: [...this.nodes],
       theme: this.currentTheme,
+      ...(this.currentRows ? { rows: this.currentRows } : {}),
+      ...this.usesField(),
     } satisfies ExcelTableSchemaDefinition<
       T,
       TColumnId,
@@ -2585,7 +3025,8 @@ export class ExcelTableSchemaBuilder<
   }
 
   /** Typed with its kind, so `.table()` offers Excel table options. */
-  override build(): ExcelTableSchemaDefinition<
+  override build(): BuiltSchema<
+    "excel-table",
     T,
     TColumnId,
     TGroupId,
@@ -2593,7 +3034,7 @@ export class ExcelTableSchemaBuilder<
     TSchemaContext,
     TColumnValues
   > {
-    return this.buildSchema();
+    return this.buildSchema() as never;
   }
 
   /**
@@ -2615,6 +3056,43 @@ export class ExcelTableSchemaBuilder<
   >;
   columns(set: BaseSchemaBuilder<any, any, any, any, any, any, any>): unknown {
     this.columnsImpl(set);
+    return this;
+  }
+
+  /**
+   * Styles whole body rows: `style` is computed when the file is built, with the same arguments as
+   * a column's `style`; `conditionalStyle` is one rule Excel evaluates live over the whole table.
+   * Call it once, after the columns, so `refs` knows them. A column's own `style`, `format` and
+   * `conditionalStyle` win over it.
+   */
+  rows(
+    definition: SchemaRowsDefinition<T, TSchemaContext, TColumnId, TGroupId | TDynamicId>,
+  ): this {
+    this.rowsImpl(definition as never);
+    return this;
+  }
+
+  /**
+   * Declares the tables this schema's formulas and validation lists read, by the schema of each:
+   * `.uses({ rates: ratesSchema })`. Columns declared after it get `tables.rates` in `formula`,
+   * `validation` and summary formulas, typed with the columns of `ratesSchema`. The workbook binds
+   * each name to one of its tables with the `tables` option of `.table()`. Pass
+   * `{ schema, select }` to read only some columns, so a table whose `select` left out the others
+   * can be bound.
+   */
+  uses<const TUses extends Record<string, SchemaUsesInput>>(
+    tables: TUses,
+  ): ExcelTableSchemaBuilder<
+    T,
+    TColumnId,
+    TGroupId,
+    TDynamicId,
+    TSchemaContext,
+    TBooleanColumnId,
+    WithTables<TColumnValues, SchemaUsesShape<TUses>>
+  >;
+  uses(tables: Record<string, unknown>): unknown {
+    this.usesImpl(tables);
     return this;
   }
 
@@ -2647,10 +3125,12 @@ export class ExcelTableSchemaBuilder<
           TAccessor,
           TTransformed,
           TDefault,
-          TResult
+          TResult,
+          TablesOfValues<TColumnValues>
         >
       > &
-      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>> &
+      PlaceCheck<TDef, TColumnId | TGroupId | TDynamicId>,
   ): ExcelTableSchemaBuilder<
     T,
     TColumnId | TId,
@@ -2665,6 +3145,7 @@ export class ExcelTableSchemaBuilder<
     >
   >;
   column(id: string, definition: object): unknown {
+    this.assertPlacement(id, (definition as { place?: ColumnPlacement }).place);
     this.ensureIdAvailable(id);
     this.addColumnNode(normalizeColumnDefinition(id, definition as any));
     return this;
@@ -2793,7 +3274,7 @@ export class ExcelTableSchemaBuilder<
 export type TypedPath<T extends object> = Path<T>;
 
 /** What `.columns()` accepts: a builder made with `defineColumns()` (checked by `ColumnSetCheck`). */
-interface ColumnSetLike {
+export interface ColumnSetLike {
   readonly __schemaKind?: SchemaKind;
 }
 

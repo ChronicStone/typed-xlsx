@@ -1,5 +1,10 @@
 import type { ErrorMessage, JoinUnion } from "../core/type-errors";
-import type { SchemaColumnId, SchemaColumnValues, SchemaDynamicId } from "../schema/builder";
+import type {
+  SchemaColumnId,
+  SchemaColumnValues,
+  SchemaDefinition,
+  SchemaDynamicId,
+} from "../schema/builder";
 import type {
   PivotAggregate,
   PivotChartSource,
@@ -486,8 +491,19 @@ type OptionOf<TOptions, K extends string> = TOptions extends { readonly [P in K]
   ? TValue
   : undefined;
 
+/**
+ * A table the `tables` option of `.table()` can bind: `refs.sheet(name).table(id)` in a buffered
+ * workbook, a streamed table itself. `TColumns` is the value type of each column it renders.
+ */
+export interface TableSource<TColumns = unknown> {
+  readonly __tableColumns?: TColumns;
+}
+
 /** Mark factories of one table. Field names are checked against the table's rendered columns. */
-export interface ChartTable<TColumns = Record<string, unknown>, TDynamic extends string = string> {
+export interface ChartTable<
+  TColumns = Record<string, unknown>,
+  TDynamic extends string = string,
+> extends TableSource<TColumns> {
   bar<const TOptions extends object>(
     options: CheckMarkOptions<TOptions, ChartBarOptions<TColumns, TDynamic>, TColumns, TDynamic> &
       ChartSeriesOptionsGuard<TOptions>,
@@ -628,14 +644,35 @@ export type ChartSpecGuard<TMarks extends readonly unknown[]> = [
 export interface ChartTableShape<
   TColumns = Record<string, unknown>,
   TDynamic extends string = string,
+  TRow = unknown,
 > {
   readonly columns: TColumns;
   readonly dynamic: TDynamic;
+  /** The record type given to the table, for block KPIs computed in TypeScript (`reduce`). */
+  readonly row?: TRow;
 }
 
-type ChartTableIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
+/**
+ * A table declared with `groupBy`: its label and subtotal rows are not records, so charts and
+ * pivots cannot read it. `refs.table(id)` of such a table says so. Blocks can: their KPIs read the
+ * record rows only, so the registry keeps the columns.
+ */
+export interface GroupedChartTableShape<TColumns = Record<string, unknown>, TRow = unknown> {
+  readonly grouped: true;
+  readonly columns: TColumns;
+  readonly row?: TRow;
+}
+
+/** What `refs.table(id)` gives for a table declared with `groupBy`. */
+export interface GroupedChartTable {
+  readonly "✗ this table groups its rows (groupBy): charts and pivots need one row per record, so chart a table without groupBy": true;
+}
+
+export type ChartTableIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
   ? {
-      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape ? K : never;
+      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape | GroupedChartTableShape
+        ? K
+        : never;
     }[keyof TBook[TSheet]] &
       string
   : never;
@@ -659,7 +696,9 @@ type ChartTableOf<TBook, TSheet extends string, TTable extends string> = TSheet 
   ? TTable extends keyof TBook[TSheet]
     ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, infer TDynamic>
       ? ChartTable<TColumns, TDynamic>
-      : never
+      : TBook[TSheet][TTable] extends GroupedChartTableShape
+        ? GroupedChartTable
+        : never
     : never
   : never;
 
@@ -682,6 +721,36 @@ export interface ChartRefs<TBook, TSheet extends string> extends ChartSheetRefs<
   sheet<const TOtherSheet extends keyof TBook & string>(
     sheetName: TOtherSheet,
   ): ChartSheetRefs<TBook, TOtherSheet>;
+}
+
+type TableColumnsOf<
+  TBook,
+  TSheet extends string,
+  TTable extends string,
+> = TSheet extends keyof TBook
+  ? TTable extends keyof TBook[TSheet]
+    ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, any>
+      ? TColumns
+      : never
+    : never
+  : never;
+
+export interface TableSheetRefs<TBook, TSheet extends string> {
+  /** A table of this sheet, declared earlier in the chain. */
+  table<const TTable extends ChartTableIdsOf<TBook, TSheet>>(
+    tableId: TTable,
+  ): TableSource<TableColumnsOf<TBook, TSheet, TTable>>;
+}
+
+/**
+ * `refs` in the `tables` option of `.table()`: the tables declared earlier in the chain, as charts
+ * and pivots read them. `refs.table(id)` looks on the current sheet, `refs.sheet(name).table(id)`
+ * on another one.
+ */
+export interface TableRefs<TBook, TSheet extends string> extends TableSheetRefs<TBook, TSheet> {
+  sheet<const TOtherSheet extends keyof TBook & string>(
+    sheetName: TOtherSheet,
+  ): TableSheetRefs<TBook, TOtherSheet>;
 }
 
 type Simplify<T> = { [K in keyof T]: T[K] } & unknown;
@@ -750,6 +819,10 @@ type SelectedIds<TAll, TSelection> = (
     : TIncludedIds
   : never;
 
+/** The record type of a schema: what its table takes as `rows`. */
+export type SchemaRecordOf<TSchema> =
+  TSchema extends SchemaDefinition<infer TRow, any, any, any, any, any, any, any> ? TRow : unknown;
+
 /** Shape of a table rendered from `TSchema` with `select` applied. */
 export type ChartTableShapeOf<TSchema, TSelection> = ChartTableShape<
   Simplify<
@@ -758,7 +831,8 @@ export type ChartTableShapeOf<TSchema, TSelection> = ChartTableShape<
       SelectedIds<SchemaColumnId<TSchema>, TSelection> & keyof SchemaColumnValues<TSchema>
     >
   >,
-  SelectedIds<SchemaDynamicId<TSchema>, TSelection> & string
+  SelectedIds<SchemaDynamicId<TSchema>, TSelection> & string,
+  SchemaRecordOf<TSchema>
 >;
 
 /** Chart declared on a sheet, before its marks are resolved against the laid-out tables. */

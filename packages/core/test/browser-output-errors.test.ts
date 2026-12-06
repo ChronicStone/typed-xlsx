@@ -29,12 +29,27 @@ describe("outputs that need Node", () => {
     );
   });
 
-  it('points the stream builder\'s default temp storage to tempStorage: "memory"', async () => {
+  it('explains tempStorage: "file" where node:fs cannot load', async () => {
     const { createExcelSchema, createWorkbookStream } = await loadWithoutFilesystem();
     const schema = createExcelSchema<{ id: number }>().column("id", { accessor: "id" }).build();
 
-    await expect(createWorkbookStream().sheet("S").table("t", { schema })).rejects.toThrow(
-      /tempStorage: "memory"/,
-    );
+    await expect(
+      createWorkbookStream({ tempStorage: "file" }).sheet("S").table("t", { schema }),
+    ).rejects.toThrow(/tempStorage: "file" needs node:fs.*tempStorage: "memory"/);
+  });
+
+  it("keeps rows in memory by default where the runtime has no node:fs", async () => {
+    vi.stubGlobal("process", { ...process, getBuiltinModule: () => undefined });
+    try {
+      const { createExcelSchema, createWorkbookStream } = await loadWithoutFilesystem();
+      const schema = createExcelSchema<{ id: number }>().column("id", { accessor: "id" }).build();
+      const workbook = createWorkbookStream();
+      const table = await workbook.sheet("S").table("t", { schema });
+      await table.commit({ rows: [{ id: 1 }] });
+      const bytes = await new Response(workbook.toReadableStream()).arrayBuffer();
+      expect(bytes.byteLength).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

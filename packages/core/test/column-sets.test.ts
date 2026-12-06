@@ -50,7 +50,7 @@ describe("column sets", () => {
   it("adds the set's columns in place, with formulas inside and after the set", () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows, context: { vat: 0.2 } });
-    const bytes = workbook.toUint8Array();
+    const bytes = workbook.toUint8ArraySync();
     const xml = sheetXml(bytes);
 
     expect(headers(xml, bytes)).toEqual(["Id", "Amount", "Gross", "Created", "Updated by", "Net"]);
@@ -70,7 +70,7 @@ describe("column sets", () => {
     const buffered = createWorkbook();
     buffered.sheet("S").table("t", { schema, rows, context: { vat: 0.2 } });
     expect(formulas(sheetXml(sink.toUint8Array()))).toEqual(
-      formulas(sheetXml(buffered.toUint8Array())),
+      formulas(sheetXml(buffered.toUint8ArraySync())),
     );
   });
 
@@ -82,7 +82,7 @@ describe("column sets", () => {
       context: { vat: 0.2 },
       select: { include: ["id", "createdAt"] },
     });
-    const bytes = workbook.toUint8Array();
+    const bytes = workbook.toUint8ArraySync();
     expect(headers(sheetXml(bytes), bytes)).toEqual(["Id", "Created"]);
   });
 
@@ -102,7 +102,7 @@ describe("column sets", () => {
 
     const workbook = createWorkbook();
     workbook.sheet("S").table("orders", { schema: tableSchema, rows });
-    const xml = sheetXml(workbook.toUint8Array());
+    const xml = sheetXml(workbook.toUint8ArraySync());
     expect(xml).toContain("<f>YEAR(orders[[#This Row],[Created]])</f><v>2026</v>");
   });
 
@@ -140,11 +140,11 @@ describe("column sets", () => {
       .build();
 
     expect(() =>
-      createWorkbook().sheet("S").table("t", { schema: nestedSchema, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: nestedSchema, rows }).toUint8ArraySync(),
     ).toThrow("Column id 'id' is used twice in table 't'.");
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema: nestedSchema, rows, select: { exclude: ["g"] } });
-    expect(() => workbook.toUint8Array()).not.toThrow();
+    expect(() => workbook.toUint8ArraySync()).not.toThrow();
   });
 
   it("rejects a set made for the other mode at runtime too", () => {

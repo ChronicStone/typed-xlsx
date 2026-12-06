@@ -40,7 +40,7 @@ describe("should generate the play excel file", () => {
       title: "Table 1",
     });
 
-    const file = workbook.toUint8Array();
+    const file = workbook.toUint8ArraySync();
 
     const outputPath = path.join(os.tmpdir(), "typed-xlsx-playground-test.xlsx");
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });

@@ -63,7 +63,7 @@ describe("grouped sub-rows", () => {
           rows: orders,
           groupSubRows: { collapsed: true },
         })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expectGrouped(readWorkbookEntry(entries, "xl/worksheets/sheet1.xml"), collapsedRows);
   });
@@ -74,7 +74,7 @@ describe("grouped sub-rows", () => {
         createWorkbook()
           .sheet("Orders")
           .table("orders", { schema, rows: orders, groupSubRows: true })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );
@@ -104,7 +104,7 @@ describe("grouped sub-rows", () => {
         .sheet("Orders", { tablesPerRow: 2 })
         .table("grouped", { schema, rows: orders, groupSubRows: true })
         .table("plain", { schema, rows: orders })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow(message);
 
     const workbook = createWorkbookStream({ tempStorage: "memory" });
@@ -128,7 +128,7 @@ describe("grouped sub-rows", () => {
             groupSubRows: { collapsed: true },
           })
           .table("plain", { schema, rows: orders })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );
@@ -156,7 +156,10 @@ describe("grouped sub-rows", () => {
   it("writes no outline for tables that do not ask for it", () => {
     const sheet = readWorkbookEntry(
       unzipWorkbookEntries(
-        createWorkbook().sheet("Orders").table("orders", { schema, rows: orders }).toUint8Array(),
+        createWorkbook()
+          .sheet("Orders")
+          .table("orders", { schema, rows: orders })
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );

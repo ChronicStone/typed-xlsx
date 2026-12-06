@@ -85,7 +85,7 @@ function bufferedSheet(formulaValues?: WorkbookFormulaValues, tableRows = rows) 
   const workbook = createWorkbook(formulaValues ? { formulaValues } : {});
   workbook.sheet("S").table("t", { schema, rows: tableRows });
   return readWorkbookEntry(
-    unzipWorkbookEntries(workbook.toUint8Array()),
+    unzipWorkbookEntries(workbook.toUint8ArraySync()),
     "xl/worksheets/sheet1.xml",
   );
 }
@@ -217,7 +217,7 @@ describe("stored formula values: column order", () => {
     const table = await stream.sheet("S").table("t", { schema: ordered as typeof leftOfInput });
     await table.commit({ rows: [{ qty: 3, price: 2 }] });
     for (const bytes of [
-      buffered.toUint8Array(),
+      buffered.toUint8ArraySync(),
       new Uint8Array(await new Response(stream.toReadableStream()).arrayBuffer()),
     ]) {
       const xml = readWorkbookEntry(unzipWorkbookEntries(bytes), "xl/worksheets/sheet1.xml");
@@ -247,7 +247,7 @@ describe("stored values of numeric text", () => {
           .sheet("S")
           .table("t", { schema: codeSchema, rows: codes.map((code) => ({ code })) });
         xml = readWorkbookEntry(
-          unzipWorkbookEntries(workbook.toUint8Array()),
+          unzipWorkbookEntries(workbook.toUint8ArraySync()),
           "xl/worksheets/sheet1.xml",
         );
       } else {

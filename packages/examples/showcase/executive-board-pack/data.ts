@@ -21,23 +21,17 @@ function month(monthIndex: number, day: number) {
 
 export function createExecutiveAccounts(): ExecutiveAccount[] {
   const faker = createShowcaseFaker(101);
-  const accountNames = [
-    "Northstar Payments",
-    "Bluebird Health",
-    "Delta Retail Group",
-    "Cinder Labs",
-    "Atlas Commerce",
-    "Meridian Bio",
+  const accounts: Array<[string, ExecutiveAccount["sector"]]> = [
+    ["Northstar Payments", "Fintech"],
+    ["Bluebird Health", "Healthcare"],
+    ["Delta Retail Group", "Retail"],
+    ["Cinder Robotics", "Manufacturing"],
+    ["Atlas Commerce", "Retail"],
+    ["Meridian Bio", "Healthcare"],
   ];
   const regions: ExecutiveAccount["region"][] = ["AMER", "EMEA", "APAC"];
-  const sectors: ExecutiveAccount["sector"][] = [
-    "Fintech",
-    "Healthcare",
-    "Retail",
-    "Manufacturing",
-  ];
 
-  return accountNames.map((accountName, index) => {
+  return accounts.map(([accountName, sector], index) => {
     const arr = faker.number.int({ min: 300000, max: 1200000 });
     const seatsPurchased = faker.number.int({ min: 420, max: 2200 });
     const seatsActivated = faker.number.int({
@@ -48,8 +42,8 @@ export function createExecutiveAccounts(): ExecutiveAccount[] {
     return {
       accountName,
       region: regions[index % regions.length]!,
-      sector: faker.helpers.arrayElement(sectors),
-      csm: faker.person.fullName(),
+      sector,
+      csm: `${faker.person.firstName()} ${faker.person.lastName()}`,
       arr,
       expansionRatio: faker.number.float({ min: 0.03, max: 0.24, fractionDigits: 2 }),
       nrr: faker.number.float({ min: 0.94, max: 1.2, fractionDigits: 2 }),

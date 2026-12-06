@@ -16,7 +16,6 @@ export {
   type WorkbookStreamStringMode,
   type WorkbookTextOverflow,
   type WorkbookFormulaValues,
-  type WorkbookStreamMemoryProfile,
   type WorkbookStreamOptions,
   type WorkbookStreamSheetOptions,
   type WorkbookStreamTableOptions,
@@ -78,7 +77,24 @@ export type {
   PivotValueOptions,
 } from "./pivot/types";
 export type {
+  BlockField,
+  BlockFormula,
+  BlockKpi,
+  BlockLogo,
+  BlockPlace,
+  BlockReduceDefinition,
+  BlockReduced,
+  BlockRefs,
+  BlockSheetRefs,
+  BlockSpec,
+  BlockStyles,
+  BlockTable,
+  BlockValue,
+  BlockValueInput,
+} from "./block/types";
+export type {
   PivotAreaStyle,
+  SpreadsheetBlockSlotName,
   SpreadsheetPivotSlotName,
   SpreadsheetTableSlotName,
 } from "./styles/theme";
@@ -209,3 +225,44 @@ export type {
   TableStylePreset,
   TableSelection,
 } from "./workbook/types";
+// Cross-table formulas.
+export type { SchemaTablesOf, SchemaUsesInput, SchemaUsesShape } from "./schema/builder";
+export type {
+  FormulaNoTables,
+  FormulaTable,
+  FormulaTableColumn,
+  FormulaTableLookupOptions,
+  FormulaTableMatch,
+  FormulaTables,
+} from "./formula/tables";
+export type { TableRefs, TableSheetRefs, TableSource } from "./chart/types";
+export type { ValidationErrorAlert, ValidationErrorStyle } from "./validation/types";
+export type { SummaryFormulaRefs } from "./summary/runtime";
+// Types users name in their own helpers and that declaration files reference: schema builders and
+// column sets, the chain's table registry, and the 6.0 options (row styles, placement, icon sets,
+// grouped rows, sheet place).
+export type {
+  ColumnPlacement,
+  ColumnSetLike,
+  DynamicDefinition,
+  ExcelTableSchemaBuilder,
+  GroupDefinition,
+  ResolvedSchemaRows,
+  RowStyleContext,
+  SchemaBuilder,
+  SchemaRowsDefinition,
+  SparklineColumnValue,
+} from "./schema/builder";
+export type { ChartTableShape, ChartTableShapeOf, GroupedChartTableShape } from "./chart/types";
+export type { BlockShape } from "./block/types";
+export type { IconSetInput, IconSetName } from "./styles/visual-formats";
+export type {
+  RowGroupLabelContext,
+  RowGroupLevel,
+  RowGroupStyles,
+  StreamRowGroupLabelContext,
+  StreamRowGroupLevel,
+  StreamTableGroupBy,
+  TableGroupBy,
+} from "./row-groups/types";
+export type { SheetPlace } from "./api";

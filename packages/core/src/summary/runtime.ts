@@ -10,6 +10,7 @@ import type {
 } from "../formula/expr";
 import { createFormulaFunctionsContext, toExpr } from "../formula/expr";
 import type { CellStyle } from "../styles/types";
+import type { FormulaTables, NoFormulaTables } from "../formula/tables";
 
 export type SummaryCellValue = string | number | boolean | Date | null | undefined;
 export type SummaryFormulaFunction = "sum" | "average" | "count" | "min" | "max";
@@ -61,13 +62,30 @@ export interface SummaryColumnRowsContext {
   ): SummaryRowAggregateExpr;
 }
 
-export interface SummaryFormulaBuilderContext {
+/** `refs` in a summary formula. */
+export interface SummaryFormulaRefs<TColumnId extends string = string> {
+  /**
+   * The summary cell of another column in the same summary row, such as the totals of `profit`
+   * and `revenue` for a margin: `fx.safeDiv(refs.summary("profit"), refs.summary("revenue"))`.
+   * Only columns declared before this one. That column must have a summary at this row, or
+   * building the file throws.
+   */
+  summary(columnId: TColumnId): FormulaOperand<string, never>;
+}
+
+export interface SummaryFormulaBuilderContext<
+  TColumnId extends string = string,
+  TTables = NoFormulaTables,
+> {
   column: SummaryColumnRangeContext;
   fx: FormulaFunctions<string, never>;
+  refs: SummaryFormulaRefs<TColumnId>;
+  /** The tables the schema declared with `.uses()`. */
+  tables: FormulaTables<TTables, string, never>;
 }
 
 export type SummaryFormulaResolver = (
-  context: SummaryFormulaBuilderContext,
+  context: SummaryFormulaBuilderContext<string, any>,
 ) => FormulaValue<string, never> | SummaryRowAggregateExpr;
 
 export interface SummaryFormulaDefinition {
@@ -84,6 +102,26 @@ export interface SummaryFormulaContext {
   endRow: number;
   column: number;
   logicalRows?: Array<{ startRow: number; endRow: number }>;
+  /**
+   * Set in a grouped table: `sum`, `average`, `count`, `min` and `max` over the column become
+   * `SUBTOTAL()`, which skips the subtotal rows in the range and rows a filter hides.
+   */
+  subtotal?: {
+    /** The range holds subtotal rows, which any other function over it would count. */
+    rangeHasSubtotals: boolean;
+    /** Names the summary in errors. */
+    owner?: { columnId: string; summaryIndex: number };
+  };
+  /** The other summary cells of this summary row, for `refs.summary(id)`. */
+  summaryRow?: {
+    row: number;
+    /** Worksheet column of a column's summary cell in this row, or `undefined` when it has none. */
+    column(columnId: string): number | undefined;
+    /** The value written in that cell, when it is already known. */
+    value(columnId: string): import("../cell-data").CellData | undefined;
+  };
+  /** The tables the schema reads (`.uses()`). */
+  tables?: import("../workbook/internal/cross-table").FormulaTableResolver;
 }
 
 export interface SummaryRowAggregateExpr {
@@ -123,7 +161,8 @@ export type SummaryResolvedValue = SummaryCellValue | FormulaCell;
 export interface SummaryDefinition<T, TAcc = unknown, TContext = unknown> {
   label?: string;
   init: () => TAcc;
-  step: (accumulator: TAcc, row: T, rowIndex: number) => TAcc;
+  /** `context.ctx` is the table's context, the same one `finalize` and accessors receive. */
+  step: (accumulator: TAcc, row: T, rowIndex: number, context: { ctx: TContext }) => TAcc;
   finalize: (accumulator: TAcc, context: { ctx: TContext }) => SummaryCellValue;
   formula?: SummaryFormulaDefinition;
   spacer?: SummarySpacerDefinition;
@@ -149,8 +188,9 @@ export function stepSummaryRuntime<T, TAcc, TContext>(
   runtime: SummaryRuntime<TAcc>,
   row: T,
   rowIndex: number,
+  context: { ctx: TContext } = { ctx: undefined as TContext },
 ) {
-  runtime.accumulator = definition.step(runtime.accumulator, row, rowIndex);
+  runtime.accumulator = definition.step(runtime.accumulator, row, rowIndex, context);
 }
 
 export function finalizeSummaryRuntime<T, TAcc, TContext>(

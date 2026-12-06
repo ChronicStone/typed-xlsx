@@ -49,7 +49,7 @@ async function streamXml(
 describe("fx.safeDiv with an operand as fallback", () => {
   it("uses the column or expression as the fallback (buffered)", () => {
     const xml = sheetXml(
-      createWorkbook().sheet("S").table("t", { schema: reportSchema, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: reportSchema, rows }).toUint8ArraySync(),
     );
     expect(xml).toContain("<f>IF((B2&lt;&gt;0),(A2/B2),C2)</f>");
     expect(xml).toContain("<f>IF((B2&lt;&gt;0),(A2/B2),(C2*2))</f>");
@@ -66,7 +66,7 @@ describe("fx.safeDiv with an operand as fallback", () => {
 
   it("caches the fallback column's value in excel-table mode", async () => {
     const buffered = sheetXml(
-      createWorkbook().sheet("S").table("t", { schema: tableSchema, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: tableSchema, rows }).toUint8ArraySync(),
     );
     const streamed = await streamXml(async (workbook) => {
       const table = await workbook.sheet("S").table("t", { schema: tableSchema });

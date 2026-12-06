@@ -20,7 +20,7 @@ function cols(sheetXml: string) {
 
 describe("hidden columns", () => {
   it("writes hidden columns and every column of a hidden group (buffered)", () => {
-    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
     const sheet = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
     const hidden = cols(sheet).map((col) => col.includes('hidden="1"'));
     expect(hidden).toEqual([false, true, true, true]);
@@ -38,7 +38,7 @@ describe("hidden columns", () => {
     );
     const sheet = unzipWorkbookEntries(sink.toUint8Array()).get("xl/worksheets/sheet1.xml")!;
     const buffered = unzipWorkbookEntries(
-      createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync(),
     ).get("xl/worksheets/sheet1.xml")!;
     expect(cols(sheet)).toEqual(cols(buffered));
   });
@@ -52,7 +52,7 @@ describe("hidden columns", () => {
       .sheet("S")
       .table("hiddenCost", { schema, rows })
       .table("visibleCost", { schema: visible, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const sheet = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
     expect(cols(sheet)[1]).not.toContain("hidden");
   });

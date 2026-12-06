@@ -75,7 +75,7 @@ describe("cell notes", () => {
       .table("invoices", { title: "Invoices", schema, rows })
       .sheet("Plain")
       .table("plain", { schema: plain, rows: [{ id: "x" }] })
-      .toUint8Array();
+      .toUint8ArraySync();
     expectNotes(unzipWorkbookEntries(bytes));
   });
 
@@ -142,7 +142,7 @@ describe("note shape ids", () => {
         .table("a", { schema: many, rows: data })
         .sheet("B")
         .table("b", { schema: many, rows: data.slice(0, 2) })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const workbook = createWorkbookStream({ tempStorage: "memory" });
     const a = await workbook.sheet("A").table("a", { schema: many });

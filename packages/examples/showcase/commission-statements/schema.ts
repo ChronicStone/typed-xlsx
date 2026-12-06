@@ -5,12 +5,12 @@ const money = { numFmt: '"$"#,##0' };
 
 const teamVariants = {
   Enterprise: {
-    style: { fill: { color: { rgb: "1E3A8A" } }, font: { color: { rgb: "FFFFFF" }, bold: true } },
+    style: { fill: { color: "1E3A8A" }, font: { color: "FFFFFF", bold: true } },
   },
   "Mid-Market": {
-    style: { fill: { color: { rgb: "DBEAFE" } }, font: { color: { rgb: "1E40AF" } } },
+    style: { fill: { color: "DBEAFE" }, font: { color: "1E40AF" } },
   },
-  SMB: { style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "334155" } } } },
+  SMB: { style: { fill: { color: "F1F5F9" }, font: { color: "334155" } } },
 } satisfies Record<Team, unknown>;
 
 /**
@@ -50,12 +50,12 @@ export const repSchema = createExcelSchema<Rep>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("attainment").gte(1), {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         })
         .when(({ refs }) => refs.column("attainment").lt(0.7), {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         }),
   })
   .group("payout", { header: "Payout" }, (g) =>
@@ -88,10 +88,10 @@ export const repSchema = createExcelSchema<Rep>()
 
 const typeVariants = {
   "New business": {
-    style: { fill: { color: { rgb: "DCFCE7" } }, font: { color: { rgb: "166534" } } },
+    style: { fill: { color: "DCFCE7" }, font: { color: "166534" } },
   },
-  Expansion: { style: { fill: { color: { rgb: "E0E7FF" } }, font: { color: { rgb: "3730A3" } } } },
-  Renewal: { style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "334155" } } } },
+  Expansion: { style: { fill: { color: "E0E7FF" }, font: { color: "3730A3" } } },
+  Renewal: { style: { fill: { color: "F1F5F9" }, font: { color: "334155" } } },
 } as const;
 
 export const dealSchema = createExcelSchema<Deal>()

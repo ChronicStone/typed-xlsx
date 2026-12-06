@@ -7,6 +7,7 @@
 - [Number formats](#number-formats)
 - [Themes](#themes)
 - [Per-row styles](#per-row-styles)
+- [Whole-row styles](#whole-row-styles)
 - [Conditional styles](#conditional-styles)
 - [Data bars and color scales](#data-bars-and-color-scales)
 - [Table defaults](#table-defaults)
@@ -19,23 +20,24 @@
 | A number or date format                                          | `format` (or `style.numFmt`)                                 |
 | A fixed look for a column                                        | `style: CellStyle`, `headerStyle`                            |
 | A look decided by the row's data at export time                  | `style: ({ row, ctx }) => CellStyle`                         |
+| The same look on every cell of a row (highlight, zebra stripes)  | `.rows({ style, conditionalStyle })` on the schema           |
 | A look that follows edits in Excel, or styles a formula's result | `conditionalStyle`                                           |
-| In-cell bars or a heat map on a number column                    | `dataBar`, `colorScale`                                      |
+| In-cell bars, a heat map or icons on a number column             | `dataBar`, `colorScale`, `iconSet`                           |
 | Input cells vs locked cells, row height, one table's header      | table `defaults`                                             |
 
 Layers stack from theme to cell; a higher layer overrides only the properties it sets.
 
 ## CellStyle
 
-Every field is optional. Colors are `{ rgb: "RRGGBB" }` (no `#`).
+Every field is optional. Colors are hex strings: `"RRGGBB"` or `"#RRGGBB"`. `{ rgb: "RRGGBB" }` still works in 6.x but is deprecated.
 
 ```ts
 import type { CellStyle } from "typed-xlsx";
 
 export const highlight: CellStyle = {
-  font: { bold: true, color: { rgb: "991B1B" }, size: 11, name: "Calibri", italic: false },
-  fill: { color: { rgb: "FEE2E2" } },
-  border: { bottom: { style: "thin", color: { rgb: "CBD5E1" } } },
+  font: { bold: true, color: "991B1B", size: 11, name: "Calibri", italic: false },
+  fill: { color: "FEE2E2" },
+  border: { bottom: { style: "thin", color: "CBD5E1" } },
   alignment: { horizontal: "right", vertical: "center", wrapText: false, indent: 0 },
   numFmt: "#,##0.00",
   protection: { locked: true, hidden: false },
@@ -81,7 +83,7 @@ export const brand = defineSpreadsheetTheme({
 
 export const watchlist = spreadsheetThemes.slate.extend({
   slots: {
-    title: { fill: { color: { rgb: "450A0A" } }, font: { color: { rgb: "FFFFFF" }, bold: true } },
+    title: { fill: { color: "450A0A" }, font: { color: "FFFFFF", bold: true } },
   },
 });
 
@@ -125,10 +127,10 @@ type Account = { name: string; margin: number; depth: number };
 
 const band = (margin: number): CellStyle =>
   margin < 0.1
-    ? { fill: { color: { rgb: "FEE2E2" } }, font: { color: { rgb: "991B1B" } } }
+    ? { fill: { color: "FEE2E2" }, font: { color: "991B1B" } }
     : margin < 0.3
-      ? { fill: { color: { rgb: "FEF3C7" } }, font: { color: { rgb: "92400E" } } }
-      : { fill: { color: { rgb: "DCFCE7" } }, font: { color: { rgb: "166534" } } };
+      ? { fill: { color: "FEF3C7" }, font: { color: "92400E" } }
+      : { fill: { color: "DCFCE7" }, font: { color: "166534" } };
 
 export const margins = createExcelSchema<Account>()
   .column("name", {
@@ -143,6 +145,36 @@ export const margins = createExcelSchema<Account>()
 ```
 
 Keep the number format in `format` next to a style function; both apply. Define style objects once outside the callback; identical styles are stored once in the file.
+
+## Whole-row styles
+
+`.rows()` styles every body cell of a row, instead of repeating a callback or rule on each column. Call it once per schema, after the columns. Not inside `group()`/`dynamic()` or on a `defineColumns` set (both throw).
+
+```ts
+import { createExcelSchema } from "typed-xlsx";
+
+type Order = { id: string; status: "open" | "overdue"; amount: number };
+
+export const orders = createExcelSchema<Order>()
+  .column("id", { accessor: "id" })
+  .column("status", { accessor: "status" })
+  .column("amount", { accessor: "amount", format: "#,##0.00" })
+  .rows({
+    // Export time, same arguments as a column's style. Zebra stripes add 2 formats per column.
+    style: ({ row, rowIndex }) =>
+      row.status === "overdue"
+        ? { fill: { color: "FEF2F2" } }
+        : rowIndex % 2 === 1
+          ? { fill: { color: "F8FAFC" } }
+          : undefined,
+    // Live in Excel: one rule over the whole body, written as ($B2="overdue").
+    conditionalStyle: (c) =>
+      c.when(({ refs }) => refs.column("status").eq("overdue"), { font: { bold: true } }),
+  })
+  .build();
+```
+
+Order, each layer winning property by property: theme, table `defaults`, row `style`, column `style`/`format`, hyperlink style, then conditional styles (a column's own rules before the row rules). Title, header, summary and totals rows are not covered.
 
 ## Conditional styles
 
@@ -162,10 +194,10 @@ export const attainment = createExcelSchema<Deal>()
     conditionalStyle: (c) =>
       c
         .when(({ refs }) => refs.column("attainment").lt(0.5), {
-          fill: { color: { rgb: "FEE2E2" } },
+          fill: { color: "FEE2E2" },
         })
         .when(({ refs }) => refs.column("attainment").gte(1), {
-          fill: { color: { rgb: "DCFCE7" } },
+          fill: { color: "DCFCE7" },
         }),
   })
   .build();
@@ -197,11 +229,12 @@ export const sales = createExcelSchema<RegionSales>()
   .build();
 ```
 
-- `dataBar`: `color`, `negativeColor` (`{ rgb }`), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
-- `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three `{ rgb }`), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
+- `dataBar`: `color`, `negativeColor` (hex strings), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
+- `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three hex strings), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
 - Order on one column: `conditionalStyle` rules first, then the color scale, then the data bar. A conditional fill wins over the scale; the bar draws over both.
 - Colors that are not set come from theme tokens `dataBar`, `dataBarNegative`, `dataBarAxis`, `colorScaleLow`, `colorScaleMid`, `colorScaleHigh` (Excel's own colors by default).
-- Each dynamic column gets its own rule (no shared scale across a block yet). No icon sets.
+- Each dynamic column gets its own rule (no shared scale across a block yet).
+- `iconSet: { icons, steps?, unit?, iconOnly?, reverse? }`: Excel's icon sets, number columns only. `icons`: `3-arrows`, `3-arrows-gray`, `3-flags`, `3-traffic-lights`, `3-traffic-lights-rimmed`, `3-signs`, `3-symbols-circled`, `3-symbols`, `3-stars`, `3-triangles`, `4-arrows`, `4-arrows-gray`, `4-red-to-black`, `4-ratings`, `4-traffic-lights`, `5-arrows`, `5-arrows-gray`, `5-ratings`, `5-quarters`, `5-boxes`. `steps` has one entry fewer than the icons (type error otherwise), lowest first: `{ icons: "3-arrows", steps: [0, 0.1] }`. `unit` is `"number"` with steps (cell values), `"percent"` without (Excel's even split); `"percentile"` also works. No colors, so no theme tokens.
 
 ## Table defaults
 

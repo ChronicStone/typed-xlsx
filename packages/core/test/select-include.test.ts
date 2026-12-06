@@ -75,7 +75,7 @@ async function streamBytes(workbook: ReturnType<typeof createWorkbookStream>) {
 
 function buffered(select: Selection, schema = buildSchema()) {
   return headerLabels(
-    createWorkbook().sheet("S").table("t", { schema, rows, context, select }).toUint8Array(),
+    createWorkbook().sheet("S").table("t", { schema, rows, context, select }).toUint8ArraySync(),
   );
 }
 

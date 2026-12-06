@@ -6,7 +6,7 @@
       "typed-xlsx/*": ["./src/*"]
     }
   },
-  "exclude": ["test/type-errors/**"],
+  "exclude": ["test/type-errors/**", "test/type-errors-lenient/**"],
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",

@@ -55,7 +55,7 @@ async function write(
     return createWorkbook(options)
       .sheet("S")
       .table("t", input as never)
-      .toUint8Array();
+      .toUint8ArraySync();
   }
 
   const workbook = createWorkbookStream({
@@ -328,10 +328,17 @@ describe("textOverflow", () => {
       it("cuts the cached text of a native table formula and sizes its row from it", async () => {
         const formulaSchema = createExcelSchema<Row>({ mode: "excel-table" })
           .column("note", { header: "Note", accessor: "note" })
-          .column("calc", { header: "Calc", formula: ({ fx }) => fx.literal(multiline) })
+          // A short formula with a long result (`multiline`): Excel limits a formula to 8,192 characters.
+          .column("calc", {
+            header: "Calc",
+            formula: ({ fx, refs }) => fx.concat(refs.column("note"), "\n".repeat(300) + "tail"),
+          })
           .build();
         const xml = sheetXml(
-          await write(mode, "truncate", { schema: formulaSchema, rows: [{ note: "a" }] }),
+          await write(mode, "truncate", {
+            schema: formulaSchema,
+            rows: [{ note: "x".repeat(LIMIT - 1) }],
+          }),
         )!;
         const cached = [...xml.matchAll(/<v>([^<]*)<\/v>/g)]
           .map((match) => match[1]!)

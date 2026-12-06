@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        node: [22, 24]
         # 5.7 is the oldest TypeScript that reads the bundled declarations (Uint8Array is generic).
         typescript: ["5.7", latest]
 

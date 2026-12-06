@@ -122,7 +122,7 @@ describe("grouped sub-rows on the stream row paths", () => {
           .sheet("Orders")
           .table("regions", { schema: plainSchema, rows: regions })
           .table("orders", { schema, rows: orders, groupSubRows: { collapsed: true } })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );
@@ -184,7 +184,7 @@ describe("formulas over rich text", () => {
         createWorkbook()
           .sheet("S")
           .table("t", { schema: tableSchema, rows: [{ id: "Lyon" }] })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/worksheets/sheet1.xml",
     );

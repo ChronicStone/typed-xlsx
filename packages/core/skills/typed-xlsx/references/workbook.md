@@ -7,9 +7,11 @@
 - [Sheet options](#sheet-options)
 - [File properties](#file-properties)
 - [Several tables on a sheet](#several-tables-on-a-sheet)
+- [Report headers and KPIs: blocks](#report-headers-and-kpis-blocks)
 - [Column selection](#column-selection)
 - [Excel tables](#excel-tables)
 - [Protection and editable sheets](#protection-and-editable-sheets)
+- [Password to open (encryption)](#password-to-open-encryption)
 
 ## Structure
 
@@ -67,8 +69,9 @@ export async function exportAll(orderRows: Order[], productRows: Product[]) {
 | `freezePane: { rows, columns }`                 | keep the header (and id columns) visible. `rows: "header"` freezes through the first table's header (title and group headers included); a number counts worksheet rows |
 | `tablesPerRow`, `tableColumnGap`, `tableRowGap` | layout of several tables                                                                                                                                               |
 | `rightToLeft`                                   | mirrored sheet for RTL languages                                                                                                                                       |
-| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `{ rgb: "1F6FEB" }`                                                                                                                             |
+| `showGridLines`, `zoom`, `tabColor`             | view: `false`, 10–400, `"1F6FEB"`                                                                                                                                      |
 | `visibility`                                    | `"hidden"` or `"veryHidden"`; at least one sheet must stay visible                                                                                                     |
+| `place`                                         | `{ before: "Data" }` or `{ after: "Data" }`: show the tab next to an earlier sheet (a stream also takes its handle)                                                    |
 | `print`                                         | page setup, see below                                                                                                                                                  |
 | `protection`                                    | `true` or permissions                                                                                                                                                  |
 
@@ -87,7 +90,7 @@ createWorkbook().sheet("Invoices", {
 });
 ```
 
-Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Header/footer text is literal (`&` is kept); fields are `headerFooter.pageNumber`, `pageCount`, `date`, `time`, `sheetName`, `fileName`. `repeatHeaderRows: { includeTitle: true }` repeats the title too.
+Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Header/footer text is literal (`&` is kept); fields are `headerFooter.pageNumber`, `pageCount`, `date`, `time`, `sheetName`, `fileName`. `repeatHeaderRows: { includeTitle: true }` repeats the title too. `area: ["head", "invoices"]` prints only those tables and blocks of the sheet (one rectangle around all the ids given); `pageBreaks: { after: ["invoices"] }` starts a new page below a table or block. A `groupBy` level with `pageBreak: true` starts each of its groups on a new page.
 
 `createWorkbook({ protection: { password, structure: true } })` locks the tab structure.
 
@@ -133,6 +136,45 @@ createWorkbook()
 ```
 
 Different schemas can share a sheet; each table keeps its own headers and summary rows. Stacked tables share worksheet columns, so give them similar column widths or place them side by side.
+
+## Report headers and KPIs: blocks
+
+A title, a subtitle, label and value lines (period, filters, currency), a logo and KPI tiles above or beside a table are a `.block()`, not a two-column table. A fake header table becomes the sheet's first table, so `freezePane: { rows: "header" }` and `print.repeatHeaderRows` lock to it instead of the data.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+
+type Invoice = { id: string; customer: string; total: number };
+
+const schema = createExcelSchema<Invoice>()
+  .column("id", { header: "Invoice", accessor: "id" })
+  .column("customer", { header: "Customer", accessor: "customer" })
+  .column("total", { header: "Total", accessor: "total", format: "#,##0.00" })
+  .build();
+
+createWorkbook()
+  .sheet("Invoices", { freezePane: { rows: "header" } })
+  .table("invoices", { schema, rows: [] })
+  // Declared after the table so its KPIs can read it; `place` puts it above.
+  .block("head", ({ refs }) => ({
+    place: { above: "invoices" },
+    title: "Q1 invoices",
+    fields: [{ label: "Period", value: "Jan to Mar 2026" }],
+    kpis: [
+      { label: "Total", value: refs.table("invoices").column("total").sum(), format: "#,##0" },
+      { label: "Invoices", value: refs.table("invoices").column("id").countA() },
+      { label: "Late", value: 12 },
+    ],
+  }));
+```
+
+- `place`: `{ above | below | leftOf | rightOf: id }` of a table or block declared earlier on the sheet. Without it, the block takes the next layout slot like a table.
+- KPI values: any formula over `refs.table(id)`, the same column object as `tables.x` in schema formulas (`sum`, `average`, `min`, `max`, `count` = COUNT, `countA` = COUNTA, `countBlank`, `countIf`, `sumIf`, `averageIf`, `lookup`, `summary`), combined with `fx` (`({ refs, fx }) => …`, such as `fx.safeDiv(a.sum(), b.sum())`). Count rows with `countA()` on an id column: `count()` on a column with no numbers or dates is a type error (COUNT would show 0). They are live formulas with a stored value; over an Excel table they use structured references.
+- Field and KPI values come in three kinds: static (`rows.length`), a formula (above; fields too, such as `column("date").max()`), or computed in TypeScript with `refs.table(id).reduce({ init, step, finalize? })`, the twin of a summary's `s.cell`. `step(acc, row, index)` gets each record as given to the table (typed with the schema's row type), once per record (records only under `groupBy`); the cell holds the plain value with the item's `format`, and has no number format without one: pass `format`, as the unit of the result cannot be guessed. `finalize` is required when the accumulator is not text, a number, a boolean, a date or null. Schema `tables` have no `reduce`: formula columns stay formulas.
+- A block never widens a table column: KPI tiles span as many of the table's columns as they need and wrap.
+- Theme slots `blockTitle`, `blockSubtitle`, `blockFieldLabel`, `blockFieldValue`, `blockKpiLabel`, `blockKpiValue`; per block, `theme` and `style`.
+- `print.repeatHeaderRows: { includeBlocks: true }` repeats the blocks above the table on every page; by default only the header repeats.
+- Streaming: `sheet.block(id, { … })` takes an object and values from the handle, `sales.column("revenue").sum()` or `sales.reduce({ init, step })`, mixed in one block. Declare it before committing rows to that table: rows are not kept, so formulas and `reduce` only see rows committed after it.
 
 ## Column selection
 
@@ -222,4 +264,26 @@ createWorkbook()
   });
 ```
 
-Sheet passwords deter accidental edits; they are not encryption.
+Sheet passwords deter accidental edits; they are not encryption. For a password to open the file, see the next section.
+
+## Password to open (encryption)
+
+`encryptWorkbook()` from `typed-xlsx/encrypt` encrypts a finished file (ECMA-376 Agile Encryption: AES-256, SHA-512, 100,000 rounds). Excel asks for the password before opening it. It is a separate entry, so the main bundle doesn't grow.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+import { encryptWorkbook } from "typed-xlsx/encrypt";
+
+const schema = createExcelSchema<{ name: string }>().column("name", { accessor: "name" }).build();
+const workbook = createWorkbook();
+workbook.sheet("S").table("t", { schema, rows: [{ name: "Alice" }] });
+
+const bytes: Uint8Array = await encryptWorkbook(await workbook.toUint8Array(), {
+  password: "s3cret",
+});
+```
+
+- The source can be a `Uint8Array`, an `ArrayBuffer`, a `Blob` (`toBlob()`) or a `ReadableStream` (the stream builder's `toReadableStream()`). The result is always a `Uint8Array`.
+- Holds the whole file in memory (input plus output); key derivation takes about 0.7 s.
+- The password must be 1 to 255 characters; the input must be an .xlsx (ZIP) that isn't already encrypted. Otherwise it throws.
+- Only Web Crypto is used: Node 22.12+, Bun, Deno, Workers, and browsers on https pages.

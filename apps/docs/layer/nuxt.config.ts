@@ -156,7 +156,7 @@ export default defineNuxtConfig({
     domain: siteUrl,
     title: "typed-xlsx",
     description:
-      "Type-safe Excel (.xlsx) reports for TypeScript, for any report built from rows and columns. Describe columns once against your row type and typed-xlsx writes values, number formats and styles. Live Excel formulas, summary rows, native Excel tables, charts and pivot tables are opt-in, so a plain read-only export needs none of them. The same schema grows from a three-column export to a styled report, and exports buffered with createWorkbook() or streamed in batches with createWorkbookStream() for millions of rows across sheets. Zero runtime dependencies; runs on Node.js, Bun, Deno and edge runtimes. It writes .xlsx files and does not read them.",
+      "Type-safe Excel (.xlsx) reports for TypeScript, for any report built from rows and columns. Describe columns once against your row type and typed-xlsx writes values, number formats and styles. Live Excel formulas, cross-table lookups, sheet blocks with formula or reduce() KPIs, grouped rows with subtotals, summary rows, row styles, icon sets, native Excel tables, charts, pivot tables and AES-256 password encryption (typed-xlsx/encrypt) are opt-in. The same schema grows from a three-column export to a multi-table report, and exports buffered with createWorkbook() or streamed in batches with createWorkbookStream() for millions of rows across sheets. Zero runtime dependencies; runs on Node.js 22.12+, Bun, Deno, browsers and edge runtimes. It writes .xlsx files and does not read them.",
   },
   nitro: {
     prerender: {

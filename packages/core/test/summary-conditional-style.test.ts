@@ -29,7 +29,7 @@ const rows = [
 
 describe("summary conditional styles", () => {
   it("points the rule at the summary cell and leaves 'A1' inside text alone", async () => {
-    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
     const stream = createWorkbookStream({ tempStorage: "memory" });
     const table = await stream.sheet("S").table("t", { schema });
     await table.commit({ rows });

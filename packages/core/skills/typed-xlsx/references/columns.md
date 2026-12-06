@@ -22,31 +22,33 @@
 
 `.column(id, options)`. The id must be unique in the schema; it is how formulas, `select`, charts and pivots refer to the column. The header defaults to the id.
 
-| Option                                       | Type                                                              | Purpose                                                                    |
-| -------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `header`                                     | `string \| ({ ctx }) => string`                                   | header text                                                                |
-| `accessor`                                   | path or `(row, ctx) => value`                                     | where the value comes from                                                 |
-| `transform`                                  | `({ value, row, rowIndex, ctx }) => value`                        | reshape the value                                                          |
-| `defaultValue`                               | cell value                                                        | used when the value is `null` or `undefined`                               |
-| `formula`                                    | `({ refs, fx, row, ctx }) => …`                                   | write an Excel formula instead of a value ([formulas](formulas.md))        |
-| `format`                                     | number format, or `({ row, ctx }) => string`                      | shorthand for `style.numFmt`                                               |
-| `style`                                      | `CellStyle \| ({ row, rowIndex, subRowIndex, ctx }) => CellStyle` | body cell style ([styling](styling.md))                                    |
-| `headerStyle`                                | `CellStyle`                                                       | header cell style                                                          |
-| `conditionalStyle`                           | builder                                                           | native conditional formats                                                 |
-| `dataBar`                                    | `{ color, negativeColor, min, max, gradient, barOnly }`           | in-cell bars, number columns only ([styling](styling.md))                  |
-| `colorScale`                                 | `{ colors, min, mid, max }`                                       | heat-map fill, number columns only ([styling](styling.md))                 |
-| `summary`                                    | `(s) => [...]`                                                    | summary rows, report mode                                                  |
-| `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                               |
-| `validation`                                 | builder                                                           | native data validation                                                     |
-| `hyperlink`                                  | string, object or function                                        | link on the cell                                                           |
-| `note`                                       | text, `{ text, author }` or `({ row, value, ctx }) => …`          | Excel note on body cells                                                   |
-| `headerNote`                                 | text or `{ text, author }`                                        | Excel note on the header cell                                              |
-| `expansion`                                  | `"auto" \| "single" \| "expand"`                                  | where a formula goes on sub-rows                                           |
-| `width`, `minWidth`, `maxWidth`, `autoWidth` | numbers, boolean                                                  | column width in characters                                                 |
-| `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                         |
-| `hidden`                                     | `boolean`                                                         | write the column, hidden in Excel (also `.group(id, { hidden: true }, …)`) |
-| `timeZone`                                   | `"utc" \| "local" \| IANA name`                                   | how `Date` values are written; overrides the workbook's                    |
-| `type`                                       | `"badge" \| "checkbox" \| "hyperlink" \| "sparkline" \| "image"`  | a cell type, with its own options                                          |
+| Option                                       | Type                                                              | Purpose                                                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `header`                                     | `string \| ({ ctx }) => string`                                   | header text                                                                                     |
+| `accessor`                                   | path or `(row, ctx) => value`                                     | where the value comes from                                                                      |
+| `transform`                                  | `({ value, row, rowIndex, ctx }) => value`                        | reshape the value                                                                               |
+| `defaultValue`                               | cell value                                                        | used when the value is `null` or `undefined`                                                    |
+| `formula`                                    | `({ refs, fx, row, ctx }) => …`                                   | write an Excel formula instead of a value ([formulas](formulas.md))                             |
+| `format`                                     | number format, or `({ row, ctx }) => string`                      | shorthand for `style.numFmt`                                                                    |
+| `style`                                      | `CellStyle \| ({ row, rowIndex, subRowIndex, ctx }) => CellStyle` | body cell style ([styling](styling.md))                                                         |
+| `headerStyle`                                | `CellStyle`                                                       | header cell style                                                                               |
+| `conditionalStyle`                           | builder                                                           | native conditional formats                                                                      |
+| `dataBar`                                    | `{ color, negativeColor, min, max, gradient, barOnly }`           | in-cell bars, number columns only ([styling](styling.md))                                       |
+| `colorScale`                                 | `{ colors, min, mid, max }`                                       | heat-map fill, number columns only ([styling](styling.md))                                      |
+| `summary`                                    | `(s) => [...]`                                                    | summary rows, report mode                                                                       |
+| `totalsRow`                                  | `{ function } \| { label }`                                       | totals row, excel-table mode                                                                    |
+| `validation`                                 | builder                                                           | native data validation                                                                          |
+| `hyperlink`                                  | string, object or function                                        | link on the cell                                                                                |
+| `note`                                       | text, `{ text, author }` or `({ row, value, ctx }) => …`          | Excel note on body cells                                                                        |
+| `headerNote`                                 | text or `{ text, author }`                                        | Excel note on the header cell                                                                   |
+| `expansion`                                  | `"auto" \| "single" \| "expand"`                                  | where a formula goes on sub-rows                                                                |
+| `width`, `minWidth`, `maxWidth`, `autoWidth` | numbers, boolean                                                  | column width in characters                                                                      |
+| `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                                              |
+| `hidden`                                     | `boolean`                                                         | write the column, hidden in Excel (also `.group(id, { hidden: true }, …)`)                      |
+| `timeZone`                                   | `"utc" \| "local" \| IANA name`                                   | how `Date` values are written; overrides the workbook's                                         |
+| `place`                                      | `{ before: id } \| { after: id }`                                 | show the column next to an earlier column, group or dynamic block                               |
+| `errorIndicator`                             | `boolean`                                                         | keep Excel's "number stored as text" triangle (off by default for text that looks like numbers) |
+| `type`                                       | `"badge" \| "checkbox" \| "hyperlink" \| "sparkline" \| "image"`  | a cell type, with its own options                                                               |
 
 A column has an `accessor` or a `formula`, not both. Options that don't fit the column kind are type errors.
 
@@ -54,7 +56,7 @@ A column has an `accessor` or a `formula`, not both. Options that don't fit the 
 
 `accessor` → `transform` → `defaultValue` → `format` and `style`.
 
-A function accessor receives the row object itself and the context: `(row, ctx) => row.amount * ctx.fxRate`. `({ row, ctx }) => …` and `(c) => c.amount * c.ctx.fxRate` also work: an accessor that destructures its first argument or reads `.row`/`.ctx` from it gets a view of the row's fields plus `row` and `ctx` (detected once per function from its source). Passing the first argument on to a helper that reads `ctx` is not detected; write `(row, ctx) => helper(row, ctx)`.
+A function accessor is always called as `accessor(row, ctx)`: the row object itself and the context (`undefined` without one), `(row, ctx) => row.amount * ctx.fxRate`. Since 6.0 the first argument is never a view with `row` and `ctx` fields: `({ row, ctx }) => …` and `(c) => c.ctx.fxRate` are type errors.
 
 ```ts
 import { createExcelSchema } from "typed-xlsx";
@@ -190,20 +192,20 @@ export const tickets = createExcelSchema<Ticket>()
       blocked: {
         label: "Blocked",
         style: {
-          fill: { color: { rgb: "FEE2E2" } },
-          font: { color: { rgb: "991B1B" }, bold: true },
+          fill: { color: "FEE2E2" },
+          font: { color: "991B1B", bold: true },
         },
       },
       done: {
         label: "Done",
         style: {
-          fill: { color: { rgb: "DCFCE7" } },
-          font: { color: { rgb: "166534" }, bold: true },
+          fill: { color: "DCFCE7" },
+          font: { color: "166534", bold: true },
         },
       },
     },
     defaultVariant: {
-      style: { fill: { color: { rgb: "F1F5F9" } }, font: { color: { rgb: "475569" } } },
+      style: { fill: { color: "F1F5F9" }, font: { color: "475569" } },
     },
   })
   .build();
@@ -304,10 +306,7 @@ export const invoices = createExcelSchema<Invoice>()
     accessor: "dueInDays",
     transform: ({ value }) =>
       value < 0
-        ? richText([
-            { text: "Overdue", font: { bold: true, color: { rgb: "B91C1C" } } },
-            ` ${-value} days`,
-          ])
+        ? richText([{ text: "Overdue", font: { bold: true, color: "B91C1C" } }, ` ${-value} days`])
         : "On time",
   })
   .build();

@@ -79,7 +79,7 @@ describe("number column width", () => {
   it("sizes formatted number and CJK columns the same in both builders", async () => {
     const workbook = createWorkbook();
     workbook.sheet("S").table("t", { schema, rows, defaults: { cellPadding: 0 } });
-    const buffered = columnWidths(workbook.toUint8Array());
+    const buffered = columnWidths(workbook.toUint8ArraySync());
 
     const stream = createWorkbookStream({ tempStorage: "memory" });
     const table = await stream.sheet("S").table("t", { schema, defaults: { cellPadding: 0 } });

@@ -44,7 +44,7 @@ describe("pivot values over a column with a format", () => {
       .pivot("byRegion", table.pivot({ rows: ["region"], values: { revenue: "sum" } }));
     await table.commit({ rows });
 
-    for (const bytes of [buffered.toUint8Array(), await streamWorkbookBytes(stream)]) {
+    for (const bytes of [buffered.toUint8ArraySync(), await streamWorkbookBytes(stream)]) {
       expect(dataFieldFormat(unzipWorkbookEntries(bytes))).toBe("$#,##0.00");
     }
   });

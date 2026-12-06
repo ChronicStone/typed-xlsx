@@ -20,7 +20,7 @@ export function createTerritoryRows(): TerritoryRow[] {
 
   return territories.map((territory) => ({
     territory,
-    manager: faker.person.fullName(),
+    manager: `${faker.person.firstName()} ${faker.person.lastName()}`,
     quarter: faker.helpers.arrayElement(quarters),
     revenueByRegion: {
       AMER: faker.number.int({ min: 70000, max: 480000 }),

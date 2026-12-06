@@ -1,15 +1,16 @@
 {
   "id": "kitchen-sink",
+  "domain": "tour",
   "title": "Kitchen Sink Feature Tour",
   "description": "A feature-by-feature workbook that gives every major typed-xlsx primitive its own clearly named tab.",
-  "developerHook": "Open one workbook and inspect typed accessors, sub-rows, formulas, summaries, dynamic columns, renderers, media, validation, protection, and native Excel tables in isolation.",
+  "developerHook": "One tab per feature: accessors, sub-rows, formulas, summaries, dynamic columns, renderers, images, validation, protection and native Excel tables, each in isolation.",
   "tags": ["kitchen-sink", "feature-tour", "playground"],
   "features": [
     "typed accessors",
     "sub-row expansion",
     "formula DSL",
     "summary rows",
-    "data bars and color scales",
+    "data bars, color scales and icon sets",
     "dynamic columns",
     "badge renderer",
     "checkbox renderer",
@@ -20,6 +21,15 @@
     "sheet protection",
     "excel-table mode",
     "multi-table layout"
+  ],
+  "covers": [
+    "computed-excel",
+    "icon-set",
+    "renderers",
+    "validation",
+    "excel-table",
+    "sub-rows",
+    "pivot-chart"
   ],
   "datasetProfile": "medium",
   "artifactFile": "artifact/kitchen-sink.xlsx",

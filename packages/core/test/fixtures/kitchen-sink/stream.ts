@@ -11,6 +11,7 @@ import {
   kitchenSinkFormulaColumnSchema,
   kitchenSinkFormulaSummarySchema,
   kitchenSinkGroupedFormulaSchema,
+  kitchenSinkGroupedRowsSchema,
   kitchenSinkGroupedFormulaContext,
   kitchenSinkHyperlinkSchema,
   kitchenSinkProductImageSchema,
@@ -82,6 +83,30 @@ const kitchenSinkNativeExcelTableSchema = createExcelSchema<{
     width: 22,
     style: { numFmt: "yyyy-mm-dd hh:mm" },
     totalsRow: { function: "max" },
+  })
+  .build();
+
+/** Totals per customer, read from the native Excel table with COUNTIF and SUMIF. */
+const kitchenSinkCustomerTotalsSchema = createExcelSchema<{ customerName: string }>()
+  .uses({
+    orders: {
+      schema: kitchenSinkNativeExcelTableSchema,
+      select: { include: ["customerName", "lineTotal"] },
+    },
+  })
+  .column("customerName", { header: "Customer", accessor: "customerName", minWidth: 18 })
+  .column("orders", {
+    header: "Orders",
+    formula: ({ refs, tables }) =>
+      tables.orders.column("customerName").countIf(refs.column("customerName")),
+  })
+  .column("revenue", {
+    header: "Revenue",
+    style: { numFmt: '"$"#,##0.00' },
+    formula: ({ refs, tables }) =>
+      tables.orders
+        .column("lineTotal")
+        .sumIf({ where: "customerName", is: refs.column("customerName") }),
   })
   .build();
 
@@ -185,25 +210,31 @@ export async function buildKitchenSinkStreamExample() {
     });
   await rtlTable.commit({ rows: allOrders.slice(0, 6) });
 
-  const filteredTable = await workbook
-    .sheet("Filtered Review", {
-      freezePane: { rows: 1 },
-    })
-    .table("filtered-orders", {
-      autoFilter: true,
-      schema: kitchenSinkSchema,
-      select: {
-        include: [
-          "orderId",
-          "customerName",
-          "accountLabel",
-          "email",
-          "notes",
-          "tagList",
-          "createdAt",
-        ],
-      },
-    });
+  const filteredSheet = workbook.sheet("Filtered Review", {
+    freezePane: { rows: 1 },
+  });
+  const filteredTable = await filteredSheet.table("filtered-orders", {
+    autoFilter: true,
+    schema: kitchenSinkSchema,
+    select: {
+      include: [
+        "orderId",
+        "customerName",
+        "accountLabel",
+        "email",
+        "notes",
+        "tagList",
+        "createdAt",
+      ],
+    },
+  });
+  // Declared before the commit, so its KPI counts the rows as they arrive.
+  filteredSheet.block("review-header", {
+    place: { above: "filtered-orders" },
+    title: "Order review",
+    fields: [{ label: "Filters applied", value: "First twelve orders" }],
+    kpis: [{ label: "Orders", value: filteredTable.column("orderId").countA() }],
+  });
   await filteredTable.commit({ rows: allOrders.slice(0, 12) });
 
   const formulaSummaryTable = await workbook
@@ -352,20 +383,29 @@ export async function buildKitchenSinkStreamExample() {
     });
   await productImageTable.commit({ rows: createKitchenSinkProductImageRows() });
 
-  const nativeTable = await workbook
-    .sheet("Native Excel Table", {
-      freezePane: { rows: 1 },
-    })
-    .table("native-orders", {
-      autoFilter: true,
-      name: "KitchenSinkOrders",
-      schema: kitchenSinkNativeExcelTableSchema,
-      style: "TableStyleMedium2",
-      totalsRow: true,
-    });
+  const nativeSheet = workbook.sheet("Native Excel Table", {
+    freezePane: { rows: 1 },
+  });
+  const nativeTable = await nativeSheet.table("native-orders", {
+    autoFilter: true,
+    name: "KitchenSinkOrders",
+    schema: kitchenSinkNativeExcelTableSchema,
+    style: "TableStyleMedium2",
+    totalsRow: true,
+  });
+  // Declared before the orders are committed: a streamed table keeps only what its readers need.
+  const customerTotals = await nativeSheet.table("customer-totals", {
+    schema: kitchenSinkCustomerTotalsSchema,
+    tables: { orders: nativeTable },
+  });
   for (const rows of allOrderBatches) {
     await nativeTable.commit({ rows: toNativeExcelTableRows(rows) });
   }
+  await customerTotals.commit({
+    rows: [...new Set(allOrderBatches.flat().map((order) => order.customer.name))].map(
+      (customerName) => ({ customerName }),
+    ),
+  });
 
   const groupedFormulaTable = await workbook
     .sheet("Grouped Formula Scope", {
@@ -386,6 +426,33 @@ export async function buildKitchenSinkStreamExample() {
       })),
     });
   }
+
+  const groupedRowsTable = await workbook
+    .sheet("Grouped Rows", {
+      freezePane: { rows: "header" },
+      print: { area: ["grouped-orders"] },
+    })
+    .table("grouped-orders", {
+      schema: kitchenSinkGroupedRowsSchema,
+      autoFilter: true,
+      // Streamed rows must arrive sorted by every level.
+      groupBy: [
+        { column: "region", subtotals: true },
+        { column: "customerName", label: ({ key }) => `${key}`, subtotals: true, collapsed: true },
+      ],
+    });
+  await groupedRowsTable.commit({
+    rows: allOrderBatches
+      .flat()
+      .map((order) => ({
+        amount: order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
+        customerName: order.customer.name,
+        region: order.region,
+      }))
+      .sort(
+        (a, b) => a.region.localeCompare(b.region) || a.customerName.localeCompare(b.customerName),
+      ),
+  });
 
   const chartsSheet = workbook.sheet("Charts");
   const regionSummary = await chartsSheet.table("region-summary", {

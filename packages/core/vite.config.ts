@@ -16,7 +16,7 @@ export default defineConfig({
   pack: {
     clean: true,
     dts: true,
-    entry: ["./src/index.ts", "./src/core.ts"],
+    entry: ["./src/index.ts", "./src/core.ts", "./src/encrypt.ts"],
     fixedExtension: false,
     format: "esm",
     minify: "dce-only",
@@ -26,7 +26,7 @@ export default defineConfig({
     treeshake: true,
     hooks: {
       // CommonJS projects compiled with `module: node16` or `node18` read the `require` types and
-      // load the ESM build through require(esm) (Node 20.19+, 22.12+).
+      // load the ESM build through require(esm) (Node 22.12+).
       // Each .d.ts gets a .d.cts twin whose relative imports point at the other twins, so a CommonJS
       // project resolves CommonJS declarations all the way down.
       "build:done": async () => {

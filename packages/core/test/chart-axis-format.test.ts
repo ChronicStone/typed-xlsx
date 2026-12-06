@@ -45,7 +45,7 @@ describe("chart value axes take the source column's number format", () => {
         refs.table("sales").pivot({ rows: ["region"], values: { revenue: "sum" } }),
       )
       .chart("pivotChart", ({ refs }) => ({ marks: [refs.pivot("byRegion").bar()] }));
-    const [table, pivot] = charts(workbook.toUint8Array());
+    const [table, pivot] = charts(workbook.toUint8ArraySync());
     // Written as the format itself, not linked: Excel can draw the axis before it reads the cells.
     expect(valueAxisFormats(table!)).toEqual([`${CURRENCY}|0`, "0.0%|0"]);
     expect(table).toContain(`<c:formatCode>${CURRENCY}</c:formatCode>`);
@@ -63,7 +63,7 @@ describe("chart value axes take the source column's number format", () => {
       .chart("percent", ({ refs }) => ({
         marks: [refs.table("sales").bar({ x: "month", y: ["revenue"], stack: "percent" })],
       }));
-    const [explicit, percent] = charts(workbook.toUint8Array());
+    const [explicit, percent] = charts(workbook.toUint8ArraySync());
     expect(valueAxisFormats(explicit!)).toEqual(["#,##0|0"]);
     expect(valueAxisFormats(percent!)).toEqual(["General|1"]);
   });

@@ -40,7 +40,7 @@ function sheetXml(bytes: Uint8Array, sheet = 1) {
 function buffered(build: (workbook: ReturnType<typeof createWorkbook>) => void) {
   const workbook = createWorkbook();
   build(workbook);
-  return workbook.toUint8Array();
+  return workbook.toUint8ArraySync();
 }
 
 async function streamBytes(
@@ -324,7 +324,7 @@ describe("data bars and color scales on values that are not numbers", () => {
 
   it("throws when a transform returns text (buffered)", () => {
     expect(() =>
-      createWorkbook().sheet("S").table("t", { schema: textSchema, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: textSchema, rows }).toUint8ArraySync(),
     ).toThrow(message);
   });
 
@@ -344,7 +344,7 @@ describe("data bars and color scales on values that are not numbers", () => {
       })
       .build();
     const xml = sheetXml(
-      createWorkbook().sheet("S").table("t", { schema: lengths, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: lengths, rows }).toUint8ArraySync(),
     );
     expect(xml).toContain("<dataBar");
   });

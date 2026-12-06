@@ -501,9 +501,10 @@ function tokenize(src: string): Tok[] {
       i = j;
       continue;
     }
-    const fn = rest.match(/^([A-Z][A-Z0-9._]*)\(/i);
+    const fn = rest.match(/^((?:_xl(?:fn|ws)\.)?[A-Z][A-Z0-9._]*)\(/i);
     if (fn) {
-      out.push({ t: "fn", v: fn[1]!.toUpperCase() });
+      // `_xlfn.IMAGE(` and `_xlws.SORT(`: Excel's prefixes for newer functions
+      out.push({ t: "fn", v: fn[1]!.toUpperCase().replace(/^_XL(FN|WS)\./, "") });
       i += fn[0].length;
       continue;
     }
@@ -705,26 +706,42 @@ class Engine {
     return n;
   }
 
+  skipSubtotals = false;
+
   cellValue(sheet: EvalSheet, r: number, c: number): Scalar {
     const k = key(r, c);
     const cell = sheet.cells.get(k);
     if (!cell) return null;
     if (cell.f != null) {
+      if (this.skipSubtotals && /^SUBTOTAL\(/i.test(cell.f)) return null;
       const memoKey = k;
       if (sheet.memo.has(memoKey)) return sheet.memo.get(memoKey)!;
       const stackKey = `${sheet.name}!${k}`;
       if (this.stack.has(stackKey)) return err("#REF!");
       this.stack.add(stackKey);
       let v: Scalar;
+      const outer = this.skipSubtotals;
+      this.skipSubtotals = false;
       try {
         v = this.scalar(this.evalNode(this.node(cell.f), { sheet, r, c, dr: 0, dc: 0 }));
       } catch {
         v = err("#NAME?");
+      } finally {
+        this.skipSubtotals = outer;
+      }
+      // A function this engine doesn't know (SUMIF, INDEX/MATCH, IFNA…): typed-xlsx stores the value
+      // it computed at export next to the formula, which is what a reader that doesn't recalculate shows.
+      if (isErr(v) && (v.err === "#NAME?" || v.err === "#REF!") && cell.v != null) {
+        v = this.storedValue(cell);
       }
       this.stack.delete(stackKey);
       sheet.memo.set(memoKey, v);
       return v;
     }
+    return this.storedValue(cell);
+  }
+
+  storedValue(cell: { t?: string; v?: string }): Scalar {
     switch (cell.t) {
       case "s":
         return this.sharedStrings[Number(cell.v)] ?? "";
@@ -880,6 +897,49 @@ class Engine {
         const v = sc(0);
         return isErr(v) ? ev(1) : v;
       }
+      case "IFNA": {
+        const v = sc(0);
+        return isErr(v) && v.err === "#N/A" ? ev(1) : v;
+      }
+      case "COUNTIF":
+      case "SUMIF":
+      case "AVERAGEIF": {
+        const where = ev(0);
+        const test = criteria(sc(1));
+        const keys = isRange(where) ? where.range.flat() : [where as Scalar];
+        const valuesArg = name === "COUNTIF" ? where : args[2] ? ev(2) : where;
+        const values = isRange(valuesArg) ? valuesArg.range.flat() : [valuesArg as Scalar];
+        let total = 0;
+        let count = 0;
+        keys.forEach((k, i) => {
+          if (!test(k)) return;
+          count++;
+          const v = values[i];
+          if (typeof v === "number") total += v;
+        });
+        if (name === "COUNTIF") return count;
+        if (name === "SUMIF") return total;
+        return count ? total / count : err("#DIV/0!");
+      }
+      case "MATCH": {
+        const needle = sc(0);
+        const hay = ev(1);
+        const list = isRange(hay) ? hay.range.flat() : [hay as Scalar];
+        const i = list.findIndex((v) => v !== null && compare(v, needle) === 0);
+        return i === -1 ? err("#N/A") : i + 1;
+      }
+      case "INDEX": {
+        const src = ev(0);
+        const r = toNumber(sc(1));
+        const c = args[2] ? toNumber(sc(2)) : 1;
+        if (isErr(r)) return r;
+        if (isErr(c)) return c;
+        if (!isRange(src)) return r <= 1 && c <= 1 ? (src as Scalar) : err("#REF!");
+        const rows = src.range;
+        // A one-column or one-row range is indexed by its single position.
+        if (rows.length === 1 && !args[2]) return rows[0]?.[r - 1] ?? err("#REF!");
+        return rows[r - 1]?.[c - 1] ?? err("#REF!");
+      }
       case "AND":
       case "OR": {
         const vals = flatten(args.map((_, i) => ev(i))).filter(
@@ -938,10 +998,17 @@ class Engine {
         };
         const agg = map[fn % 100];
         if (!agg) return err("#VALUE!");
-        return aggregate(
-          agg,
-          args.slice(1).map((_, i) => ev(i + 1)),
-        );
+        // As in Excel, SUBTOTAL skips the SUBTOTAL cells of its ranges: nested group subtotals.
+        const outer = this.skipSubtotals;
+        this.skipSubtotals = true;
+        try {
+          return aggregate(
+            agg,
+            args.slice(1).map((_, i) => ev(i + 1)),
+          );
+        } finally {
+          this.skipSubtotals = outer;
+        }
       }
       case "CONCAT":
       case "CONCATENATE":
@@ -1043,6 +1110,36 @@ function toText(v: Scalar): string {
   if (typeof v === "object") return "";
   return v;
 }
+/** A COUNTIF/SUMIF criterion: a value to match, or ">0", "<>x"… (no wildcards). */
+function criteria(c: Scalar): (v: Scalar) => boolean {
+  if (typeof c === "string") {
+    const m = c.match(/^(<=|>=|<>|<|>|=)(.*)$/);
+    if (m) {
+      const raw = m[2]!;
+      const target: Scalar = raw !== "" && !Number.isNaN(Number(raw)) ? Number(raw) : raw;
+      return (v) => {
+        if (v === null && m[1] !== "<>") return false;
+        const d = compare(v, target);
+        switch (m[1]) {
+          case "<":
+            return d < 0;
+          case "<=":
+            return d <= 0;
+          case ">":
+            return d > 0;
+          case ">=":
+            return d >= 0;
+          case "<>":
+            return d !== 0;
+          default:
+            return d === 0;
+        }
+      };
+    }
+  }
+  return (v) => v !== null && typeof v === typeof c && compare(v, c) === 0;
+}
+
 function compare(a: Scalar, b: Scalar): number {
   const rank = (v: Scalar) =>
     typeof v === "number" || v === null ? 0 : typeof v === "string" ? 1 : 2;

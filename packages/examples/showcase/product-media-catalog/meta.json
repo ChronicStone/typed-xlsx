@@ -1,8 +1,9 @@
 {
   "id": "product-media-catalog",
+  "domain": "product",
   "title": "Product Media Catalog",
   "description": "A product export with embedded thumbnail images, URL-backed IMAGE formulas, badge statuses, checkboxes, sparklines, and storefront hyperlinks.",
-  "developerHook": "Choose between portable embedded media and lightweight URL formulas with the same image renderer column API.",
+  "developerHook": "Two image columns from the same data: one embeds the picture in the file, the other is an IMAGE() formula that loads the URL when Excel opens it.",
   "tags": ["images", "catalog", "renderers"],
   "features": [
     "image columns",
@@ -14,6 +15,7 @@
     "hyperlink renderer",
     "sparkline renderer"
   ],
+  "covers": ["renderers"],
   "datasetProfile": "small",
   "artifactFile": "artifact/product-media-catalog.xlsx",
   "primarySourceFile": "schema.ts",

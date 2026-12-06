@@ -79,7 +79,7 @@ describe("formulas in tables that are not at A1", () => {
         .sheet("S")
         .table("first", { schema: lineSchema, rows: lines })
         .table("second", { schema: lineSchema, rows: lines })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const formulas = formulaTexts(xml);
 
@@ -114,7 +114,7 @@ describe("formulas in tables that are not at A1", () => {
         .sheet("S", { tablesPerRow: 2 })
         .table("left", { schema: quarterSchema, rows: lines })
         .table("right", { schema: quarterSchema, rows: lines })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     const formulas = formulaTexts(xml);

@@ -190,7 +190,7 @@ describe("planner", () => {
     };
     const columns = Internal.resolveColumns(schema, context);
 
-    const result = Internal.planRows({ kind: schema.kind, columns, context }, [
+    const result = Internal.planRows<Row>({ kind: schema.kind, columns, context }, [
       { account: "Acme", approved: true, status: "active" },
       { account: "Globex", approved: false, status: "blocked" },
     ]);

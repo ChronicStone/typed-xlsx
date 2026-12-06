@@ -29,7 +29,7 @@ function buildBuffered(parity: ParityCase) {
   for (const table of parity.tables) {
     sheet = sheet.table(table.id, { schema: table.schema, rows: table.rows, ...table.options });
   }
-  return sheet.toUint8Array() as Uint8Array;
+  return sheet.toUint8ArraySync() as Uint8Array;
 }
 
 async function buildStream(parity: ParityCase) {

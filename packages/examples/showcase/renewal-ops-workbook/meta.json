@@ -1,8 +1,9 @@
 {
   "id": "renewal-ops-workbook",
+  "domain": "sales",
   "title": "Renewal Ops Workbook",
-  "description": "An editable renewal planning workbook with typed formulas, locked logic, validations, and workflow-safe inputs.",
-  "developerHook": "Generate Excel files that users can safely edit without breaking the logic layer.",
+  "description": "The renewals a CS team works through next quarter, on a protected sheet: the CSM can edit target ARR, confidence, category and notes, through dropdowns and limits; everything else is locked.",
+  "developerHook": "The sheet is protected; only the CSM's columns are unlocked, each with a dropdown (v.list) or a range limit (v.integer). Uplift % is a formula over current and target ARR.",
   "tags": ["renewals", "editable", "workflow"],
   "features": [
     "validation DSL",
@@ -12,6 +13,7 @@
     "hyperlinks",
     "conditional styles"
   ],
+  "covers": ["validation", "computed-excel"],
   "datasetProfile": "medium",
   "artifactFile": "artifact/renewal-ops-workbook.xlsx",
   "primarySourceFile": "workbook.ts",
@@ -20,6 +22,6 @@
     "kind": "workflow",
     "accentClass": "artifact-accent-rose",
     "landingEyebrow": "Editable operations workbook",
-    "playgroundSummary": "A workflow-safe workbook with unlocked inputs, validations, hidden formulas, and protection rules so end users can edit safely."
+    "playgroundSummary": "Fourteen renewals. Target ARR, confidence, category and notes are unlocked inputs with validation; the uplift is a locked formula that turns red below current ARR and green at 8% or more."
   }
 }

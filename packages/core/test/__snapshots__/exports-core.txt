@@ -1,0 +1,11 @@
+value CoreWorkbook
+value CoreWorkbookSheet
+value conditionalStyle
+value createExcelSchema
+value createWorkbook
+value defineColumns
+value defineSpreadsheetTheme
+value headerFooter
+value richText
+value spreadsheetThemes
+value validation

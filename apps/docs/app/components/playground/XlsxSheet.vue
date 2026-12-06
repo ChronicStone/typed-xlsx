@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onMounted, shallowRef, watch } from "vue";
 import type {
   PreviewCell,
   PreviewSheet,
@@ -181,6 +181,41 @@ function clipSpan(c: number, span: number) {
   return Math.max(1, n);
 }
 
+/* ---------- fixed row heights ----------
+ * A row with a set height never grows, as in Excel. Wrapped text more than half a line
+ * taller than its row is pinned to the top and cut at the row's bottom (`row-cut`);
+ * centred or bottom-aligned, it would be cut at both edges and read as running into the
+ * rows around it. Text within half a line keeps its alignment. Line breaks depend on the
+ * rendered font, so this is measured after render. */
+const root = shallowRef<HTMLElement | null>(null);
+const cutRefs = shallowRef(new Set<string>());
+function measureCuts() {
+  const el = root.value;
+  if (!el) return;
+  const next = new Set<string>();
+  for (const cellEl of el.querySelectorAll<HTMLElement>(".xs-c.wraptext")) {
+    const key = cellEl.dataset.ref!;
+    const r = parseCellRef(key)?.r;
+    if (r == null || props.sheet.rowHeights[r] == null) continue;
+    const text = cellEl.querySelector<HTMLElement>(".xs-t");
+    if (!text) continue;
+    const cs = getComputedStyle(cellEl);
+    const room = cellEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const line = parseFloat(getComputedStyle(text).lineHeight) || text.offsetHeight;
+    if (text.offsetHeight - room > line / 2) next.add(key);
+  }
+  const prev = cutRefs.value;
+  if (next.size !== prev.size || [...next].some((k) => !prev.has(k))) cutRefs.value = next;
+}
+onMounted(() => {
+  measureCuts();
+  document.fonts?.ready.then(measureCuts);
+});
+watch(
+  () => [props.sheet, props.clipWidth, props.extraCols, props.extraRows],
+  () => nextTick(measureCuts),
+);
+
 type RenderCell = {
   ref: string;
   r: number;
@@ -234,6 +269,7 @@ const renderCells = computed<RenderCell[]>(() => {
       cls.push(`ha-${ha === "centerContinuous" ? "center" : ha}`);
       cls.push(`va-${base?.va ?? "bottom"}`);
       if (base?.wrap) cls.push("wraptext");
+      if (cutRefs.value.has(ref)) cls.push("row-cut");
       if (props.selectedCol === c) cls.push("csel");
       if (props.selected === ref) cls.push("sel");
       if (c <= frozenCols.value) cls.push("fz-c");
@@ -329,7 +365,7 @@ defineExpose({ parseCellRef });
 </script>
 
 <template>
-  <div class="xs" :class="{ interactive, compact }">
+  <div ref="root" class="xs" :class="{ interactive, compact }">
     <div class="xs-grid" :style="gridStyle">
       <template v-if="!compact">
         <div class="xs-h corner" />
@@ -571,6 +607,12 @@ defineExpose({ parseCellRef });
 }
 .wraptext .xs-t {
   white-space: normal;
+}
+/* Fixed row height, like Excel: the row never grows. Wrapped text that overflows it starts
+   at the top and is cut at the row's bottom, instead of being cut at both edges where its
+   half-lines run into the rows around it (see measureCuts). */
+.row-cut {
+  align-items: flex-start;
 }
 .fz-r,
 .fz-c {

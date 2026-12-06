@@ -15,11 +15,11 @@ export function buildDealDeskQuoteReviewWorkbook() {
       rows: quotes,
       schema: dealDeskQuoteSchema,
       defaults: {
-        header: { preset: "header.inverse", style: { fill: { color: { rgb: "1E293B" } } } },
-        summary: { preset: "summary.subtle", style: { fill: { color: { rgb: "E2E8F0" } } } },
+        header: { preset: "header.inverse", style: { fill: { color: "1E293B" } } },
+        summary: { preset: "summary.subtle", style: { fill: { color: "E2E8F0" } } },
         cells: {
           base: { style: { alignment: { vertical: "top" } } },
-          locked: { style: { fill: { color: { rgb: "F8FAFC" } } } },
+          locked: { style: { fill: { color: "F8FAFC" } } },
         },
       },
     });
@@ -30,14 +30,14 @@ export function buildDealDeskQuoteReviewWorkbook() {
     })
     .table("approvals", {
       title: "Needs Review",
-      rows: quotes.filter((quote) => quote.discountRate >= 0.14),
+      rows: quotes.filter((quote) => quote.discountRate >= 0.15),
       schema: dealDeskApprovalSchema,
       defaults: {
-        header: { preset: "header.accent", style: { fill: { color: { rgb: "FEE2E2" } } } },
-        summary: { preset: "summary.subtle", style: { fill: { color: { rgb: "FFEDD5" } } } },
+        header: { preset: "header.accent", style: { fill: { color: "FEE2E2" } } },
+        summary: { preset: "summary.subtle", style: { fill: { color: "FFEDD5" } } },
         cells: {
           base: { style: { alignment: { vertical: "top" } } },
-          locked: { style: { fill: { color: { rgb: "FFF7ED" } } } },
+          locked: { style: { fill: { color: "FFF7ED" } } },
         },
       },
     });

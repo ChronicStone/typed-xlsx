@@ -11,32 +11,59 @@ import { streamWorkbookBytes } from "./support/ooxml-order";
 // `_xlfn.IFNA`, and strips both, unless workbook.xml declares `_xlfn.IFNA` as a hidden defined name
 // the way Excel does when it saves (measured in Excel 16 for Mac, December 2026).
 
-type Claim = { amount: number; limit: number; receipt: string };
+type Policy = { category: string; limit: number; needsReceipt: string };
+type Claim = { category: string; amount: number; receipt: string };
 
-// The shape that broke expense-claims: one `IFNA` column reads another `IFNA` column.
+const policy = createExcelSchema<Policy>()
+  .column("category", { accessor: "category" })
+  .column("limit", { accessor: "limit" })
+  .column("needsReceipt", { accessor: "needsReceipt" })
+  .build();
+
+// The expense-claims shape: the limit is a lookup with a fallback (IFNA), and the status reads
+// both another IFNA lookup and the limit cell.
 const claims = createExcelSchema<Claim>()
+  .uses({ policy })
+  .column("category", { accessor: "category" })
   .column("amount", { accessor: "amount" })
   .column("receipt", { accessor: "receipt" })
-  .column("rawLimit", { accessor: "limit" })
   .column("limit", {
-    formula: ({ refs, fx }) => fx.ifNa(refs.column("rawLimit"), 0),
+    formula: ({ refs, tables }) =>
+      tables.policy.lookup({
+        where: "category",
+        is: refs.column("category"),
+        take: "limit",
+        fallback: 0,
+      }),
   })
   .column("status", {
-    formula: ({ refs, fx }) =>
-      fx.ifNa(
-        fx.if(
+    formula: ({ refs, tables, fx }) =>
+      fx.if(
+        fx.and(
+          tables.policy
+            .lookup({
+              where: "category",
+              is: refs.column("category"),
+              take: "needsReceipt",
+              fallback: "No",
+            })
+            .eq("Yes"),
           refs.column("receipt").eq("No"),
-          "Receipt missing",
-          fx.if(refs.column("amount").gt(refs.column("limit")), "Over limit", "OK"),
         ),
-        "Unknown",
+        "Receipt missing",
+        fx.if(refs.column("amount").gt(refs.column("limit")), "Over limit", "OK"),
       ),
   })
   .build();
 
+const policyRows: Policy[] = [
+  { category: "Travel", limit: 900, needsReceipt: "Yes" },
+  { category: "Meals", limit: 45, needsReceipt: "No" },
+];
 const claimRows: Claim[] = [
-  { amount: 1200, limit: 900, receipt: "Yes" },
-  { amount: 20, limit: 45, receipt: "No" },
+  { category: "Travel", amount: 1200, receipt: "Yes" },
+  { category: "Meals", amount: 20, receipt: "No" },
+  { category: "Gifts", amount: 30, receipt: "No" },
 ];
 
 function definedNames(bytes: Uint8Array) {
@@ -52,16 +79,24 @@ function definedNames(bytes: Uint8Array) {
 
 function buffered() {
   return createWorkbook()
+    .sheet("Policy")
+    .table("policy", { schema: policy, rows: policyRows })
     .sheet("Claims", { print: { repeatHeaderRows: true } })
-    .table("claims", { schema: claims, rows: claimRows })
+    .table("claims", {
+      schema: claims,
+      rows: claimRows,
+      tables: ({ refs }) => ({ policy: refs.sheet("Policy").table("policy") }),
+    })
     .toUint8Array();
 }
 
 async function streamed() {
   const workbook = createWorkbookStream({ tempStorage: "memory" });
+  const policyTable = await workbook.sheet("Policy").table("policy", { schema: policy });
   const claimTable = await workbook
     .sheet("Claims", { print: { repeatHeaderRows: true } })
-    .table("claims", { schema: claims });
+    .table("claims", { schema: claims, tables: { policy: policyTable } });
+  await policyTable.commit({ rows: policyRows });
   await claimTable.commit({ rows: claimRows });
   return streamWorkbookBytes(workbook);
 }

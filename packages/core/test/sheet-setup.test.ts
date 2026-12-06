@@ -54,7 +54,7 @@ function buffered(options: WorkbookSheetOptions = sheetOptions) {
       .sheet("Cover")
       .sheet("Invoices", options)
       .table("invoices", { title: "Q1 invoices", schema, rows })
-      .toUint8Array(),
+      .toUint8ArraySync(),
   );
 }
 
@@ -138,7 +138,7 @@ describe("sheet print setup and view", () => {
   it("points the active tab at the first visible sheet when the first sheet is hidden", () => {
     const workbook = readWorkbookEntry(
       unzipWorkbookEntries(
-        createWorkbook().sheet("Data", { visibility: "hidden" }).sheet("Report").toUint8Array(),
+        createWorkbook().sheet("Data", { visibility: "hidden" }).sheet("Report").toUint8ArraySync(),
       ),
       "xl/workbook.xml",
     );
@@ -154,7 +154,7 @@ describe("sheet print setup and view", () => {
         createWorkbook()
           .sheet("Bob's sales", { print: { repeatHeaderRows: true } })
           .table("invoices", { schema, rows, render: { groupHeaders: false } })
-          .toUint8Array(),
+          .toUint8ArraySync(),
       ),
       "xl/workbook.xml",
     );
@@ -162,9 +162,9 @@ describe("sheet print setup and view", () => {
   });
 
   it("rejects a workbook where every sheet is hidden", async () => {
-    expect(() => createWorkbook().sheet("Only", { visibility: "hidden" }).toUint8Array()).toThrow(
-      "At least one sheet must be visible",
-    );
+    expect(() =>
+      createWorkbook().sheet("Only", { visibility: "hidden" }).toUint8ArraySync(),
+    ).toThrow("At least one sheet must be visible");
 
     const workbook = createWorkbookStream({ tempStorage: "memory" });
     workbook.sheet("Only", { visibility: "veryHidden" });
@@ -189,7 +189,7 @@ describe("sheet print setup and view", () => {
     expect(() =>
       createWorkbook()
         .sheet("A", { print: { repeatHeaderRows: true } })
-        .toUint8Array(),
+        .toUint8ArraySync(),
     ).toThrow("has no table");
   });
 

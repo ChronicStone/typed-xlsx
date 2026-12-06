@@ -1,0 +1,35 @@
+{
+  "id": "pipeline-forecast-typescript",
+  "domain": "sales",
+  "title": "Pipeline Forecast, Computed in TypeScript",
+  "description": "The same Q4 forecast and the same deals as the Excel version, computed in TypeScript as the file is written: grouped by rep, with totals, KPIs and row colors that are plain values.",
+  "developerHook": "Probabilities come in through ctx and a (row, ctx) accessor; subtotals are s.cell reducers; the header KPIs use reduce for values written as plain numbers, such as distinct accounts or the largest open deal.",
+  "tags": ["sales", "forecast", "typescript"],
+  "features": [
+    "(row, ctx) accessors",
+    "summary reducers per group",
+    "KPIs computed with reduce",
+    "row styles computed at export",
+    "grouped rows"
+  ],
+  "covers": [
+    "block-header",
+    "kpi-reduce",
+    "kpi-static",
+    "group-subtotals",
+    "row-style",
+    "row-ctx",
+    "hex-colors",
+    "computed-typescript"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/pipeline-forecast-typescript.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-amber",
+    "landingEyebrow": "Computed in TypeScript",
+    "playgroundSummary": "The 46 deals of the Excel version, grouped by rep. Every total and KPI is a value computed at export, so the file reads the same in any viewer and nothing recalculates."
+  }
+}

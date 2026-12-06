@@ -45,7 +45,7 @@ describe("excel-table formula columns", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("t", { schema, rows: [{ a: 2 }], context: { rate: 0.5 } })
-      .toUint8Array();
+      .toUint8ArraySync();
 
     expectContextInFormulas(bytes);
   });

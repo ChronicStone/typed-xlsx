@@ -55,3 +55,28 @@ export function libreOfficeCsvRows(bytes: Uint8Array) {
 export function libreOfficeRoundTripParts(bytes: Uint8Array) {
   return Object.keys(unzipSync(convertWithLibreOffice(bytes, "xlsx")));
 }
+
+/**
+ * Every formula cell's value after LibreOffice opens the workbook, recalculates it and saves it
+ * again, keyed `Sheet!A1`. Values are the text LibreOffice stores (`#N/A` for an error).
+ */
+export function libreOfficeFormulaValues(bytes: Uint8Array) {
+  const archive = unzipSync(convertWithLibreOffice(bytes, "xlsx"));
+  const text = (path: string) => new TextDecoder().decode(archive[path]);
+  const workbook = text("xl/workbook.xml");
+  const rels = text("xl/_rels/workbook.xml.rels");
+  const values = new Map<string, string>();
+  for (const sheet of workbook.matchAll(/<sheet [^>]*name="([^"]*)"[^>]*r:id="([^"]*)"/g)) {
+    const target =
+      new RegExp(`Id="${sheet[2]}"[^>]*Target="([^"]*)"`).exec(rels)?.[1] ??
+      new RegExp(`Target="([^"]*)"[^>]*Id="${sheet[2]}"`).exec(rels)?.[1];
+    const xml = text(`xl/${target!.replace(/^\/?xl\//, "")}`);
+    const name = sheet[1]!.replaceAll("&apos;", "'").replaceAll("&amp;", "&");
+    for (const cell of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*)>(.*?)<\/c>/g)) {
+      if (!cell[3]!.includes("<f")) continue;
+      const value = /<v>([^<]*)<\/v>/.exec(cell[3]!)?.[1];
+      values.set(`${name}!${cell[1]}`, value ?? "");
+    }
+  }
+  return values;
+}

@@ -37,7 +37,7 @@ describe("row height limit", () => {
     const buffered = createWorkbook()
       .sheet("Notes")
       .table("notes", { schema, rows, title: "Notes" })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const table = await workbook.sheet("Notes").table("notes", { schema, title: "Notes" });
       await table.commit({ rows });
@@ -57,7 +57,7 @@ describe("row height limit", () => {
     const buffered = createWorkbook()
       .sheet("Notes")
       .table("notes", { schema, rows, defaults })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const table = await workbook.sheet("Notes").table("notes", { schema, defaults });
       await table.commit({ rows });
@@ -88,7 +88,7 @@ describe("side-by-side row heights", () => {
       .sheet("S", { tablesPerRow: 2 })
       .table("notes", { schema: notes, ...left })
       .table("items", { schema: items, ...right })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const sheet = workbook.sheet("S", { tablesPerRow: 2 });
       const notesTable = await sheet.table("notes", { schema: notes, title: left.title });
@@ -132,7 +132,7 @@ describe("side-by-side row heights", () => {
       .sheet("S", { tablesPerRow: 2 })
       .table("left", { schema: notes, rows })
       .table("right", { schema: grouped, rows: right, title: "Items" })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const sheet = workbook.sheet("S", { tablesPerRow: 2 });
       const leftTable = await sheet.table("left", { schema: notes });
@@ -160,7 +160,7 @@ describe("side-by-side row heights", () => {
       .sheet("S", { tablesPerRow: 2 })
       .table("left", { schema: notes, rows })
       .table("right", { schema: totals, rows: right, totalsRow: true } as never)
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const sheet = workbook.sheet("S", { tablesPerRow: 2 });
       const leftTable = await sheet.table("left", { schema: notes });
@@ -189,7 +189,7 @@ describe("group header filler cells", () => {
     const buffered = createWorkbook()
       .sheet("S")
       .table("t", { schema: grouped, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const table = await workbook.sheet("S").table("t", { schema: grouped });
       await table.commit({ rows });
@@ -223,7 +223,7 @@ describe("Excel table formula column widths", () => {
     const buffered = createWorkbook()
       .sheet("S")
       .table("t", { schema: lineSchema, rows })
-      .toUint8Array();
+      .toUint8ArraySync();
     const stream = await streamed(async (workbook) => {
       const table = await workbook.sheet("S").table("t", { schema: lineSchema });
       await table.commit({ rows });

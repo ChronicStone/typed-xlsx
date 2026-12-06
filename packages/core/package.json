@@ -51,6 +51,9 @@
     "*": {
       "core": [
         "./build/core.d.ts"
+      ],
+      "encrypt": [
+        "./build/encrypt.d.ts"
       ]
     }
   },
@@ -83,6 +86,20 @@
         "default": "./build/core.js"
       }
     },
+    "./encrypt": {
+      "import": {
+        "types": "./build/encrypt.d.ts",
+        "default": "./build/encrypt.js"
+      },
+      "require": {
+        "types": "./build/encrypt.d.cts",
+        "default": "./build/encrypt.js"
+      },
+      "default": {
+        "types": "./build/encrypt.d.ts",
+        "default": "./build/encrypt.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -106,6 +123,6 @@
     "fflate": "0.8.3"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.12.0"
   }
 }

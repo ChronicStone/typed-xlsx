@@ -76,6 +76,19 @@ createExcelSchema<Row>().column("a", { accessor: (row) => row.customer });
 // @error accessor: The accessor function receives the row
 createExcelSchema<Row>().column("a", { accessor: (row: number) => row.toFixed() });
 
+// A named helper with its own second parameter: the row fits, the second parameter is the problem.
+function formatQty(row: Row, digits = 2) {
+  return row.qty.toFixed(digits);
+}
+// @error accessor: The accessor function's second parameter receives the schema context (ctx)
+createExcelSchema<Row>().column("a", { accessor: formatQty });
+
+// The same with a context the helper's parameter doesn't take.
+createExcelSchema<Row, { locale: string }>().column("a", {
+  // @error accessor: The accessor function's second parameter receives the schema context (ctx)
+  accessor: (row: Row, options: { digits: number }) => row.qty.toFixed(options.digits),
+});
+
 // ── Options that don't exist, or don't fit the column kind ───────────────────
 
 // @error hedaer: 'hedaer' is not an option of columns. Options:
@@ -162,3 +175,21 @@ const linked = createExcelSchema<Row>()
   })
   .build();
 export const linkValue: string = null! as SchemaColumnValues<typeof linked>["link"];
+
+// A row field named like a callback key: the callback key wins, as at runtime.
+type Clashing = { ctx: string; rowIndex: string; amount: number };
+createExcelSchema<Clashing, { currency: string }>().column("amount", {
+  accessor: "amount",
+  style: ({ ctx, rowIndex, row }) => {
+    const currency: string = ctx.currency;
+    const index: number = rowIndex;
+    const field: string = row.ctx;
+    return currency && index >= 0 && field ? undefined : undefined;
+  },
+});
+createExcelSchema<Clashing, { currency: string }>().column("amount", {
+  accessor: "amount",
+  // The row's `ctx: string` is not mixed into the schema context.
+  // @error toUpperCase: Property 'toUpperCase' does not exist on type '{ currency: string; }'
+  format: ({ ctx }) => ctx.toUpperCase(),
+});

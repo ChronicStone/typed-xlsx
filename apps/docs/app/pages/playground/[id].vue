@@ -70,6 +70,19 @@ const officeUrl = computed(() => {
   return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url.toString())}`;
 });
 
+/* ---------- password-protected download ---------- */
+const password = computed(() => artifact.value?.encryption?.password ?? "");
+const copied = ref(false);
+async function copyPassword() {
+  try {
+    await navigator.clipboard.writeText(password.value);
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1600);
+  } catch {
+    copied.value = false;
+  }
+}
+
 /* ---------- sheet state ---------- */
 const sheetIndex = ref(Math.max(0, Number(route.query.sheet ?? 0) || 0));
 const sheet = computed(() => preview.value?.sheets[sheetIndex.value] ?? null);
@@ -443,7 +456,12 @@ useSeo({
             :aria-label="`Next workbook: ${nextArtifact.title}`"
             ><UIcon name="i-lucide-chevron-right" class="ic"
           /></NuxtLink>
-          <a class="btn btn-ghost sm hide-sm" :href="officeUrl" target="_blank" rel="noopener"
+          <a
+            v-if="!password"
+            class="btn btn-ghost sm hide-sm"
+            :href="officeUrl"
+            target="_blank"
+            rel="noopener"
             ><UIcon name="i-lucide-external-link" class="ic" />Office Online</a
           >
           <a class="btn btn-ghost sm" :href="githubUrl" target="_blank" rel="noopener"
@@ -454,7 +472,8 @@ useSeo({
             :href="workbookUrl"
             download
             @click="trackWorkbookDownload('header')"
-            ><UIcon name="i-lucide-download" class="ic" />Download .xlsx</a
+            ><UIcon :name="password ? 'i-lucide-lock' : 'i-lucide-download'" class="ic" />Download
+            <span v-if="password" class="dim">encrypted</span> .xlsx</a
           >
         </div>
       </div>
@@ -483,6 +502,20 @@ useSeo({
         </div>
       </div>
       <p class="wb-sum">{{ getArtifactPlaygroundSummary(artifact) }}</p>
+      <div v-if="password" class="wb-lock" role="note">
+        <UIcon name="i-lucide-lock" class="ic" />
+        <p>
+          The download asks for a password:
+          <code>{{ password }}</code>
+          <button type="button" class="copy" @click="copyPassword">
+            {{ copied ? "Copied" : "Copy" }}
+          </button>
+          <span class="why"
+            >The sheet and the OOXML parts below show the same workbook before encryption, since an
+            encrypted file can't be read without the password.</span
+          >
+        </p>
+      </div>
 
       <div ref="main" class="wb-main" :data-mode="mode">
         <aside class="wb-files" aria-label="Files">
@@ -630,3 +663,43 @@ useSeo({
     </div>
   </div>
 </template>
+
+<style>
+.bp-pg .wb-lock {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 10px var(--gutter) 0;
+  max-width: 72em;
+  padding: 10px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.bp-pg .wb-lock > .ic {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+.bp-pg .wb-lock code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  font: 600 13px/1.4 var(--mono);
+  user-select: all;
+}
+.bp-pg .wb-lock .copy {
+  margin-left: 6px;
+  font: 500 12px/1 var(--mono);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bp-pg .wb-lock .why {
+  display: block;
+  color: var(--ink-2);
+}
+</style>

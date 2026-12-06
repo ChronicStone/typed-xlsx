@@ -46,7 +46,7 @@ const rows: Row[] = Array.from({ length: rowCount }, (_, index) => ({
 }));
 
 const startedAt = performance.now();
-const bytes = createWorkbook().sheet("Orders").table("orders", { schema, rows }).toUint8Array();
+const bytes = createWorkbook().sheet("Orders").table("orders", { schema, rows }).toUint8ArraySync();
 const totalMs = performance.now() - startedAt;
 
 console.log(

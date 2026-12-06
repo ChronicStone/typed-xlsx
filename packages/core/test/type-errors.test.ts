@@ -61,12 +61,13 @@ function compile() {
 const program = compile();
 
 /**
- * Sorts the lists inside a message (`Options: b, a` and `"b" | "a"`). TypeScript orders a union by
- * when its members were created, so any change to the types can reshuffle them; sorted, the
- * snapshot only changes when the content does.
+ * Sorts the lists inside a message (`Options: b, a`, `"b" | "a"` and the members of an object type
+ * `{ b: string; a: number; }`). TypeScript orders unions and the members of a mapped type by when
+ * their types were created, so a change anywhere in the types can reshuffle them. Sorted, the
+ * expectations and the snapshot only change when the content does.
  */
 function sortLists(message: string) {
-  return message
+  return sortObjectMembers(message)
     .replace(
       /: ([\w.]+(?:, [\w.]+)+)/g,
       (_, list: string) => `: ${list.split(", ").sort().join(", ")}`,
@@ -74,11 +75,53 @@ function sortLists(message: string) {
     .replace(/"[^"]*"(?: \| "[^"]*")+/g, (union) => union.split(" | ").sort().join(" | "));
 }
 
+/** Sorts the `key: type;` members of every `{ ... }` in a printed type, innermost first. */
+function sortObjectMembers(text: string): string {
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== "{" || text[index + 1] !== " ") {
+      out += text[index];
+      continue;
+    }
+    let depth = 0;
+    let end = index;
+    for (; end < text.length; end += 1) {
+      if (text[end] === "{") depth += 1;
+      else if (text[end] === "}" && --depth === 0) break;
+    }
+    if (end >= text.length) {
+      out += text[index];
+      continue;
+    }
+    const body = sortObjectMembers(text.slice(index + 2, end - 1));
+    const members: string[] = [];
+    let current = "";
+    let nesting = 0;
+    for (let at = 0; at < body.length; at += 1) {
+      const char = body[at]!;
+      if ("{<([".includes(char)) nesting += 1;
+      else if ("}>)]".includes(char)) nesting -= 1;
+      if (char === ";" && nesting === 0) {
+        members.push(current.trim());
+        current = "";
+      } else current += char;
+    }
+    if (current.trim()) members.push(current.trim());
+    // Only property lists: a destructuring pattern ({ refs }) or `{ ...; }` stays as it is.
+    const isMember = (member: string) => /^(readonly )?["'~$\w]+\??: /.test(member);
+    out += members.every(isMember) ? `{ ${members.sort().join("; ")}; }` : `{ ${body.trimEnd()} }`;
+    index = end;
+  }
+  return out;
+}
+
 describe("type errors", () => {
   for (const file of caseFiles) {
     const name = file.slice(casesDir.length + 1);
 
-    it(name, async () => {
+    // Each file's diagnostics come from one program; the first file checked pays for the shared
+    // types, which takes several seconds under load.
+    it(name, { timeout: 60_000 }, async () => {
       const sourceFile = program.getSourceFile(file)!;
       const source = sourceFile.getFullText();
       const expectations = readExpectations(source);
@@ -105,7 +148,7 @@ describe("type errors", () => {
           (diagnostic) =>
             diagnostic.line === expectation.line &&
             diagnostic.at.startsWith(expectation.token) &&
-            diagnostic.message.includes(expectation.text),
+            sortLists(diagnostic.message).includes(sortLists(expectation.text)),
         );
         if (index === -1) {
           const onLine = found

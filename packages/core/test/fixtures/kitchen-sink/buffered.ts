@@ -11,6 +11,7 @@ import {
   kitchenSinkFormulaColumnSchema,
   kitchenSinkFormulaSummarySchema,
   kitchenSinkGroupedFormulaSchema,
+  kitchenSinkGroupedRowsSchema,
   kitchenSinkGroupedFormulaContext,
   kitchenSinkHyperlinkSchema,
   kitchenSinkProductImageSchema,
@@ -82,6 +83,30 @@ const kitchenSinkNativeExcelTableSchema = createExcelSchema<{
     width: 22,
     style: { numFmt: "yyyy-mm-dd hh:mm" },
     totalsRow: { function: "max" },
+  })
+  .build();
+
+/** Totals per customer, read from the native Excel table with COUNTIF and SUMIF. */
+const kitchenSinkCustomerTotalsSchema = createExcelSchema<{ customerName: string }>()
+  .uses({
+    orders: {
+      schema: kitchenSinkNativeExcelTableSchema,
+      select: { include: ["customerName", "lineTotal"] },
+    },
+  })
+  .column("customerName", { header: "Customer", accessor: "customerName", minWidth: 18 })
+  .column("orders", {
+    header: "Orders",
+    formula: ({ refs, tables }) =>
+      tables.orders.column("customerName").countIf(refs.column("customerName")),
+  })
+  .column("revenue", {
+    header: "Revenue",
+    style: { numFmt: '"$"#,##0.00' },
+    formula: ({ refs, tables }) =>
+      tables.orders
+        .column("lineTotal")
+        .sumIf({ where: "customerName", is: refs.column("customerName") }),
   })
   .build();
 
@@ -186,7 +211,14 @@ function buildKitchenSinkBufferedWorkbook() {
           "createdAt",
         ],
       },
-    });
+    })
+    // Report chrome: a header block above the table, with a KPI that counts its rows.
+    .block("review-header", ({ refs }) => ({
+      place: { above: "filtered-orders" },
+      title: "Order review",
+      fields: [{ label: "Filters applied", value: "First five orders" }],
+      kpis: [{ label: "Orders", value: refs.table("filtered-orders").column("orderId").countA() }],
+    }));
 
   workbook
     .sheet("Formula Summaries", {
@@ -333,6 +365,13 @@ function buildKitchenSinkBufferedWorkbook() {
       schema: kitchenSinkNativeExcelTableSchema,
       style: "TableStyleMedium2",
       totalsRow: true,
+    })
+    .table("customer-totals", {
+      schema: kitchenSinkCustomerTotalsSchema,
+      rows: [...new Set(nativeExcelTableRows.map((row) => row.customerName))].map(
+        (customerName) => ({ customerName }),
+      ),
+      tables: ({ refs }) => ({ orders: refs.table("native-orders") }),
     });
 
   workbook
@@ -349,6 +388,30 @@ function buildKitchenSinkBufferedWorkbook() {
       context: kitchenSinkGroupedFormulaContext,
       style: "TableStyleLight9",
       totalsRow: true,
+    });
+
+  workbook
+    .sheet("Grouped Rows", {
+      freezePane: { rows: "header" },
+      print: { area: ["grouped-orders"], pageBreaks: { after: ["grouped-orders"] } },
+    })
+    .table("grouped-orders", {
+      rows: orders.slice(0, 12).map((order) => ({
+        amount: order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
+        customerName: order.customer.name,
+        region: order.region,
+      })),
+      schema: kitchenSinkGroupedRowsSchema,
+      autoFilter: true,
+      groupBy: [
+        { column: "region", sort: "asc", subtotals: true, pageBreak: true },
+        {
+          column: "customerName",
+          label: ({ key, count }) => `${key} (${count})`,
+          subtotals: true,
+          collapsed: true,
+        },
+      ],
     });
 
   workbook
@@ -399,7 +462,7 @@ function buildKitchenSinkBufferedWorkbook() {
 }
 
 export function buildKitchenSinkBufferedExample() {
-  return buildKitchenSinkBufferedWorkbook().toUint8Array();
+  return buildKitchenSinkBufferedWorkbook().toUint8ArraySync();
 }
 
 /** The same workbook as a `Blob`, compressed in browsers and Workers too. */
