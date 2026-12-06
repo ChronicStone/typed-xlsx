@@ -10,7 +10,7 @@ import type {
 import { resolveSheetProtection } from "../types";
 import { buildReportChrome } from "./report-chrome";
 import { colorHex, toArgbColor } from "../../styles/color";
-import type { LayoutTableLike, PositionedTable } from "./layout";
+import type { LayoutTableLike, PositionedBlock, PositionedTable } from "./layout";
 
 /** Options both builders take in `.sheet(name, options)`. */
 export interface SheetSetupInput extends SheetLayoutOptions, SheetViewOptions {
@@ -133,6 +133,7 @@ export function buildPrintTitlesDefinedName(params: {
   worksheetName: string;
   print?: SheetPrintOptions;
   positionedTables: PositionedTable<LayoutTableLike>[];
+  positionedBlocks?: readonly PositionedBlock[];
 }): WorkbookDefinedName | undefined {
   const repeat = params.print?.repeatHeaderRows;
   if (!repeat) return undefined;
@@ -153,8 +154,15 @@ export function buildPrintTitlesDefinedName(params: {
         title: first.table.title,
         render: first.table.render,
       });
-  const includeTitle = typeof repeat === "object" && repeat.includeTitle === true;
-  const startRow = first.rowOffset + (includeTitle ? 0 : chrome.titleRowCount) + 1;
+  const includeBlocks = typeof repeat === "object" && repeat.includeBlocks === true;
+  const includeTitle =
+    includeBlocks || (typeof repeat === "object" && repeat.includeTitle === true);
+  const blocksTop = includeBlocks
+    ? blocksAboveTop(first.table.id ?? first.table.tableId, params.positionedBlocks ?? [])
+    : undefined;
+  const startRow =
+    Math.min(first.rowOffset + (includeTitle ? 0 : chrome.titleRowCount), blocksTop ?? Infinity) +
+    1;
   const endRow = first.rowOffset + chrome.headerHeight;
 
   return {
@@ -162,6 +170,24 @@ export function buildPrintTitlesDefinedName(params: {
     localSheetId: params.sheetIndex,
     value: `${quoteSheetName(params.worksheetName)}!$${startRow}:$${endRow}`,
   };
+}
+
+/**
+ * Top row of the blocks stacked above a table: placed `above` it, `above` one of them, or beside
+ * one of them.
+ */
+function blocksAboveTop(tableId: string | undefined, blocks: readonly PositionedBlock[]) {
+  if (tableId === undefined) return undefined;
+  const chain = new Set([tableId]);
+  let top: number | undefined;
+  for (const positioned of blocks) {
+    const place = positioned.block.place;
+    if (!place || !chain.has(place.target)) continue;
+    if (place.side === "below" || (place.target === tableId && place.side !== "above")) continue;
+    chain.add(positioned.block.id);
+    top = Math.min(top ?? Infinity, positioned.rowOffset);
+  }
+  return top;
 }
 
 /** Excel opens on the first visible sheet, so a workbook needs a sheet, and one of them visible. */

@@ -13,7 +13,8 @@ import { toCellRef } from "../../ooxml/cells";
 import type { StylesCollector } from "../../styles/collector";
 import type { SpreadsheetTheme } from "../../styles/theme";
 import type { BufferedSheetPlan, BufferedTablePlan, SheetLayoutOptions } from "../types";
-import { layoutTables, type LayoutTableLike, type PositionedTable } from "./layout";
+import { layoutSheet, type LayoutTableLike } from "./layout";
+import type { BlockPlan } from "../../block/plan";
 import {
   createPivotDefinition,
   pivotCacheSource,
@@ -46,7 +47,14 @@ function bodyRowOffset(table: {
   }).bodyRowOffset;
 }
 
-function sheetExtent(positioned: Array<PositionedTable<LayoutTableLike>>) {
+function sheetExtent(
+  positioned: ReadonlyArray<{
+    rowOffset: number;
+    columnOffset: number;
+    width: number;
+    height: number;
+  }>,
+) {
   return {
     endColumn: positioned.reduce(
       (max, table) => Math.max(max, table.columnOffset + table.width - 1),
@@ -218,7 +226,12 @@ export function resolveBufferedWorkbookObjects(
   const extents = sheets.map((sheet, sheetIndex) => {
     index.addSheet(sheet.name);
     sources.addSheet(sheet.name);
-    const positioned = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+    const laidOut = layoutSheet({
+      layout: sheet.layout,
+      tables: sheet.tables,
+      blocks: sheet.blocks,
+    });
+    const positioned = laidOut.tables;
     for (const entry of positioned) {
       const table: BufferedTablePlan<any> = entry.table;
       const offset = bodyRowOffset(table);
@@ -248,7 +261,7 @@ export function resolveBufferedWorkbookObjects(
         theme: table.theme,
       });
     }
-    return sheetExtent(positioned);
+    return sheetExtent([...positioned, ...laidOut.blocks]);
   });
 
   let cacheIndex = 0;
@@ -305,6 +318,8 @@ export function resolveStreamWorkbookObjects<
     name: string;
     layout?: SheetLayoutOptions;
     tables: TTable[];
+    blocks?: readonly BlockPlan[];
+    columnWidth?: (table: TTable, columnIndex: number) => number;
     charts: readonly ChartPlan[];
     pivots: readonly StreamPivotPlan[];
   }>,
@@ -320,7 +335,13 @@ export function resolveStreamWorkbookObjects<
   const extents = sheets.map((sheet, sheetIndex) => {
     index.addSheet(sheet.name);
     sources.addSheet(sheet.name);
-    const positioned = layoutTables({ layout: sheet.layout, tables: sheet.tables });
+    const laidOut = layoutSheet({
+      layout: sheet.layout,
+      tables: sheet.tables,
+      blocks: sheet.blocks,
+      columnWidth: sheet.columnWidth,
+    });
+    const positioned = laidOut.tables;
     for (const entry of positioned) {
       const table = entry.table;
       const offset = bodyRowOffset({
@@ -351,7 +372,7 @@ export function resolveStreamWorkbookObjects<
         })),
       });
     }
-    return sheetExtent(positioned);
+    return sheetExtent([...positioned, ...laidOut.blocks]);
   });
 
   let cacheIndex = 0;

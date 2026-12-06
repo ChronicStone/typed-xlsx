@@ -77,7 +77,24 @@ export type {
   PivotValueOptions,
 } from "./pivot/types";
 export type {
+  BlockAggregate,
+  BlockAggregateName,
+  BlockCountColumn,
+  BlockField,
+  BlockKpi,
+  BlockLogo,
+  BlockNumericColumn,
+  BlockPlace,
+  BlockRefs,
+  BlockSheetRefs,
+  BlockSpec,
+  BlockStyles,
+  BlockTable,
+  BlockValue,
+} from "./block/types";
+export type {
   PivotAreaStyle,
+  SpreadsheetBlockSlotName,
   SpreadsheetPivotSlotName,
   SpreadsheetTableSlotName,
 } from "./styles/theme";

@@ -876,3 +876,15 @@ function toNumber(value: Evaluated): number | Unknown {
   const number = Number(value);
   return Number.isFinite(number) ? number : UNKNOWN;
 }
+
+/**
+ * A range aggregate over cells folded into `stats`, as Excel computes it, or `undefined` when it is
+ * not certain to match Excel.
+ */
+export function aggregateFormulaRange(
+  aggregate: FormulaScopeAggregateName,
+  stats: FormulaRangeStats,
+): PrimitiveCellValue | FormulaError {
+  const result = reduceFormulaRange(aggregate, stats);
+  return result === UNKNOWN ? undefined : result;
+}

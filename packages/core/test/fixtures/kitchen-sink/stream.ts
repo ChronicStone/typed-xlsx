@@ -185,25 +185,31 @@ export async function buildKitchenSinkStreamExample() {
     });
   await rtlTable.commit({ rows: allOrders.slice(0, 6) });
 
-  const filteredTable = await workbook
-    .sheet("Filtered Review", {
-      freezePane: { rows: 1 },
-    })
-    .table("filtered-orders", {
-      autoFilter: true,
-      schema: kitchenSinkSchema,
-      select: {
-        include: [
-          "orderId",
-          "customerName",
-          "accountLabel",
-          "email",
-          "notes",
-          "tagList",
-          "createdAt",
-        ],
-      },
-    });
+  const filteredSheet = workbook.sheet("Filtered Review", {
+    freezePane: { rows: 1 },
+  });
+  const filteredTable = await filteredSheet.table("filtered-orders", {
+    autoFilter: true,
+    schema: kitchenSinkSchema,
+    select: {
+      include: [
+        "orderId",
+        "customerName",
+        "accountLabel",
+        "email",
+        "notes",
+        "tagList",
+        "createdAt",
+      ],
+    },
+  });
+  // Declared before the commit, so its KPI counts the rows as they arrive.
+  filteredSheet.block("review-header", {
+    place: { above: "filtered-orders" },
+    title: "Order review",
+    fields: [{ label: "Filters applied", value: "First twelve orders" }],
+    kpis: [{ label: "Orders", value: filteredTable.column("orderId").count() }],
+  });
   await filteredTable.commit({ rows: allOrders.slice(0, 12) });
 
   const formulaSummaryTable = await workbook

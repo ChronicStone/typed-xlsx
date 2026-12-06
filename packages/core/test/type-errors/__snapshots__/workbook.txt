@@ -49,21 +49,52 @@ Type '"region"' is not assignable to type '"'region' is not a date column. Date 
 line 145 at sorted: "ascending",
 Type '"ascending"' is not assignable to type '"'sorted' is not a pivot option. Options: at, banded, columns, filters, grandTotalLabel, rows, sort, style, theme, totals, values​"'.
 
-line 155 at month: 1 }] });
+line 169 at titel: "Sales" }));
+Type '"Sales"' is not assignable to type '"'titel' is not a block option. Options: fields, kpis, kpisPerRow, logo, place, style, subtitle, theme, title, width​"'.
+
+line 173 at fromat: "0" }],
+Type '"0"' is not assignable to type '"'fromat' is not a KPI option. Options: format, label, style, value​"'.
+
+line 178 at fromat: "@" }],
+Type '"@"' is not assignable to type '"'fromat' is not a field option. Options: format, label, style, value​"'.
+
+line 182 at above: "orders" }, title: "x" }));
+Type '"orders"' is not assignable to type '"sales"'.
+
+line 186 at refs.table("sales").column("region").sum
+The 'this' context of type 'BlockCountColumn<"region", { revenue: number; region: string; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'region' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
+
+line 191 at "revenu").count() }],
+Argument of type '"revenu"' is not assignable to parameter of type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.
+
+line 196 at "tables").column("revenue").sum() }],
+Argument of type '"tables"' is not assignable to parameter of type '"sales"'.
+
+line 200 at "sales", () => ({ title: "x" }));
+Argument of type '"sales"' is not assignable to parameter of type '"sales" & { readonly "\u2717 \"sales\" is already used on this sheet": true; }'.
+  Type 'string' is not assignable to type '{ readonly "\u2717 \"sales\" is already used on this sheet": true; }'.
+
+line 208 at month: 1 }] });
 Type 'number' is not assignable to type 'string'.
 
-line 159 at titel: "x",
+line 212 at titel: "x",
 Type '"x"' is not assignable to type '"'titel' is not a chart option. Options: at, axes, colors, legend, marks, size, title​"'.
 
-line 168 at x: 123, y: "revenue" })],
+line 223 at titel: "x",
+Type '"x"' is not assignable to type '"'titel' is not a block option. Options: fields, kpis, kpisPerRow, logo, place, style, subtitle, theme, title, width​"'.
+
+line 228 at table.column("month").sum() }],
+The 'this' context of type 'BlockCountColumn<"month", { revenue: number; region: string; month: string; orders: number; closed: boolean; orderedAt: Date; shippedAt: AccessorColumnValue<Date | null, never, never>; }>' is not assignable to method's 'this' of type '"'month' is not numeric, so it can only be counted. Numeric columns: orders, revenue​"'.
+
+line 236 at x: 123, y: "revenue" })],
 Type 'number' is not assignable to type '"closed" | "month" | "orderedAt" | "orders" | "region" | "revenue" | "shippedAt"'.
 
-line 173 at rows: [], values: { revenue: "sum" } }),
+line 241 at rows: [], values: { revenue: "sum" } }),
 Type 'never[]' is not assignable to type '"A pivot needs at least one row field, such as rows: [\"region\"]​"'.
 
-line 178 at revenue: {} } }),
+line 246 at revenue: {} } }),
 Type '{}' is not assignable to type 'CheckValueOptions<{}, PivotAggregate>'.
   Property 'aggregate' is missing in type '{}' but required in type '{ aggregate: PivotAggregate; }'.
 
-line 183 at rows: "region", values: { revenue: "sum"
+line 251 at rows: "region", values: { revenue: "sum"
 Type '"region"' is not assignable to type '"Pivot fields are a list, such as [\"region\"]​"'.

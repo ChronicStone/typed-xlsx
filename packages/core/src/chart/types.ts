@@ -633,7 +633,7 @@ export interface ChartTableShape<
   readonly dynamic: TDynamic;
 }
 
-type ChartTableIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
+export type ChartTableIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
   ? {
       [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape ? K : never;
     }[keyof TBook[TSheet]] &

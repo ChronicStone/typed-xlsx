@@ -1,6 +1,6 @@
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { PivotLayout } from "../pivot/engine";
-import { toCellRef } from "../ooxml/cells";
+import { absoluteCellRef, qualifySheetRange } from "../formula/sheet-ranges";
 import type {
   ChartAxes,
   ChartAxisId,
@@ -193,15 +193,8 @@ function sourceLabel(source: ChartMark["source"]) {
   return `${source.sheet}/${source.table}`;
 }
 
-function absoluteRef(row: number, column: number) {
-  const match = /^([A-Z]+)(\d+)$/.exec(toCellRef(row, column))!;
-  return `$${match[1]}$${match[2]}`;
-}
-
-function qualify(worksheetName: string, from: string, to?: string) {
-  const sheet = `'${worksheetName.replaceAll("'", "''")}'`;
-  return to && to !== from ? `${sheet}!${from}:${to}` : `${sheet}!${from}`;
-}
+const absoluteRef = absoluteCellRef;
+const qualify = qualifySheetRange;
 
 function parseCellRef(chartId: string, value: string) {
   const match = /^\s*([A-Za-z]{1,3})(\d+)\s*$/.exec(value);
