@@ -198,7 +198,7 @@ export const sales = createExcelSchema<RegionSales>()
 ```
 
 - `dataBar`: `color`, `negativeColor` (hex strings), `min`, `max` (fixed ends; default automatic), `gradient` (default `false`: solid), `barOnly` (hide the number).
-- `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three `{ rgb }`), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
+- `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three hex strings), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
 - Order on one column: `conditionalStyle` rules first, then the color scale, then the data bar. A conditional fill wins over the scale; the bar draws over both.
 - Colors that are not set come from theme tokens `dataBar`, `dataBarNegative`, `dataBarAxis`, `colorScaleLow`, `colorScaleMid`, `colorScaleHigh` (Excel's own colors by default).
 - Each dynamic column gets its own rule (no shared scale across a block yet). No icon sets.

@@ -276,10 +276,10 @@ const schema = createExcelSchema<{ name: string }>().column("name", { accessor: 
 const workbook = createWorkbook();
 workbook.sheet("S").table("t", { schema, rows: [{ name: "Alice" }] });
 
-const bytes: Uint8Array = await encryptWorkbook(workbook.toUint8Array(), { password: "s3cret" });
+const bytes: Uint8Array = await encryptWorkbook(await workbook.toUint8Array(), { password: "s3cret" });
 ```
 
 - The source can be a `Uint8Array`, an `ArrayBuffer`, a `Blob` (`toBlob()`) or a `ReadableStream` (the stream builder's `toReadableStream()`). The result is always a `Uint8Array`.
 - Holds the whole file in memory (input plus output); key derivation takes about 0.7 s.
 - The password must be 1 to 255 characters; the input must be an .xlsx (ZIP) that isn't already encrypted. Otherwise it throws.
-- Only Web Crypto is used: Node 20.19+, Bun, Deno, Workers, and browsers on https pages.
+- Only Web Crypto is used: Node 22.12+, Bun, Deno, Workers, and browsers on https pages.
