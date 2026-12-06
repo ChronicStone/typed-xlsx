@@ -40,7 +40,8 @@
   "files": [
     "build",
     "skills",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,

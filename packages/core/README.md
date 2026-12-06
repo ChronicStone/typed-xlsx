@@ -147,7 +147,7 @@ With `strings: "inline"`:
 |       200,000 | 3.7 s |           274 MiB |
 |       500,000 | 9.3 s |           279 MiB |
 
-With the default shared strings, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md) has the details.
+With `strings: "shared"`, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md) has the details.
 
 ## Features
 
