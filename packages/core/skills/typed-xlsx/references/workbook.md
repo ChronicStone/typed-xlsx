@@ -89,7 +89,7 @@ createWorkbook().sheet("Invoices", {
 });
 ```
 
-Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Header/footer text is literal (`&` is kept); fields are `headerFooter.pageNumber`, `pageCount`, `date`, `time`, `sheetName`, `fileName`. `repeatHeaderRows: { includeTitle: true }` repeats the title too. `area: ["invoices"]` prints only those tables of the sheet (one rectangle around all the ids given); `pageBreaks: { after: ["invoices"] }` starts a new page below a table. A `groupBy` level with `pageBreak: true` starts each of its groups on a new page.
+Also `gridLines`, `headings`, `center: { horizontal, vertical }`, `header`. Header/footer text is literal (`&` is kept); fields are `headerFooter.pageNumber`, `pageCount`, `date`, `time`, `sheetName`, `fileName`. `repeatHeaderRows: { includeTitle: true }` repeats the title too. `area: ["head", "invoices"]` prints only those tables and blocks of the sheet (one rectangle around all the ids given); `pageBreaks: { after: ["invoices"] }` starts a new page below a table or block. A `groupBy` level with `pageBreak: true` starts each of its groups on a new page.
 
 `createWorkbook({ protection: { password, structure: true } })` locks the tab structure.
 

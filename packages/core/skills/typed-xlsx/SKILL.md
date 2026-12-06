@@ -113,7 +113,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 - Every sheet is hidden (`visibility`), a print header or footer is over 255 characters, or `print.repeatHeaderRows` is set on a sheet without a table.
 - A table with `groupSubRows` or `groupBy` shares sheet rows with another table placed beside it.
 - A streamed `groupBy` table gets a key back after its group closed: sort the rows by every level before committing. `groupBy` plus `groupSubRows` needs more than 7 outline levels, a grouped column is a formula column, or a grouped summary formula uses `countIf`, `sumIf`, `countA`… over a range that holds subtotal rows.
-- `print.area` or `print.pageBreaks.after` names a table that is not on the sheet, or a sheet needs more than 1,026 page breaks.
+- `print.area` or `print.pageBreaks.after` names a table or block that is not on the sheet, or a sheet needs more than 1,026 page breaks.
 - A cell value is `NaN`, `Infinity`, an invalid or out-of-range `Date`, or an object such as a Decimal.
 - A stream workbook gets a second output call (`writeToFile`, `pipeTo`, …). Call exactly one.
 - A sparkline source column was excluded by `select`.
@@ -121,7 +121,7 @@ typed-xlsx reports errors on the key at fault and lists what would fit. Read the
 
 ## Browser bundles
 
-`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 54 KB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
+`import { createExcelSchema, createWorkbook } from "typed-xlsx/core"` is the buffered builder without charts, pivot tables and sparkline columns (about 56 kB less minified). Use it for browser exports that need none of those; `chart()`/`pivot()` are not on its sheets and a sparkline column throws. Streaming is only in `typed-xlsx`.
 
 ## Pitfalls
 
