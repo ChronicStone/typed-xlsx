@@ -1,0 +1,42 @@
+{
+  "id": "expense-claims",
+  "domain": "finance",
+  "title": "Expense Claims vs Policy",
+  "description": "November expense claims checked against the company policy: each line looks up its category's limit, caps what is reimbursed, and flags missing receipts.",
+  "developerHook": "The claims schema reads the policy table with .uses(): a lookup with a fallback, a dropdown fed by the policy, and a status column placed next to the claim number although it is declared last.",
+  "tags": ["finance", "expenses", "cross-table formulas"],
+  "features": [
+    "lookups into another table",
+    "dropdown fed by another table",
+    "column place",
+    "row styles and conditional row styles",
+    "numbers stored as text",
+    "header block KPIs",
+    "sheet place"
+  ],
+  "covers": [
+    "block-header",
+    "kpi-formula",
+    "cross-lookup",
+    "list-from-table",
+    "row-style",
+    "row-conditional",
+    "column-place",
+    "sheet-place",
+    "numeric-text",
+    "hex-colors",
+    "row-ctx",
+    "computed-excel",
+    "computed-typescript"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/expense-claims.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "workflow",
+    "accentClass": "artifact-accent-sky",
+    "landingEyebrow": "Cross-table formulas",
+    "playgroundSummary": "58 claims in EUR, GBP and USD. Limits come from the Policy tab by lookup; change a limit there and the reimbursed amounts, statuses and row colors follow."
+  }
+}
