@@ -12,6 +12,7 @@ import { TableBodyStyles } from "../styles/body";
 import { serializeCell, toCellRef } from "./cells";
 import type { SharedStringsCollector } from "./shared-strings";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
+import { numericTextRanges, writeWorksheetIgnoredErrors } from "./ignored-errors";
 import { xmlDocument, xmlElement, xmlSelfClosing } from "./xml";
 import { getDefaultRowHeight } from "../planner/metrics";
 import {
@@ -109,6 +110,15 @@ export function serializeWorksheet(
       positioned.columnOffset,
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
     ),
+  );
+  const ignoredErrors = positionedTables.flatMap((positioned) =>
+    numericTextRanges({
+      columns: positioned.table.planner.columns,
+      numericTextColumns: positioned.table.planner.stats.numericTextColumns,
+      bodyStartRow: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
+      bodyRowCount: positioned.table.planner.rows.length,
+      columnOffset: positioned.columnOffset,
+    }),
   );
   const dataValidations = positionedTables.flatMap((positioned) =>
     buildPositionedDataValidations(
@@ -267,6 +277,7 @@ export function serializeWorksheet(
         writeWorksheetDataValidations(dataValidations),
         writeWorksheetHyperlinks(partitionedHyperlinks.worksheetHyperlinks),
         writeWorksheetPrintSetup(sheet.print),
+        writeWorksheetIgnoredErrors(ignoredErrors),
         writeWorksheetDrawing(
           images.length > 0 || (sheet.charts?.length ?? 0) > 0 ? "rIdDrawing1" : undefined,
         ),

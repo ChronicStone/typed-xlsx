@@ -31,6 +31,7 @@ import {
 import type { CellStyle } from "../styles/types";
 import { reuseCellStyle } from "../styles/internal";
 import { deepMerge } from "../styles/merge";
+import { isNumericText } from "../ooxml/ignored-errors";
 import { bigintCellValue, formulaCell, getCellPrimitiveValue, type CellData } from "../cell-data";
 import { getValueAtPath } from "../core/path";
 import {
@@ -129,6 +130,8 @@ export interface PlannedMergeRange {
 export interface PlannerStats {
   columnWidths: Map<string, number>;
   rowHeights: Map<number, number>;
+  /** Columns whose text cells look like numbers: their "number stored as text" warning is off. */
+  numericTextColumns: Set<string>;
 }
 
 export interface PlannerResult<T extends object> {
@@ -795,6 +798,7 @@ export function createPlannerStats(
   return {
     columnWidths,
     rowHeights: new Map(),
+    numericTextColumns: new Set(),
   };
 }
 
@@ -938,6 +942,9 @@ export function planRows<T extends object>(
         textOverflow,
       );
       rowHeight = Math.max(rowHeight, values.length);
+      if (!column.errorIndicator && !stats.numericTextColumns.has(column.id)) {
+        if (values.some(isNumericText)) stats.numericTextColumns.add(column.id);
+      }
 
       const paddingWidth = paddingWidths?.get(column.id) ?? 0;
       const measuredWidth = Math.max(

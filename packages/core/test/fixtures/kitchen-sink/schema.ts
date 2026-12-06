@@ -247,6 +247,13 @@ export const kitchenSinkSchema = createExcelSchema<KitchenSinkOrder>()
     },
     headerStyle,
   })
+  // Digits kept as text: typed-xlsx turns off Excel's "number stored as text" warning on them.
+  .column("orderNumber", {
+    header: "Number",
+    accessor: (row) => row.orderId.slice(4),
+    width: 10,
+    headerStyle,
+  })
   .build();
 
 export const kitchenSinkSparklineGallerySchema = createExcelSchema<KitchenSinkSparklineRow>()

@@ -495,6 +495,12 @@ export interface ColumnDefinition<
    * declared before this one; their references point at the final positions.
    */
   place?: ColumnPlacement<TPrevColumnId | TGroupId | TDynamicId | (string & {})>;
+  /**
+   * Keeps Excel's "number stored as text" warning (the green triangle) on this column's text cells
+   * that look like numbers. By default typed-xlsx turns it off for them, since text such as a
+   * postcode or a SKU is text on purpose.
+   */
+  errorIndicator?: boolean;
 }
 
 type AccessorColumnInput<
@@ -1029,7 +1035,7 @@ type ReportColumnInputs<
   };
   sparkline: Omit<
     SparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "transform" | "formula" | "dataBar" | "colorScale" | "iconSet"
+    "accessor" | "transform" | "formula" | "dataBar" | "colorScale" | "iconSet" | "errorIndicator"
   >;
   badge: Omit<
     AccessorColumnInput<
@@ -1058,7 +1064,14 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
+    | "formula"
+    | "format"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
+    | "errorIndicator"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1147,6 +1160,7 @@ type ValueColumnOmittedKeys =
   | "defaultValue"
   | "formula";
 type FormulaColumnOmittedKeys =
+  | "errorIndicator"
   | "id"
   | "accessor"
   | "image"
@@ -1161,6 +1175,7 @@ type FormulaColumnOmittedKeys =
  */
 type ImageColumnRejectedKeys =
   | "colorScale"
+  | "errorIndicator"
   | "conditionalStyle"
   | "dataBar"
   | "iconSet"
@@ -1247,6 +1262,7 @@ type ExcelTableColumnInputs<
     | "dataBar"
     | "colorScale"
     | "iconSet"
+    | "errorIndicator"
   >;
   badge: Omit<
     ExcelTableAccessorColumnInput<
@@ -1275,7 +1291,14 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
+    | "formula"
+    | "format"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
+    | "errorIndicator"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.

@@ -20,6 +20,7 @@ const WORKSHEET_CHILD_ORDER = [
   "pageMargins",
   "pageSetup",
   "headerFooter",
+  "ignoredErrors",
   "drawing",
   "legacyDrawing",
   "tableParts",

@@ -79,6 +79,10 @@ describe("kitchen sink examples", () => {
     const workbook = readWorkbookEntry(entries, "xl/workbook.xml");
 
     expect(workbook).toContain("Grouped Formula Scope");
+    // The order number column holds digits as text: Excel's warning is off for its body cells.
+    expect(readWorksheetByName(entries, "Kitchen Sink Grid")).toContain(
+      '<ignoredErrors><ignoredError sqref="P3:P10 N16:N23" numberStoredAsText="1"/></ignoredErrors>',
+    );
     expect(sparklineGallerySheet).toContain("<x14:sparklineGroups");
     expect(sparklineGallerySheet).toContain('<row r="4" ht="44" customHeight="1">');
     expect(sparklineGallerySheet).toContain('type="line"');
