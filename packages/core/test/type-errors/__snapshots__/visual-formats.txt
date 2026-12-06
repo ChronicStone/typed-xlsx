@@ -11,7 +11,7 @@ line 81 at dataBar: {},
 Type '{}' is not assignable to type '"'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or transform​" | (DataBarOptions & "'dataBar' needs a numeric column, and this column's cells hold booleans. Use it on a number column, or convert the value in the accessor or tra...'.
 
 line 88 at dataBar: {},
-Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, hidden, maxWidth, mediaType, minWidth, note, padding, size, source, style, timeZone, width​"'.
+Type '{}' is not assignable to type '"'dataBar' is not an option of embedded image columns. Options: accessor, alt, autoWidth, condition, fit, header, headerNote, headerStyle, hidden, maxWidth, mediaType, minWidth, note, padding, place, size, source, style, timeZone, width​"'.
 
 line 97 at color: "green" } },
 Type '"green"' is not assignable to type '"\"green\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" | ("\"green\" is not a hex color. Use six hex digits such as \"16A34A\" or \"#16A34A\"​" & RgbColor)'.

@@ -72,6 +72,11 @@ import {
 } from "../ooxml/table";
 import { xmlDocument, xmlSelfClosing } from "../ooxml/xml";
 import { appendExpandedRowXml, expandCommittedRow, updateColumnWidthStats } from "../stream/rows";
+import {
+  numericTextRanges,
+  trackNumericText,
+  writeWorksheetIgnoredErrors,
+} from "../ooxml/ignored-errors";
 import type {
   PrimitiveCellValue,
   SchemaContext,
@@ -310,6 +315,7 @@ interface StreamTableFinalization {
     rows: { length: number };
     stats: {
       columnWidths: Map<string, number>;
+      numericTextColumns: Set<string>;
     };
   };
 }
@@ -707,6 +713,11 @@ class StreamTableBuilder<
           widths: this.state.stats.columnWidths,
           paddingWidths: this.state.paddingWidths,
         });
+        trackNumericText(
+          this.state.columns,
+          expanded.valuesByColumn,
+          this.state.stats.numericTextColumns,
+        );
         if (this.state.totalsRowStatsByColumnId.size > 0)
           updateExcelTotalsRowStats({
             columns: this.state.columns,
@@ -956,6 +967,7 @@ class StreamTableBuilder<
       // Reducers run last and only over a planned batch; see `stepSummaries`.
       accumulators: state.summaryBindings.map((binding) => binding.runtime.accumulator),
       columnWidths: new Map(state.stats.columnWidths),
+      numericTextColumns: new Set(state.stats.numericTextColumns),
       totalsRowStats: [...state.totalsRowStatsByColumnId.values()].map((stats) => ({
         stats,
         copy: { ...stats },
@@ -990,6 +1002,7 @@ class StreamTableBuilder<
     });
     state.stats.columnWidths.clear();
     checkpoint.columnWidths.forEach((width, id) => state.stats.columnWidths.set(id, width));
+    state.stats.numericTextColumns = new Set(checkpoint.numericTextColumns);
     for (const { stats, copy, values } of checkpoint.totalsRowStats) {
       // `min` and `max` only exist once a number was seen, so drop keys the snapshot did not have.
       for (const key of Object.keys(stats)) {
@@ -1178,6 +1191,7 @@ class StreamTableBuilder<
         columnOffset: 0,
         mode: this.state.schema.kind,
         visualDefaults: this.state.defaults,
+        rowRules: this.state.schema.rows?.conditionalStyle,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: this.state.columns,
@@ -1195,6 +1209,7 @@ class StreamTableBuilder<
         rows: { length: this.state.committedPhysicalRows },
         stats: {
           columnWidths: this.state.stats.columnWidths,
+          numericTextColumns: this.state.stats.numericTextColumns,
         },
       },
     };
@@ -2143,8 +2158,17 @@ async function* streamWorksheetXml(
     );
   }
 
+  const ignoredErrors = positionedTables.flatMap((positioned) =>
+    numericTextRanges({
+      columns: positioned.table.planner.columns,
+      numericTextColumns: positioned.table.planner.stats.numericTextColumns,
+      bodyStartRow: positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset,
+      bodyRowCount: positioned.table.planner.rows.length,
+      columnOffset: positioned.columnOffset,
+    }),
+  );
   yield encodeXml(
-    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups, writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName))}</worksheet>`,
+    `</sheetData>${writeWorksheetProtection(sheet.protection)}${autoFilter}${writeWorksheetMerges(merges)}${writeWorksheetConditionalFormatting(conditionalFormatting, styles, worksheetName)}${writeWorksheetDataValidations(dataValidations)}${writeWorksheetHyperlinks(hyperlinks.worksheetHyperlinks)}${writeWorksheetPrintSetup(sheet.print)}${writeWorksheetIgnoredErrors(ignoredErrors)}${writeWorksheetDrawing(drawingRelId)}${writeWorksheetLegacyDrawing(hasNotes)}${writeWorksheetTableParts(tableParts)}${writeWorksheetSparklines(sparklineGroups, writeWorksheetConditionalFormattingExtension(conditionalFormatting, worksheetName))}</worksheet>`,
   );
 }
 

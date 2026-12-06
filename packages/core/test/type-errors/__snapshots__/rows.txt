@@ -1,0 +1,8 @@
+line 33 at "amount").gt(0), { font: { bold: true } 
+Argument of type '"amount"' is not assignable to parameter of type '"status"'.
+
+line 40 at style: ({ row }) => row.status,
+Type '({ row }: BoundRowStyleContext<Order, unknown>) => "open" | "overdue"' is not assignable to type 'CellStyle | StyleFn<Order, unknown> | undefined'.
+  Type '({ row }: BoundRowStyleContext<Order, unknown>) => "open" | "overdue"' is not assignable to type 'StyleFn<Order, unknown>'.
+    Type '"open" | "overdue"' is not assignable to type 'CellStyle | undefined'.
+      Type '"open"' has no properties in common with type 'CellStyle'.

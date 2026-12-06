@@ -1,7 +1,7 @@
 import { normalizeConditionalStyleInput } from "./conditional-types";
 import { toCellRef } from "../ooxml/cells";
 import { relativeColumnRef } from "../ooxml/relative-refs";
-import type { ConditionalCellStyle } from "./conditional-types";
+import type { ConditionalCellStyle, ConditionalStyleRule } from "./conditional-types";
 import type { FormulaExpr } from "../formula/expr";
 import type { ResolvedColumn } from "../planner/rows";
 import {
@@ -31,12 +31,14 @@ export function buildWorksheetConditionalFormatting<T extends object>(params: {
   mode: "report" | "excel-table";
   /** Theme colors for data bars and color scales that set none. */
   visualDefaults?: VisualFormatDefaults;
+  /** The schema's `.rows({ conditionalStyle })`: one block over every column. */
+  rowRules?: ConditionalStyleRule<string, string>[];
 }) {
   if (params.rowEnd < params.rowStart) {
     return [] as WorksheetConditionalFormattingBlock[];
   }
 
-  return params.columns.flatMap((column, columnIndex) => {
+  const columnBlocks = params.columns.flatMap((column, columnIndex) => {
     const rules = normalizeConditionalStyleInput(column.conditionalStyle) ?? [];
     const visuals = resolveVisualFormats(column, params.visualDefaults);
     if (rules.length === 0 && visuals.length === 0) {
@@ -64,7 +66,34 @@ export function buildWorksheetConditionalFormatting<T extends object>(params: {
       },
     ];
   });
+
+  if (!params.rowRules?.length || params.columns.length === 0) return columnBlocks;
+
+  // Written after the column blocks, so a column's own rules take priority over the row's.
+  // Each reference is fixed on its column and relative on the row ($B2), in both modes: the
+  // range starts on the first column, so a relative column would shift across it.
+  const lastColumnIndex = params.columnOffset + params.columns.length - 1;
+  return [
+    ...columnBlocks,
+    {
+      ref: `${toCellRef(params.rowStart, params.columnOffset)}:${toCellRef(params.rowEnd, lastColumnIndex)}`,
+      rules: params.rowRules.map((rule, ruleIndex) => ({
+        formula: serializeConditionalFormulaExpr(
+          rule.condition,
+          params.columns,
+          ROW_RULE_TARGET,
+          "report",
+          params.columnOffset,
+        ),
+        priority: ruleIndex + 1,
+        style: rule.style,
+      })),
+    },
+  ];
 }
+
+/** Target column of a row rule: no column, so every reference is fixed on its column. */
+const ROW_RULE_TARGET = -1;
 
 function serializeConditionalFormulaExpr<T extends object>(
   expr: FormulaExpr<string, string>,
@@ -100,7 +129,10 @@ function serializeConditionalFormulaExpr<T extends object>(
       return `INDIRECT("RC[${columnIndex - targetColumnIndex}]",FALSE)`;
     }
 
-    return relativeColumnRef(columnOffset + columnIndex, columnIndex === targetColumnIndex);
+    return relativeColumnRef(
+      columnOffset + columnIndex,
+      columnIndex === targetColumnIndex || targetColumnIndex === ROW_RULE_TARGET,
+    );
   }
 
   if (expr.kind === "scope-aggregate") {
@@ -119,7 +151,10 @@ function serializeConditionalFormulaExpr<T extends object>(
         return `INDIRECT("RC[${columnIndex - targetColumnIndex}]",FALSE)`;
       }
 
-      return relativeColumnRef(columnOffset + columnIndex, columnIndex === targetColumnIndex);
+      return relativeColumnRef(
+        columnOffset + columnIndex,
+        columnIndex === targetColumnIndex || targetColumnIndex === ROW_RULE_TARGET,
+      );
     });
 
     return `${expr.aggregate}(${refs.join(",")})`;

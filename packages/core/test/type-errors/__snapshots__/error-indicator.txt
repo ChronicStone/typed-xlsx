@@ -1,0 +1,5 @@
+line 26 at errorIndicator: true,
+Type 'true' is not assignable to type '"'errorIndicator' is not an option of formula columns. Options: autoWidth, colorScale, condition, conditionalStyle, dataBar, defaultValue, expansion, format, formula, header, headerNote, headerStyle, hidden, hyperlink, iconSet, maxWidth, minWidth, note, place, style, summary, timeZone, totalsRow, validation, width​"'.
+
+line 33 at errorIndicator: true,
+Type 'true' is not assignable to type '"'errorIndicator' is not an option of checkbox columns. Options: accessor, autoWidth, condition, conditionalStyle, defaultValue, expansion, header, headerNote, headerStyle, hidden, hyperlink, maxWidth, minWidth, note, place, style, timeZone, totalsRow, validation, width​"'.

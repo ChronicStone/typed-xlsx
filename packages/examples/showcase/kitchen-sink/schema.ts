@@ -439,6 +439,8 @@ export const summaryRowsSchema = createExcelSchema<SummaryRow>()
     width: 10,
     style: { alignment: { horizontal: "right" } },
     headerStyle,
+    // Red below 70, amber below 85, green from 85.
+    iconSet: { icons: "3-traffic-lights", steps: [70, 85] },
     summary: (summary) => [summary.formula("average"), summary.formula("min")],
   })
   .column("closedAt", {

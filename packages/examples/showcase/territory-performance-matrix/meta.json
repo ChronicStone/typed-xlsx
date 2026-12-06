@@ -9,6 +9,7 @@
     "dynamic columns",
     "group aggregates",
     "formula DSL",
+    "column placement",
     "excel-table mode"
   ],
   "datasetProfile": "medium",

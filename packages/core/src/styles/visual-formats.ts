@@ -46,6 +46,91 @@ export interface ColorScaleOptions {
   max?: number;
 }
 
+/** Excel's built-in icon sets with three icons, by what they show. */
+export type ThreeIconSet =
+  | "3-arrows"
+  | "3-arrows-gray"
+  | "3-flags"
+  | "3-traffic-lights"
+  | "3-traffic-lights-rimmed"
+  | "3-signs"
+  | "3-symbols-circled"
+  | "3-symbols"
+  | "3-stars"
+  | "3-triangles";
+/** Excel's built-in icon sets with four icons. */
+export type FourIconSet =
+  | "4-arrows"
+  | "4-arrows-gray"
+  | "4-red-to-black"
+  | "4-ratings"
+  | "4-traffic-lights";
+/** Excel's built-in icon sets with five icons. */
+export type FiveIconSet = "5-arrows" | "5-arrows-gray" | "5-ratings" | "5-quarters" | "5-boxes";
+export type IconSetName = ThreeIconSet | FourIconSet | FiveIconSet;
+
+/** How `steps` are read: cell values, percents of the column's range, or percentiles. */
+export type IconSetUnit = "number" | "percent" | "percentile";
+
+interface IconSetCommonOptions {
+  /** Show only the icon and hide the number. Default: `false`. */
+  iconOnly?: boolean;
+  /** Swap the icons, so the first one goes to the highest values. Default: `false`. */
+  reverse?: boolean;
+}
+
+/**
+ * An icon in each body cell, chosen by the cell's value (Excel's "Icon Sets" conditional format).
+ * Numeric columns only. The column's types check the set name, the number of steps and the unit
+ * on each key, so a mistake is reported on the key at fault rather than on the whole column.
+ */
+export interface IconSetInput extends IconSetCommonOptions {
+  /** One of Excel's built-in sets: `"3-arrows"`, `"4-ratings"`, `"5-quarters"`… */
+  icons: IconSetName | (string & {});
+  /**
+   * Where each icon after the first starts, lowest first: one entry fewer than the set has icons.
+   * A value at or above a step gets that step's icon. Default: Excel's even split of the column's
+   * range (thirds, quarters or fifths, in percent).
+   */
+  steps?: readonly number[];
+  /**
+   * How `steps` are read: cell values, percents of the column's range, or percentiles. Default:
+   * `"number"` with `steps`, `"percent"` without.
+   */
+  unit?: IconSetUnit;
+}
+
+/** Excel's name of each set, and whether it only exists in Excel 2010's extension. */
+const ICON_SETS: Record<IconSetName, { excel: string; count: 3 | 4 | 5; x14?: true }> = {
+  "3-arrows": { excel: "3Arrows", count: 3 },
+  "3-arrows-gray": { excel: "3ArrowsGray", count: 3 },
+  "3-flags": { excel: "3Flags", count: 3 },
+  "3-traffic-lights": { excel: "3TrafficLights1", count: 3 },
+  "3-traffic-lights-rimmed": { excel: "3TrafficLights2", count: 3 },
+  "3-signs": { excel: "3Signs", count: 3 },
+  "3-symbols-circled": { excel: "3Symbols", count: 3 },
+  "3-symbols": { excel: "3Symbols2", count: 3 },
+  "3-stars": { excel: "3Stars", count: 3, x14: true },
+  "3-triangles": { excel: "3Triangles", count: 3, x14: true },
+  "4-arrows": { excel: "4Arrows", count: 4 },
+  "4-arrows-gray": { excel: "4ArrowsGray", count: 4 },
+  "4-red-to-black": { excel: "4RedToBlack", count: 4 },
+  "4-ratings": { excel: "4Rating", count: 4 },
+  "4-traffic-lights": { excel: "4TrafficLights", count: 4 },
+  "5-arrows": { excel: "5Arrows", count: 5 },
+  "5-arrows-gray": { excel: "5ArrowsGray", count: 5 },
+  "5-ratings": { excel: "5Rating", count: 5 },
+  "5-quarters": { excel: "5Quarters", count: 5 },
+  "5-boxes": { excel: "5Boxes", count: 5, x14: true },
+};
+
+/** Excel's default thresholds: an even split of the range, in percent. */
+const DEFAULT_ICON_STEPS: Record<3 | 4 | 5, number[]> = {
+  3: [33, 67],
+  4: [25, 50, 75],
+  5: [20, 40, 60, 80],
+};
+
 /** Theme colors a data bar or color scale uses when it sets none. */
 export interface VisualFormatDefaults {
   dataBar?: { color?: string; negativeColor?: string; axisColor?: string };
@@ -83,6 +168,17 @@ interface ColorScaleStop {
 export type ResolvedVisualFormat =
   | { kind: "colorScale"; stops: ColorScaleStop[] }
   | {
+      kind: "iconSet";
+      /** Excel's name, such as `3Arrows`. */
+      iconSet: string;
+      /** Only in Excel 2010's extension: written there, with no 2007 rule. */
+      x14: boolean;
+      /** One per icon, the first at the lowest value. */
+      thresholds: Array<{ type: "num" | "percent" | "percentile"; value: number }>;
+      iconOnly: boolean;
+      reverse: boolean;
+    }
+  | {
       kind: "dataBar";
       min?: number;
       max?: number;
@@ -97,7 +193,7 @@ export type ResolvedVisualFormat =
 /** Throws on options Excel would reject or draw as nonsense, naming the column. */
 export function assertVisualFormatOptions(
   columnId: string,
-  options: { dataBar?: DataBarOptions; colorScale?: ColorScaleOptions },
+  options: { dataBar?: DataBarOptions; colorScale?: ColorScaleOptions; iconSet?: IconSetInput },
 ) {
   const check = (key: string, values: Array<[string, number | undefined]>) => {
     for (const [name, value] of values) {
@@ -149,6 +245,49 @@ export function assertVisualFormatOptions(
       ["max", options.colorScale.max],
     ]);
   }
+
+  if (options.iconSet) assertIconSetOptions(columnId, options.iconSet);
+}
+
+function assertIconSetOptions(columnId: string, iconSet: IconSetInput) {
+  const set = ICON_SETS[iconSet.icons as IconSetName];
+  if (!set) {
+    throw new Error(
+      `Column '${columnId}': iconSet.icons is ${JSON.stringify(iconSet.icons)}. Use one of ${Object.keys(ICON_SETS).join(", ")}.`,
+    );
+  }
+  const unit = iconSet.unit;
+  if (unit !== undefined && unit !== "number" && unit !== "percent" && unit !== "percentile") {
+    throw new Error(
+      `Column '${columnId}': iconSet.unit is ${JSON.stringify(unit)}. Use "number", "percent" or "percentile".`,
+    );
+  }
+  const steps = iconSet.steps as readonly number[] | undefined;
+  if (steps === undefined) {
+    if (unit === "number") {
+      throw new Error(
+        `Column '${columnId}': iconSet.unit "number" needs steps, the values where each icon starts.`,
+      );
+    }
+    return;
+  }
+  if (!Array.isArray(steps) || steps.length !== set.count - 1) {
+    throw new Error(
+      `Column '${columnId}': iconSet "${iconSet.icons}" has ${set.count} icons, so steps takes ${set.count - 1} values (where each icon after the first starts), not ${Array.isArray(steps) ? steps.length : String(steps)}.`,
+    );
+  }
+  steps.forEach((step, index) => {
+    if (typeof step !== "number" || !Number.isFinite(step)) {
+      throw new Error(
+        `Column '${columnId}': iconSet.steps[${index}] is ${String(step)}. Use a finite number.`,
+      );
+    }
+    if (index > 0 && step <= steps[index - 1]!) {
+      throw new Error(
+        `Column '${columnId}': iconSet.steps must go up: ${steps[index - 1]} is followed by ${step}.`,
+      );
+    }
+  });
 }
 
 const THREE: Record<ThreeColorScalePreset, true> = {
@@ -156,9 +295,12 @@ const THREE: Record<ThreeColorScalePreset, true> = {
   "green-yellow-red": true,
 };
 
-/** The column's color scale then data bar, in the order they are written after its other rules. */
+/**
+ * The column's color scale, data bar, then icon set, in the order they are written after its other
+ * rules.
+ */
 export function resolveVisualFormats(
-  column: { dataBar?: DataBarOptions; colorScale?: ColorScaleOptions },
+  column: { dataBar?: DataBarOptions; colorScale?: ColorScaleOptions; iconSet?: IconSetInput },
   defaults: VisualFormatDefaults | undefined,
 ): ResolvedVisualFormat[] {
   const formats: ResolvedVisualFormat[] = [];
@@ -219,6 +361,23 @@ export function resolveVisualFormats(
     });
   }
 
+  if (column.iconSet) {
+    const iconSet = column.iconSet;
+    const set = ICON_SETS[iconSet.icons as IconSetName];
+    const steps = (iconSet.steps as readonly number[] | undefined) ?? DEFAULT_ICON_STEPS[set.count];
+    const unit = iconSet.unit ?? (iconSet.steps ? "number" : "percent");
+    const type: "num" | "percent" | "percentile" = unit === "number" ? "num" : unit;
+    formats.push({
+      kind: "iconSet",
+      iconSet: set.excel,
+      x14: set.x14 === true,
+      // The first icon starts at the lowest value: 0 percent, whatever the unit of the steps.
+      thresholds: [{ type: "percent", value: 0 }, ...steps.map((value) => ({ type, value }))],
+      iconOnly: iconSet.iconOnly ?? false,
+      reverse: iconSet.reverse ?? false,
+    });
+  }
+
   return formats;
 }
 
@@ -233,7 +392,7 @@ export const CONDITIONAL_FORMATTING_EXTENSION_URI = "{78C0D931-6437-407d-A8EE-F0
  * Deterministic GUID of the `index`th data bar of a sheet. The sheet name's hash keeps ids distinct
  * across sheets, so two builds of a workbook are byte-identical.
  */
-export function dataBarId(sheetName: string, index: number) {
+export function dataBarId(sheetName: string, index: number, prefix = "DA7ABA51") {
   let hash = 0x811c9dc5;
   for (let position = 0; position < sheetName.length; position += 1) {
     hash ^= sheetName.charCodeAt(position);
@@ -241,7 +400,7 @@ export function dataBarId(sheetName: string, index: number) {
   }
   const sheet = hash.toString(16).toUpperCase().padStart(8, "0");
   const counter = (index + 1).toString(16).toUpperCase().padStart(12, "0");
-  return `{DA7ABA51-${sheet.slice(0, 4)}-4${sheet.slice(4, 7)}-8${sheet.slice(7)}00-${counter}}`;
+  return `{${prefix}-${sheet.slice(0, 4)}-4${sheet.slice(4, 7)}-8${sheet.slice(7)}00-${counter}}`;
 }
 
 function cfvo(type: string, value?: number) {
@@ -254,6 +413,14 @@ export function writeVisualFormatRule(
   priority: number,
   dataBarGuid: string | undefined,
 ) {
+  if (format.kind === "iconSet") {
+    // Sets that only exist in Excel 2010 are written in the extension alone.
+    if (format.x14) return "";
+    return `<cfRule type="iconSet" priority="${priority}"><iconSet iconSet="${format.iconSet}"${format.iconOnly ? ' showValue="0"' : ""}${format.reverse ? ' reverse="1"' : ""}>${format.thresholds
+      .map((threshold) => cfvo(threshold.type, threshold.value))
+      .join("")}</iconSet></cfRule>`;
+  }
+
   if (format.kind === "colorScale") {
     return `<cfRule type="colorScale" priority="${priority}"><colorScale>${format.stops
       .map((stop) => cfvo(stop.type, stop.value))
@@ -274,8 +441,9 @@ function x14Cfvo(automatic: "autoMin" | "autoMax", value: number | undefined) {
 }
 
 /**
- * The worksheet `ext` with the Excel 2010 form of every data bar: solid fill, negative bars in their
- * own color, an axis. Excel 2007 and readers that skip extensions draw the 2007 rule instead.
+ * The worksheet `ext` with the Excel 2010 form of every data bar (solid fill, negative bars in their
+ * own color, an axis) and the icon sets only Excel 2010 has. Excel 2007 and readers that skip
+ * extensions draw the 2007 data bar rule instead, and no icons for those sets.
  */
 export function writeDataBarExtension(
   dataBars: Array<{
@@ -283,13 +451,31 @@ export function writeDataBarExtension(
     sqref: string;
     format: Extract<ResolvedVisualFormat, { kind: "dataBar" }>;
   }>,
+  iconSets: Array<{
+    guid: string;
+    sqref: string;
+    priority: number;
+    format: Extract<ResolvedVisualFormat, { kind: "iconSet" }>;
+  }> = [],
 ) {
-  if (dataBars.length === 0) return "";
+  if (dataBars.length === 0 && iconSets.length === 0) return "";
 
   return `<ext uri="${CONDITIONAL_FORMATTING_EXTENSION_URI}" xmlns:x14="${X14_NAMESPACE}"><x14:conditionalFormattings>${dataBars
     .map(
       ({ guid, sqref, format }) =>
         `<x14:conditionalFormatting xmlns:xm="${XM_NAMESPACE}"><x14:cfRule type="dataBar" id="${guid}"><x14:dataBar minLength="0" maxLength="100" border="1"${format.gradient ? "" : ' gradient="0"'} negativeBarBorderColorSameAsPositive="0">${x14Cfvo("autoMin", format.min)}${x14Cfvo("autoMax", format.max)}<x14:borderColor rgb="${format.color}"/><x14:negativeFillColor rgb="${format.negativeColor}"/><x14:negativeBorderColor rgb="${format.negativeColor}"/><x14:axisColor rgb="${format.axisColor}"/></x14:dataBar></x14:cfRule><xm:sqref>${sqref}</xm:sqref></x14:conditionalFormatting>`,
+    )
+    .join("")}${iconSets
+    .map(
+      ({ guid, sqref, priority, format }) =>
+        `<x14:conditionalFormatting xmlns:xm="${XM_NAMESPACE}"><x14:cfRule type="iconSet" priority="${priority}" id="${guid}"><x14:iconSet iconSet="${format.iconSet}"${format.iconOnly ? ' showValue="0"' : ""}${format.reverse ? ' reverse="1"' : ""}>${format.thresholds
+          .map(
+            (threshold) =>
+              `<x14:cfvo type="${threshold.type}"><xm:f>${threshold.value}</xm:f></x14:cfvo>`,
+          )
+          .join(
+            "",
+          )}</x14:iconSet></x14:cfRule><xm:sqref>${sqref}</xm:sqref></x14:conditionalFormatting>`,
     )
     .join("")}</x14:conditionalFormattings></ext>`;
 }

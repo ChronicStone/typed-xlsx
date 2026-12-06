@@ -230,6 +230,7 @@ function planTable<
         columnOffset: 0,
         mode: table.schema.kind,
         visualDefaults: defaults,
+        rowRules: table.schema.rows?.conditionalStyle,
       }),
       dataValidations: buildWorksheetDataValidations({
         columns: resolvedColumns,
@@ -268,6 +269,7 @@ function planTable<
       columnOffset: 0,
       mode: table.schema.kind,
       visualDefaults: defaults,
+      rowRules: table.schema.rows?.conditionalStyle,
     }),
     dataValidations: buildWorksheetDataValidations({
       columns: resolvedColumns,

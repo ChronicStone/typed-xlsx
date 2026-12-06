@@ -1,4 +1,5 @@
 import {
+  mapColumnsInEvaluationOrder,
   resolveColumnCellStyle,
   resolveColumnCellValues,
   resolveColumnImage,
@@ -221,7 +222,7 @@ export function expandCommittedRow<T extends object>(
     !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName);
   const seriesModeByColumnId = new Map<string, RowSeriesMode>();
   const valuesByColumnId = new Map<string, CellData[]>();
-  const valuesByColumn = columns.map((column, columnIndex) => {
+  const valuesByColumn = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
     if (!column.formula) {
       const values = resolvedCellsByColumn[columnIndex]!.values;
       if (tracksSeries) {

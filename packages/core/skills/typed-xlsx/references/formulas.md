@@ -111,7 +111,7 @@ export const orders = createExcelSchema<Order>()
 - Inside a group or dynamic block: columns before the block, and columns before it inside the block.
 - Groups and dynamic blocks as a whole, once declared, through `refs.group(id)` and `refs.dynamic(id)`.
 
-So declare inputs first, then formulas. A reference to a later or unknown column is a type error. A reference to a column that `select` excluded throws when the file is written; exclude the formula too, or don't exclude its inputs.
+So declare inputs first, then formulas. To show a formula to the left of its inputs, declare it last and add `place: { before: "q1" }` (or `{ after: id }`): the id must be declared earlier at the same level (top level, or the same group/dynamic block). References and stored values use the final positions; values are still computed in declaration order. A reference to a later or unknown column is a type error. A reference to a column that `select` excluded throws when the file is written; exclude the formula too, or don't exclude its inputs.
 
 ## Sub-rows: refs.column vs row.series
 
