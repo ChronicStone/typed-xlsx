@@ -37,7 +37,7 @@ function expectColored(xml: string) {
 
 describe("sparkline colors without a style", () => {
   it("are written from the theme (buffered)", () => {
-    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
     expectColored(unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!);
   });
 
@@ -81,7 +81,7 @@ describe("default sparkline colors", () => {
         style: { series: "#7C3AED" },
       })
       .build();
-    const bytes = createWorkbook().sheet("S").table("t", { schema: styled, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema: styled, rows }).toUint8ArraySync();
     const xml = unzipWorkbookEntries(bytes).get("xl/worksheets/sheet1.xml")!;
     expect(xml).toContain('<x14:colorSeries rgb="FF7C3AED"/>');
   });

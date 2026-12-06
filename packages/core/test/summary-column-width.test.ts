@@ -25,7 +25,7 @@ const AVERAGE_WIDTH = 11 + 1 + 2;
 
 describe("summary cells count in the column width", () => {
   it("buffered", () => {
-    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
     expect(columnWidths(bytes)[1]).toBeGreaterThanOrEqual(AVERAGE_WIDTH);
   });
 
@@ -44,7 +44,7 @@ describe("summary cells count in the column width", () => {
     const fixed = createExcelSchema<Row>()
       .column("u", { accessor: "u", width: 6, summary: (s) => [s.formula("average")] })
       .build();
-    const bytes = createWorkbook().sheet("S").table("t", { schema: fixed, rows }).toUint8Array();
+    const bytes = createWorkbook().sheet("S").table("t", { schema: fixed, rows }).toUint8ArraySync();
     expect(columnWidths(bytes)[0]).toBe(11);
   });
 });
@@ -58,7 +58,7 @@ describe("Excel table totals cells count in the column width", () => {
     const bytes = createWorkbook()
       .sheet("S")
       .table("orders", { schema: table, rows, totalsRow: true })
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(columnWidths(bytes)[1]).toBeGreaterThanOrEqual(AVERAGE_WIDTH);
   });
 });

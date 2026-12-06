@@ -155,7 +155,7 @@ describe("encryptWorkbook", () => {
       .table("t", { schema, rows: [{ name: "Alice", amount: 42 }] });
 
   it("round-trips a workbook with the default parameters", SPIN_SLOW, async () => {
-    const plain = workbook().toUint8Array();
+    const plain = await workbook().toUint8Array();
     const encrypted = await encryptWorkbook(plain, { password: "s3cret" });
     const { streams } = readCompoundFile(encrypted);
     const xml = Buffer.from(streams.get("EncryptionInfo")!.subarray(8)).toString("utf8");
@@ -169,7 +169,7 @@ describe("encryptWorkbook", () => {
   });
 
   it("uses fresh salts and keys for every file", async () => {
-    const plain = workbook().toUint8Array();
+    const plain = await workbook().toUint8Array();
     const [a, b] = await Promise.all([
       encryptPackage(plain, "pw", fast),
       encryptPackage(plain, "pw", fast),
@@ -245,7 +245,7 @@ describe("encryptWorkbook", () => {
   );
 
   it("reads Blob, ArrayBuffer and ReadableStream sources", SPIN_SLOW, async () => {
-    const plain = workbook().toUint8Array();
+    const plain = await workbook().toUint8Array();
     const stream = createWorkbookStream();
     const table = await stream.sheet("Secret").table("t", { schema });
     await table.commit({ rows: [{ name: "Alice", amount: 42 }] });
@@ -262,7 +262,7 @@ describe("encryptWorkbook", () => {
   });
 
   it("refuses passwords Excel would not take and input that is not an .xlsx", async () => {
-    const plain = workbook().toUint8Array();
+    const plain = await workbook().toUint8Array();
     await expect(encryptWorkbook(plain, { password: "" })).rejects.toThrow("non-empty password");
     await expect(encryptWorkbook(plain, { password: "x".repeat(256) })).rejects.toThrow(
       "at most 255",

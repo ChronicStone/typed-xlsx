@@ -19,7 +19,7 @@ function buffered(as: "auto" | "link" | "formula", target: string) {
   return createWorkbook()
     .sheet("Links")
     .table("t", { schema: schema(as), rows: [{ label: "x", url: target }] })
-    .toUint8Array();
+    .toUint8ArraySync();
 }
 
 async function streamed(as: "auto" | "link" | "formula", target: string) {

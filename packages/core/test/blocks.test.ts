@@ -139,7 +139,7 @@ describe("sheet blocks: layout", () => {
           subtitle: "Acme SAS",
           fields: [{ label: "Period", value: "Jan to Mar 2026" }],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
 
     expect(textAt(sheet, "A1")).toBe("Q1 invoices");
@@ -162,7 +162,7 @@ describe("sheet blocks: layout", () => {
         .table("invoices", { schema: invoices, rows, title: "Invoices" })
         .block("head", () => ({ place: { above: "invoices" }, title: "Report" }))
         .block("note", () => ({ place: { rightOf: "head" }, subtitle: "Draft" }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     // Block on row 1, gap on row 2, the table's title on row 3 and its header on row 4.
     expect(sheet.entries.get("xl/workbook.xml")).toContain("&apos;Invoices&apos;!$1:$4");
@@ -180,7 +180,7 @@ describe("sheet blocks: layout", () => {
         .sheet("S", { freezePane: { rows: "header" } })
         .table("t", { schema: grouped, rows, title: "Invoices" })
         .block("head", () => ({ place: { above: "t" }, title: "Report" }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     // Block row 1, gap row 2, table title row 3, group headers row 4, column headers row 5.
     expect(textAt(sheet, "A3")).toBe("Invoices");
@@ -198,7 +198,7 @@ describe("sheet blocks: layout", () => {
         .block("left", () => ({ place: { leftOf: "t" }, subtitle: "Left" }))
         .block("right", () => ({ place: { rightOf: "t" }, subtitle: "Right" }))
         .block("foot", () => ({ place: { below: "t" }, subtitle: "Foot" }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     // The flow block takes the first slot, then the table's band: left block, table, right block.
     expect(textAt(sheet, "A1")).toBe("Intro");
@@ -220,13 +220,13 @@ describe("sheet blocks: layout", () => {
           place: { above: "t" },
           fields: [{ label: "Filters applied", value: "Customer is Acme, Globex or Initech" }],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(textAt(sheet, "A1")).toBe("Filters applied");
     expect(textAt(sheet, "B1")).toBe("Customer is Acme, Globex or Initech");
     // Column B is the block's own, so it is sized for the value; column A stays the table's.
     const without = readSheet(
-      createWorkbook().sheet("S").table("t", { schema: narrow, rows }).toUint8Array(),
+      createWorkbook().sheet("S").table("t", { schema: narrow, rows }).toUint8ArraySync(),
     );
     expect(sheet.columns[0]).toEqual(without.columns[0]);
     expect(sheet.columns[1]![1]).toBeGreaterThan(30);
@@ -248,7 +248,7 @@ describe("sheet blocks: layout", () => {
               ],
             }))
           : sheet
-        ).toUint8Array(),
+        ).toUint8ArraySync(),
       ).columns;
     };
     expect(build(true)).toEqual(build(false));
@@ -265,7 +265,7 @@ describe("sheet blocks: layout", () => {
         .sheet("S")
         .table("t", { schema: invoices, rows })
         .block("kpis", () => ({ place: { above: "t" }, kpis }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const labels = [...sheet.cells.values()].filter((cell) => cell.text?.startsWith("KPI "));
     expect(labels).toHaveLength(12);
@@ -300,7 +300,7 @@ describe("sheet blocks: layout", () => {
             { label: "Three", value: 3 },
           ],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     // The first line's second tile runs to the block's third column; the last line keeps its width.
     expect(sheet.merges).toEqual(["B1:C1", "B2:C2"]);
@@ -319,7 +319,7 @@ describe("sheet blocks: layout", () => {
             { label: "Three", value: 3 },
           ],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(textAt(sheet, "A1")).toBe("One");
     expect(textAt(sheet, "B1")).toBe("Two");
@@ -335,7 +335,7 @@ describe("sheet blocks: layout", () => {
         .sheet("S")
         .table("t", { schema: invoices, rows })
         .block("head", () => ({ place: { above: "t" }, title }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(textAt(sheet, "A1")).toBe(title);
     expect(sheet.heights.get(1)).toBeGreaterThan(60);
@@ -351,7 +351,7 @@ describe("sheet blocks: layout", () => {
         logo: { data: png(120, 40), height: 30, alt: "Acme" },
         title: "Report",
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
     const sheet = readSheet(bytes);
     const drawing = sheet.entries.get("xl/drawings/drawing1.xml")!;
     // 90 x 30 px, in EMUs.
@@ -371,7 +371,7 @@ describe("sheet blocks: layout", () => {
           title: "تقرير",
           kpis: [{ label: "x", value: 1 }],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const styles = sheet.entries.get("xl/styles.xml")!;
     const xfs = [...styles.split("<cellXfs")[1]!.matchAll(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/g)].map(
@@ -397,7 +397,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
             { label: "Max", value: refs.table("invoices").column("total").max() },
           ],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const formulas = [...sheet.cells.values()].filter((cell) => cell.formula);
     // Five tiles on the table's four columns take two lines (rows 1 to 4), then come a gap row,
@@ -421,7 +421,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
           { label: "Total", value: refs.sheet("Data").table("invoices").column("total").sum() },
         ],
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
     const sheet = readSheet(bytes, 2);
     expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM('Data'!$C$2:$C$4)", value: "400" });
   });
@@ -435,7 +435,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
           place: { above: "t" },
           kpis: [{ label: "Total", value: refs.table("t").column("total").sum() }],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM(Invoices[Total])", value: "400" });
     // The Excel table starts below the block and the gap row.
@@ -455,7 +455,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
             { label: "Avg", value: refs.table("t").column("total").average() },
           ],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const values = ["A2", "B2", "C2"].map((ref) => sheet.cells.get(ref));
     expect(values.map((cell) => [cell?.formula, cell?.value])).toEqual([
@@ -477,7 +477,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
             { label: "Avg", value: refs.table("t").column("total").average() },
           ],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM(Empty[Total])", value: "0" });
     expect(sheet.cells.get("B2")).toMatchObject({ formula: 'IFERROR(AVERAGE(Empty[Total]),"")' });
@@ -492,7 +492,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
           place: { above: "t" },
           kpis: [{ label: "Total", value: refs.table("t").column("total").sum() }],
         }))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM('S'!$C$5:$C$7)" });
     expect(sheet.cells.get("A2")?.value).toBeUndefined();
@@ -507,7 +507,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
         ],
         kpis: [{ label: "Late", value: 12 }],
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
     const sheet = readSheet(bytes);
     expect(sheet.cells.get("B1")?.value).toBe("46114");
     expect(sheet.entries.get("xl/styles.xml")).toContain('formatCode="yyyy-mm-dd"');
@@ -522,7 +522,7 @@ describe("sheet blocks: themes", () => {
       .sheet("S")
       .table("t", { schema: invoices, rows, theme: spreadsheetThemes.forest })
       .block("head", () => ({ place: { above: "t" }, kpis: [{ label: "x", value: 1 }] }))
-      .toUint8Array();
+      .toUint8ArraySync();
     // The KPI tile takes forest's header fill.
     expect(styles(forest)).toContain('rgb="FFDCFCE7"');
 
@@ -532,7 +532,7 @@ describe("sheet blocks: themes", () => {
         title: "x",
         style: { title: { font: { color: { rgb: "B91C1C" } } } },
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
     expect(styles(custom)).toContain('rgb="FFB91C1C"');
   });
 
@@ -545,6 +545,30 @@ describe("sheet blocks: themes", () => {
       size: 16,
       color: { rgb: "7C3AED" },
     });
+  });
+
+  it("takes bare hex colors in style, KPI, field and theme slots, like { rgb }", () => {
+    const build = (color: (hex: string) => string | { rgb: string }) => {
+      const theme = spreadsheetThemes.classic.extend({
+        slots: { blockKpiLabel: { fill: { color: color("FEF3C7") } } },
+      });
+      const bytes = createWorkbook()
+        .sheet("S")
+        .block("head", () => ({
+          theme,
+          title: "x",
+          fields: [{ label: "a", value: "b", style: { font: { color: color("0E7490") } } }],
+          kpis: [{ label: "k", value: 1, style: { font: { color: color("#7C3AED") } } }],
+          style: { title: { font: { color: color("B91C1C") } } },
+        }))
+        .toUint8ArraySync();
+      return unzipWorkbookEntries(bytes).get("xl/styles.xml")!;
+    };
+    const hex = build((value) => value);
+    for (const argb of ["FFFEF3C7", "FF0E7490", "FF7C3AED", "FFB91C1C"]) {
+      expect(hex).toContain(`rgb="${argb}"`);
+    }
+    expect(hex).toBe(build((value) => ({ rgb: value.replace("#", "") })));
   });
 });
 
@@ -582,7 +606,7 @@ describe("sheet blocks: errors", () => {
     book.block("b", ({ refs }: any) => ({
       kpis: [{ label: "x", value: refs.table("t").column("total").sum() }],
     }));
-    expect(() => book.toUint8Array()).toThrow(
+    expect(() => book.toUint8ArraySync()).toThrow(
       'Block "b": column "total" is not rendered in table "S/t". Rendered columns: id, customer, issuedAt.',
     );
   });
@@ -601,7 +625,7 @@ describe("sheet blocks: errors", () => {
         groupSubRows: true,
       })
       .block("side", () => ({ place: { rightOf: "o" }, title: "Side" }));
-    expect(() => book.toUint8Array()).toThrow(
+    expect(() => book.toUint8ArraySync()).toThrow(
       "Table 'o' on sheet 'Orders' groups its sub-rows, but block 'side' sits beside it on the same rows",
     );
   });
@@ -657,7 +681,7 @@ describe("sheet blocks: streaming", () => {
         .sheet("S")
         .table("t", { schema: invoices, rows })
         .block("head", ({ refs }) => spec(refs.table("t").column("total").sum()))
-        .toUint8Array(),
+        .toUint8ArraySync(),
     );
     const streamed = readSheet(
       await stream(async (workbook) => {
@@ -713,7 +737,7 @@ describe('sheet blocks: "typed-xlsx/core"', () => {
           title: "Report",
           kpis: [{ label: "Total", value: refs.table("t").column("total").sum() }],
         }))
-        .toUint8Array();
+        .toUint8ArraySync();
     expect(build(core.createWorkbook as never)).toEqual(build(createWorkbook));
   });
 });
@@ -732,7 +756,7 @@ describe.skipIf(!SOFFICE)("sheet blocks recalculated by LibreOffice", () => {
           { label: "Max", value: refs.table("invoices").column("total").max() },
         ],
       }))
-      .toUint8Array();
+      .toUint8ArraySync();
     // LibreOffice writes numbers in the system locale, so "49,5" can come quoted.
     const line = libreOfficeCsvRows(bytes)[1]!.join(",");
     const values = [...line.matchAll(/"([^"]*)"|([^,]+)/g)].map(([, quoted, plain]) =>
