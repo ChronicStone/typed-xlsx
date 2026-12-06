@@ -138,7 +138,7 @@ const FEATURES = [
     reg: [8, 3, 8, 9],
     cell: "H9",
     fx: "=G9-F9",
-    code: `conditionalStyle: (c) =>\n  c.when(({ refs }) => refs.column("delta").lt(0), {\n    font: { color: { rgb: "B42318" } },\n  })`,
+    code: `conditionalStyle: (c) =>\n  c.when(({ refs }) => refs.column("delta").lt(0), {\n    font: { color: "B42318" },\n  })`,
   },
 ] as const;
 const GROUPS = [...new Set(FEATURES.map((f) => f.g))].map((g) => ({

@@ -20,7 +20,7 @@ const CODE = [
   '    refs.column("qty").mul(refs.column("unitPrice")),',
   "  conditionalStyle: (c) => c.when(",
   '    ({ refs }) => refs.column("wired").gt(5000),',
-  '    { fill: { color: { rgb: "C9F2D9" } } },',
+  '    { fill: { color: "C9F2D9" } },',
   "  ),",
   '  summary: (s) => [s.formula("sum")],',
   "})",

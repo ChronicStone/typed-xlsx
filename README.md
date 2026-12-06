@@ -161,6 +161,11 @@ With `strings: "shared"`, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,0
 - Print setup: orientation, paper size, fit to page, margins, headers and footers, repeated header rows
 - Dynamic columns, grouped headers, reusable column sets, one row expanding into several sub-rows that fold into an outline
 - Streaming from any page source with `table.commitPages()`: arrays, generators, paginated APIs, `ReadableStream`s, database cursors
+- Grouped rows with subtotals that fold (`groupBy`)
+- Report headers above a table: title, filter lines, live KPI formulas (`sheet.block()`)
+- Formulas, totals and dropdowns that read other tables (`.uses()`)
+- Whole-row styles, icon sets
+- Password-to-open encryption (`typed-xlsx/encrypt`)
 
 ## Examples
 
