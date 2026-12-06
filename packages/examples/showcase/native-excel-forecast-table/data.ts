@@ -14,8 +14,8 @@ export function createForecastRows(): ForecastRow[] {
   const stages: ForecastRow["stage"][] = ["Pipeline", "Best Case", "Commit"];
 
   return Array.from({ length: 10 }, () => ({
-    repName: faker.person.fullName(),
-    territory: `${faker.helpers.arrayElement(["AMER", "EMEA", "APAC"])} ${faker.location.city()}`,
+    repName: `${faker.person.firstName()} ${faker.person.lastName()}`,
+    territory: faker.helpers.arrayElement(["AMER West", "AMER East", "EMEA North", "EMEA South", "APAC"]),
     stage: faker.helpers.arrayElement(stages),
     units: faker.number.int({ min: 60, max: 640 }),
     revenue: faker.number.int({ min: 80000, max: 420000 }),

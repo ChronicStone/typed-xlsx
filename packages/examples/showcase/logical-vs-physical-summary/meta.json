@@ -2,7 +2,7 @@
   "id": "logical-vs-physical-summary",
   "domain": "tour",
   "title": "Logical vs Physical Summary",
-  "description": "A compact workbook that makes logical rows, physical rows, and row-aware summary formulas visible in one place.",
+  "description": "A small tour of sub-rows: each customer spans several monthly rows, and four summary rows show the difference between totals over every row and totals per customer.",
   "developerHook": "See exactly how sub-row expansion changes totals, averages, and per-row aggregate formulas.",
   "tags": [
     "sub-rows",
@@ -28,6 +28,6 @@
     "kind": "workflow",
     "accentClass": "artifact-accent-emerald",
     "landingEyebrow": "Logical vs physical rows",
-    "playgroundSummary": "A compact artifact that makes sub-row expansion and row-aware summaries legible by showing logical rows and physical rows side by side."
+    "playgroundSummary": "Three customers spread over several monthly rows. Physical total and average count every row; logical average and sum take one value per customer first."
   }
 }

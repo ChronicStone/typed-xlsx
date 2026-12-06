@@ -2,7 +2,7 @@
   "id": "territory-performance-matrix",
   "domain": "sales",
   "title": "Territory Performance Matrix",
-  "description": "A runtime-driven matrix that generates region columns from typed context while keeping formulas safe and readable.",
+  "description": "Quarterly revenue per territory with one column per region, where the regions come from the export's context, not from the schema, and the total and average still work as formulas.",
   "developerHook": "Build runtime column layouts without giving up TypeScript safety.",
   "tags": [
     "dynamic-columns",
@@ -30,6 +30,6 @@
     "kind": "matrix",
     "accentClass": "artifact-accent-sky",
     "landingEyebrow": "Runtime column matrix",
-    "playgroundSummary": "A runtime-driven regional matrix where dynamic columns still participate in typed formulas, totals, and Excel table output."
+    "playgroundSummary": "The AMER, EMEA and APAC columns are generated at export from a context list; the regional total and average are formulas over whichever columns were generated."
   }
 }

@@ -2,7 +2,7 @@
   "id": "renewal-ops-workbook",
   "domain": "sales",
   "title": "Renewal Ops Workbook",
-  "description": "An editable renewal planning workbook with typed formulas, locked logic, validations, and workflow-safe inputs.",
+  "description": "The renewals a CS team works through next quarter, on a protected sheet: the CSM can edit target ARR, confidence, category and notes, through dropdowns and limits; everything else is locked.",
   "developerHook": "Generate Excel files that users can safely edit without breaking the logic layer.",
   "tags": [
     "renewals",
@@ -29,6 +29,6 @@
     "kind": "workflow",
     "accentClass": "artifact-accent-rose",
     "landingEyebrow": "Editable operations workbook",
-    "playgroundSummary": "A workflow-safe workbook with unlocked inputs, validations, hidden formulas, and protection rules so end users can edit safely."
+    "playgroundSummary": "Fourteen renewals. Target ARR, confidence, category and notes are unlocked inputs with validation; the uplift is a locked formula that turns red below current ARR and green at 8% or more."
   }
 }

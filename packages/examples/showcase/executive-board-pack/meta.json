@@ -2,7 +2,7 @@
   "id": "executive-board-pack",
   "domain": "finance",
   "title": "Executive Board Pack",
-  "description": "A polished leadership workbook that turns typed customer portfolio data into board-ready views and watchlists.",
+  "description": "The customer slide of a board pack, as a workbook: six key accounts with ARR, expansion, seat adoption and health under grouped headers, then the same accounts side by side per region.",
   "developerHook": "Compose polished multi-sheet stakeholder exports from one reusable typed schema layer.",
   "tags": [
     "board-report",
@@ -30,6 +30,6 @@
     "kind": "board",
     "accentClass": "artifact-accent-cyan",
     "landingEyebrow": "Multi-sheet composition",
-    "playgroundSummary": "A board-facing workbook that turns typed portfolio data into executive summaries, watchlists, and regional rollups from one schema layer."
+    "playgroundSummary": "Six key accounts under Commercial, Adoption and Renewal header groups, projected ARR and seat use as formulas, and a Regional Views sheet that puts AMER, EMEA and APAC side by side with their totals."
   }
 }

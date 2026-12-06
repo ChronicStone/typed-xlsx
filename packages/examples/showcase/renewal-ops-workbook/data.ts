@@ -37,16 +37,20 @@ export function createRenewalOpportunities(): RenewalOpportunity[] {
     const currentArr = faker.number.int({ min: 120000, max: 1300000 });
     const targetArr = Math.max(80000, currentArr + faker.number.int({ min: -90000, max: 180000 }));
 
+    const company = faker.company.name();
+    const first = faker.person.firstName();
+    const last = faker.person.lastName();
+    // The sponsor's work address at the customer's own domain.
+    const domain = company.split(/[\s,-]+/)[0]!.toLowerCase().replace(/[^a-z]/g, "");
+    const email = `${first}.${last}@${domain}.com`.toLowerCase().replace(/[^a-z.@]/g, "");
+
     return {
       account: {
-        name: faker.company.name(),
-        sponsor: {
-          name: faker.person.fullName(),
-          email: faker.internet.email().toLowerCase(),
-        },
+        name: company,
+        sponsor: { name: `${first} ${last}`, email },
       },
       csm: {
-        name: faker.person.fullName(),
+        name: `${faker.person.firstName()} ${faker.person.lastName()}`,
         pod: faker.helpers.arrayElement(["Strategic", "Scale", "Growth"]),
       },
       segment: faker.helpers.arrayElement(segments),
@@ -56,7 +60,7 @@ export function createRenewalOpportunities(): RenewalOpportunity[] {
       confidence: faker.helpers.arrayElement(confidences),
       forecastCategory: faker.helpers.arrayElement(categories),
       openTickets: faker.number.int({ min: 0, max: 12 }),
-      sponsorEmail: faker.internet.email().toLowerCase(),
+      sponsorEmail: email,
       riskNotes: faker.helpers.arrayElement([
         "Expansion depends on rollout adoption staying on track.",
         "Commercial path is healthy but services scope still needs approval.",

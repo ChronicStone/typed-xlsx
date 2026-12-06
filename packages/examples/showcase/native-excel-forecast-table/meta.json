@@ -2,7 +2,7 @@
   "id": "native-excel-forecast-table",
   "domain": "operations",
   "title": "Native Excel Forecast Table",
-  "description": "A forecast workbook built as a real Excel table with structured refs, filter-aware totals, and familiar spreadsheet ergonomics.",
+  "description": "A sales forecast written as a native Excel table: filter buttons, banded rows, structured references in the average-price formula, and a totals row that follows the filter.",
   "developerHook": "Switch from styled ranges to real Excel tables without changing your mental model.",
   "tags": [
     "excel-table",
@@ -28,6 +28,6 @@
     "kind": "table",
     "accentClass": "artifact-accent-amber",
     "landingEyebrow": "Native Excel table",
-    "playgroundSummary": "A real Excel table with structured references, totals rows, auto filters, and table styles while keeping the same schema authoring model."
+    "playgroundSummary": "Ten forecast lines as a real Excel table. Average price is a structured-reference formula, and the totals row uses SUBTOTAL, so it changes when you filter by stage or territory."
   }
 }
