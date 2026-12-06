@@ -92,7 +92,7 @@ function bufferedReport() {
         { label: "Qty", value: refs.table("t").column("qty").sum() },
         { label: "Total", value: refs.table("t").column("total").sum() },
         { label: "Average", value: refs.table("t").column("qty").average() },
-        { label: "Lines", value: refs.table("t").column("customer").count() },
+        { label: "Lines", value: refs.table("t").column("customer").countA() },
       ],
     }))
     .toUint8ArraySync();
@@ -109,7 +109,7 @@ async function streamedReport() {
       { label: "Qty", value: table.column("qty").sum() },
       { label: "Total", value: table.column("total").sum() },
       { label: "Average", value: table.column("qty").average() },
-      { label: "Lines", value: table.column("customer").count() },
+      { label: "Lines", value: table.column("customer").countA() },
     ],
   });
   await table.commit({ rows: lines });
@@ -221,7 +221,7 @@ describe("block KPIs over a grouped table with many groups", () => {
                 { label: "Qty", value: refs.table("t").column("qty").sum() },
                 { label: "Avg", value: refs.table("t").column("qty").average() },
                 ...(count
-                  ? [{ label: "N", value: refs.table("t").column("customer").count() }]
+                  ? [{ label: "N", value: refs.table("t").column("customer").countA() }]
                   : []),
               ],
             }))
@@ -238,7 +238,7 @@ describe("block KPIs over a grouped table with many groups", () => {
     expect(fallback.text("A2")).toMatch(/^=SUBTOTAL\(9,'S'!\$E\$5:\$E\$3004\) → 1000$/);
     expect(fallback.text("B2")).toMatch(/^=SUBTOTAL\(1,'S'!\$E\$5:\$E\$3004\) → 1$/);
     expect(() => build(many, true)).toThrow(
-      'Block "head": count() over "S/t" would read 1,000 record ranges between its groups',
+      'Block "head": kpis[2]: it calls COUNTA() over a column of a table that groups its rows into 1,000 record ranges',
     );
   });
 });

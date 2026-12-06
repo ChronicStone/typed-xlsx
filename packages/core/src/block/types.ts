@@ -3,77 +3,25 @@ import type { ImageData, ImageMediaType } from "../image/types";
 import type { RichText } from "../rich-text";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
-import type {
-  ChartNumericColumn,
-  ChartTableIdsOf,
-  ChartTableShape,
-  GroupedChartTableShape,
-} from "../chart/types";
+import type { FormulaFunctions, FormulaOperand } from "../formula/expr";
+import type { FormulaTable } from "../formula/tables";
+import type { ChartTableIdsOf, ChartTableShape, GroupedChartTableShape } from "../chart/types";
 
 // ── Values ───────────────────────────────────────────────────────────────────
-
-/** Aggregates a KPI can compute over a table column, written as a live Excel formula. */
-export type BlockAggregateName = "sum" | "average" | "count" | "min" | "max";
-
-/**
- * A KPI value computed by Excel from a table column, such as
- * `refs.table("invoices").column("total").sum()`. The file also stores the value computed at
- * export time, as `formulaValues` says.
- */
-export interface BlockAggregate {
-  readonly kind: "block-aggregate";
-  readonly source: { readonly sheet: string; readonly table: string };
-  readonly column: string;
-  readonly aggregate: BlockAggregateName;
-}
 
 /** A static value shown in a field or a KPI. */
 export type BlockValue = string | number | boolean | Date | null;
 
-/** Aggregates of a numeric column. */
-export interface BlockNumericColumn {
-  /** `SUM` of the column's body cells. */
-  sum(): BlockAggregate;
-  /** `AVERAGE` of the column's body cells. Blank when the table has no rows. */
-  average(): BlockAggregate;
-  /** `COUNTA`: the number of non-empty body cells. */
-  count(): BlockAggregate;
-  /** `MIN` of the column's body cells. Blank when the table has no rows. */
-  min(): BlockAggregate;
-  /** `MAX` of the column's body cells. Blank when the table has no rows. */
-  max(): BlockAggregate;
-}
+/**
+ * A KPI value Excel computes: any formula over the columns of declared tables, the same column
+ * object schema formulas get from `tables`: `refs.table("sales").column("revenue").sum()`, or
+ * `fx.safeDiv(revenue.sum(), orders.countA())`. The file also stores the value computed at export
+ * time, as `formulaValues` says.
+ */
+export type BlockFormula = FormulaOperand<never, never, any>;
 
-type NotNumeric<
-  TColumn extends string,
-  TColumns,
-> = ErrorMessage<`'${TColumn}' is not numeric, so it can only be counted. Numeric columns: ${JoinUnion<ChartNumericColumn<TColumns>>}`>;
-
-/** Aggregates of a column that is not numeric: only `count()`. */
-export interface BlockCountColumn<TColumn extends string, TColumns> {
-  /** `COUNTA`: the number of non-empty body cells. */
-  count(): BlockAggregate;
-  sum(this: NotNumeric<TColumn, TColumns>): BlockAggregate;
-  average(this: NotNumeric<TColumn, TColumns>): BlockAggregate;
-  min(this: NotNumeric<TColumn, TColumns>): BlockAggregate;
-  max(this: NotNumeric<TColumn, TColumns>): BlockAggregate;
-}
-
-/** Columns of a table declared earlier in the chain, for KPI values. */
-export interface BlockTable<TColumns = Record<string, unknown>> {
-  /**
-   * A rendered column of the table. `sum`, `average`, `min` and `max` need a numeric column;
-   * `count` works on any.
-   *
-   * @example
-   * refs.table("invoices").column("total").sum()
-   */
-  column<const TColumn extends keyof TColumns & string>(
-    columnId: TColumn,
-  ): TColumn extends ChartNumericColumn<TColumns>
-    ? BlockNumericColumn
-    : BlockCountColumn<TColumn, TColumns>;
-}
+/** A table declared earlier in the chain, for KPI values: as `tables.<name>` in schema formulas. */
+export type BlockTable<TColumns = Record<string, unknown>> = FormulaTable<TColumns, never, never>;
 
 type BlockTableOf<TBook, TSheet extends string, TTable extends string> = TSheet extends keyof TBook
   ? TTable extends keyof TBook[TSheet]
@@ -140,8 +88,11 @@ export interface BlockField {
 
 export interface BlockKpi {
   label: string;
-  /** A static value, or a column aggregate such as `refs.table("t").column("total").sum()`. */
-  value: BlockValue | BlockAggregate;
+  /**
+   * A static value, or a formula over table columns such as
+   * `refs.table("t").column("total").sum()`, written as a live Excel formula.
+   */
+  value: BlockValue | BlockFormula;
   /** Excel number format, such as `"#,##0.00"` or `"0.0%"`. */
   format?: string;
   /** Style of the value cell, over the theme's `blockKpiValue`. */
@@ -244,7 +195,11 @@ export type CheckedBlockSpec<TPlaceId extends string, TSpec, TFields, TKpis> = O
     kpis?: CheckItems<TKpis, keyof BlockKpi, "a KPI option"> & readonly BlockKpi[];
   };
 
-/** The callback `.block()` takes: it builds the block, reading tables through `refs`. */
+/**
+ * The callback `.block()` takes: it builds the block, reading tables through `refs`, with the
+ * formula helpers of schema formulas in `fx` (`fx.safeDiv`, `fx.round`, …).
+ */
 export type BlockBuild<TBook, TSheet extends string, TSpec, TFields, TKpis> = (args: {
   refs: BlockRefs<TBook, TSheet>;
+  fx: FormulaFunctions<never, never>;
 }) => CheckedBlockSpec<BlockPlaceIdsOf<TBook, TSheet>, TSpec, TFields, TKpis>;

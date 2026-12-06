@@ -464,8 +464,6 @@ export interface BufferedWorkbookPlan {
   protection?: ResolvedWorkbookProtectionOptions;
   textOverflow?: import("./internal/limits").TextOverflowPolicy;
   properties?: import("../ooxml/doc-props").WorkbookProperties;
-  /** Tables that blocks read their KPIs from, when the workbook has blocks. */
-  blockSources?: import("../block/render").BlockSources;
   /** Optional features the workbook was created with; see `BufferedFeatures`. */
   features?: import("./internal/features").BufferedFeatures;
   /** Report tables other tables read, by placeholder key, when any formula reads one. */

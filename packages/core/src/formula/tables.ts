@@ -41,19 +41,27 @@ type IsNumberOrDate<TValue> = unknown extends TValue
       ? true
       : false;
 
+/** A union of ids: what TypeScript infers when the id given is not a column (a typo). */
+type IsUnion<T, TAll = T> = T extends unknown ? ([TAll] extends [T] ? false : true) : never;
+
 /**
  * The `this` of a numeric-only method: a message naming the column when it does not hold numbers,
- * so a call such as `tables.rates.column("code").sum()` reports it.
+ * so a call such as `tables.rates.column("code").sum()` reports it. After a typo in the id, the
+ * id is reported alone: the method checks nothing more.
  */
 type NumericThis<TValue, TId extends string, TMethod extends string> =
-  IsNumber<TValue> extends true
+  true extends IsUnion<TId>
     ? unknown
-    : ErrorMessage<`'${TId}' is not a number column, so ${TMethod}() can't add it up. Use count() or countIf() on it, or ${TMethod}() on a number column`>;
+    : IsNumber<TValue> extends true
+      ? unknown
+      : ErrorMessage<`'${TId}' is not a number column, so ${TMethod}() can't add it up. Use count() or countIf() on it, or ${TMethod}() on a number column`>;
 
 type OrderedThis<TValue, TId extends string, TMethod extends string> =
-  IsNumberOrDate<TValue> extends true
+  true extends IsUnion<TId>
     ? unknown
-    : ErrorMessage<`'${TId}' holds neither numbers nor dates, so ${TMethod}() has nothing to compare. Use count() or countIf() on it`>;
+    : IsNumberOrDate<TValue> extends true
+      ? unknown
+      : ErrorMessage<`'${TId}' holds neither numbers nor dates, so ${TMethod}() has nothing to compare. Use count() or countIf() on it`>;
 
 /** `{ where, is }`: the rows of the table whose `where` column equals `is`. */
 export interface FormulaTableMatch<
@@ -234,7 +242,7 @@ function createTableColumn(table: string, columnId: string): FormulaTableColumn<
   ) as unknown as FormulaTableColumn<any, string>;
 }
 
-function createTable(table: string): FormulaTable<any> {
+export function createTable(table: string): FormulaTable<any> {
   return {
     column: (columnId: string) => createTableColumn(table, columnId),
     lookup(options: {

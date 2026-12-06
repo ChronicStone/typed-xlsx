@@ -77,13 +77,10 @@ export type {
   PivotValueOptions,
 } from "./pivot/types";
 export type {
-  BlockAggregate,
-  BlockAggregateName,
-  BlockCountColumn,
   BlockField,
+  BlockFormula,
   BlockKpi,
   BlockLogo,
-  BlockNumericColumn,
   BlockPlace,
   BlockRefs,
   BlockSheetRefs,

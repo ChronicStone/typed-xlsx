@@ -6,15 +6,10 @@ import type { PrimitiveCellValue } from "../schema/builder";
 import type { SpreadsheetTheme } from "../styles/theme";
 import { EXCEL_MAX_COLUMNS } from "../workbook/internal/limits";
 import type { BlockPartStyles } from "./grid";
-import { isBlockAggregate } from "./refs";
-import type {
-  BlockAggregate,
-  BlockField,
-  BlockKpi,
-  BlockLogo,
-  BlockSpec,
-  BlockStyles,
-} from "./types";
+import type { FormulaExpr } from "../formula/expr";
+import type { BoundTable } from "../workbook/internal/cross-table";
+import { isBlockFormula } from "./refs";
+import type { BlockField, BlockKpi, BlockLogo, BlockSpec, BlockStyles } from "./types";
 
 export type BlockSide = "above" | "below" | "leftOf" | "rightOf";
 
@@ -26,8 +21,10 @@ export interface BlockLogoPlan {
   alt?: string;
 }
 
-/** What a KPI over a table shows, once the table is known. */
-export interface BlockAggregateValue {
+/** The cell a KPI formula writes, once the tables it reads are known. */
+export interface BlockKpiCell {
+  /** The formula, with placeholders for the ranges of report tables until they are placed. */
+  formula: string;
   /** The value Excel computes, when it is certain; `undefined` stores none. */
   value: PrimitiveCellValue | undefined;
   /** Set instead of `value` when Excel computes an error, such as `#DIV/0!`. */
@@ -38,7 +35,10 @@ export interface BlockAggregateValue {
 
 export interface BlockKpiPlan {
   label: string;
-  value: PrimitiveCellValue | BlockAggregate;
+  /** A static value; `undefined` for a formula. */
+  value: PrimitiveCellValue;
+  /** The formula, for a KPI Excel computes. */
+  formula?: FormulaExpr<string, string>;
   format?: string;
   style?: BlockKpi["style"];
 }
@@ -58,8 +58,10 @@ export interface BlockPlan {
   kpis: BlockKpiPlan[];
   theme?: SpreadsheetTheme;
   style?: BlockStyles;
-  /** Values of the KPIs over tables, by KPI index, filled when the workbook is written. */
-  aggregates?: Map<number, BlockAggregateValue>;
+  /** Cells of the KPI formulas, by KPI index, filled when the workbook is written. */
+  kpiCells?: Map<number, BlockKpiCell>;
+  /** Tables a streamed block's KPIs read, by KPI index then table name, bound when declared. */
+  kpiBindings?: Map<number, Map<string, BoundTable>>;
   /** Styles of its parts, resolved when the workbook is written, once its theme is known. */
   partStyles?: BlockPartStyles;
 }
@@ -191,13 +193,17 @@ function planField(id: string, field: BlockField, index: number): BlockField {
 function planKpi(id: string, kpi: BlockKpi, index: number): BlockKpiPlan {
   if (typeof kpi !== "object" || kpi === null) fail(id, `kpis[${index}] must be an object.`);
   if (typeof kpi.label !== "string") fail(id, `kpis[${index}].label must be text.`);
-  if (!isStaticValue(kpi.value) && !isBlockAggregate(kpi.value)) {
+  if (isBlockFormula(kpi.value)) {
+    const { value, ...rest } = kpi;
+    return { ...rest, value: null, formula: value.toExpr() };
+  }
+  if (!isStaticValue(kpi.value)) {
     fail(
       id,
-      `kpis[${index}].value must be a value or a column aggregate such as refs.table("orders").column("total").sum().`,
+      `kpis[${index}].value must be a value or a formula such as refs.table("orders").column("total").sum().`,
     );
   }
-  return kpi;
+  return kpi as BlockKpiPlan;
 }
 
 /** Checks a block's options as they are declared, naming the block in every error. */

@@ -21,10 +21,9 @@ import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
 import { resolveStreamWorkbookObjects, type StreamPivotPlan } from "./internal/charts";
 import { planBlock, type BlockPlan } from "../block/plan";
-import { isBlockAggregate } from "../block/refs";
-import { streamBlockSourceOf } from "../block/stream-source";
+import { blockFormulaTables, blockTableName, describeBlockTable } from "../block/refs";
 import type { BlockSpec } from "../block/types";
-import { BlockSources, prepareSheetBlocks, renderSheetBlocks } from "../block/render";
+import { prepareSheetBlocks, renderSheetBlocks } from "../block/render";
 import { createPivotChartSource } from "../chart/table";
 import { PivotAccumulator } from "../pivot/engine";
 import type { PivotSpec } from "../pivot/types";
@@ -529,6 +528,13 @@ function applySelection<T extends object, TColumnId extends string>(
   return applyColumnSelection(columns, selection);
 }
 
+/** The workbook's cross-table state: placeholder nonce and keys, and every table by sheet and id. */
+interface StreamCrossTables {
+  nonce: string;
+  nextKey: () => number;
+  tables: Map<string, StreamTableBuilder<any, string, any>[]>;
+}
+
 class StreamTableBuilder<
   T extends object,
   TColumnId extends string,
@@ -569,24 +575,19 @@ class StreamTableBuilder<
     | undefined;
 
   /**
-   * Tallies a column for a block's KPI, as rows arrive. Rows are not kept, so the block must be
-   * declared before the first commit.
+   * Registers what a block's KPIs read of this table. Streamed rows are not kept, so the block must
+   * be declared before the first commit.
    */
-  attachBlockAggregate(blockId: string, columnId: string) {
-    const column = this.state.columns.find((candidate) => candidate.id === columnId);
-    if (!column) {
-      throw new Error(
-        `Block "${blockId}": column "${columnId}" is not rendered in table "${this.state.tableId}". Rendered columns: ${this.state.columns.map((candidate) => candidate.id).join(", ")}.`,
-      );
-    }
+  prepareBlockRead(
+    blockId: string,
+    needs: { stats: Set<number>; lookups: Set<string>; criteria: Set<string> } | undefined,
+  ) {
     if (this.state.committedLogicalRows > 0) {
       throw new Error(
         `Block "${blockId}": declare it before committing rows to "${this.state.tableId}". Streamed rows are not kept, so a KPI can only total the rows committed after it.`,
       );
     }
-    if (this.state.storeFormulaValues && !this.state.summaryRangeStatsByColumnId.has(columnId)) {
-      this.state.summaryRangeStatsByColumnId.set(columnId, createFormulaRangeStats());
-    }
+    if (needs) this.bound!.data.register(needs);
   }
 
   attachPivot(id: string, spec: PivotSpec) {
@@ -1759,12 +1760,13 @@ class StreamSheetBuilder {
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
     private readonly formulaValues?: WorkbookFormulaValues,
     private readonly timeZone?: TimeZone,
-    private readonly crossTables: { nonce: string; nextKey: () => number } = {
+    private readonly crossTables: StreamCrossTables = {
       nonce: createCrossTableNonce(),
       nextKey: (() => {
         let key = 0;
         return () => key++;
       })(),
+      tables: new Map(),
     },
     readonly before?: string,
   ) {}
@@ -1841,11 +1843,22 @@ class StreamSheetBuilder {
         },
         formulaValues: this.formulaValues,
         timeZone: this.timeZone,
-        ...(bound ? { tables: { sources, ...this.crossTables } } : {}),
+        ...(bound
+          ? {
+              tables: {
+                sources,
+                nonce: this.crossTables.nonce,
+                nextKey: this.crossTables.nextKey,
+              },
+            }
+          : {}),
       },
     );
     builder.bindToSheet(this.name, this.hyperlinkBudget);
     this.tables.push(builder);
+    // Block KPIs name tables by sheet and id.
+    const name = blockTableName(this.name, id);
+    this.crossTables.tables.set(name, [...(this.crossTables.tables.get(name) ?? []), builder]);
     return builder;
   }
 
@@ -1875,16 +1888,40 @@ class StreamSheetBuilder {
       ]),
       tablesBefore: this.tables.length,
     });
+    const kpiBindings = new Map<number, Map<string, BoundTable>>();
     plan.kpis.forEach((kpi, index) => {
-      if (!isBlockAggregate(kpi.value)) return;
-      const source = streamBlockSourceOf(kpi.value);
-      if (!source) {
-        throw new Error(
-          `Block "${id}": kpis[${index}] must be made by a streamed table, such as sales.column("revenue").sum().`,
-        );
+      if (!kpi.formula) return;
+      const bindings = new Map<string, BoundTable>();
+      const builders = new Map<string, StreamTableBuilder<any, string, any>>();
+      for (const name of blockFormulaTables(kpi.formula)) {
+        const found = this.crossTables.tables.get(name) ?? [];
+        if (found.length !== 1) {
+          throw new Error(
+            found.length === 0
+              ? `Block "${id}": kpis[${index}] reads ${describeBlockTable(name, this.name)}, which is not a table of this workbook. Use a streamed table's handle: sales.column("revenue").sum().`
+              : `Block "${id}": kpis[${index}] reads ${describeBlockTable(name, this.name)}, but several tables have that sheet and id.`,
+          );
+        }
+        builders.set(name, found[0]!);
+        bindings.set(name, found[0]!.asBoundTable(this.crossTables.nextKey));
       }
-      source.attachBlockAggregate(id, kpi.value.column);
+      let needs: ReturnType<typeof collectTableNeeds>;
+      try {
+        needs = collectTableNeeds([kpi.formula], bindings, [...bindings.keys()], (name) =>
+          describeBlockTable(name, this.name),
+        );
+      } catch (error) {
+        if (error instanceof Error && error.name === "CrossTableError") {
+          throw new Error(`Block "${id}": kpis[${index}]: ${error.message}`, { cause: error });
+        }
+        throw error;
+      }
+      for (const [name, builder] of builders) {
+        builder.prepareBlockRead(id, needs.get(bindings.get(name)!));
+      }
+      kpiBindings.set(index, bindings);
     });
+    plan.kpiBindings = kpiBindings;
     this.blocks.push(plan);
     return this;
   }
@@ -1963,13 +2000,14 @@ export class StreamWorkbookBuilder {
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
   private readonly properties: WorkbookProperties | undefined;
-  /** Placeholder nonce and keys of the tables other tables read. */
-  private readonly crossTables = {
+  /** Placeholder nonce and keys of the tables other tables read, and every table by name. */
+  private readonly crossTables: StreamCrossTables = {
     nonce: createCrossTableNonce(),
     nextKey: (() => {
       let key = 0;
       return () => key++;
     })(),
+    tables: new Map(),
   };
 
   constructor(
@@ -2093,15 +2131,17 @@ export class StreamWorkbookBuilder {
     const mediaParts: Array<StreamWorksheetPart & { mediaType: ImageMediaType }> = [];
     const mediaRegistry = createWorksheetMediaRegistry();
     // KPIs read tables of any sheet: their values and theme first, as they size the blocks.
-    const blockSources = streamBlockSources(finalizedSheets);
+    let blocksReadTables = false;
     for (const sheet of finalizedSheets) {
       if (sheet.blocks.length === 0) continue;
+      blocksReadTables ||= sheet.blocks.some((block) => (block.kpiBindings?.size ?? 0) > 0);
       prepareSheetBlocks({
+        sheet: sheet.name,
         blocks: sheet.blocks,
         tableThemes: new Map(sheet.tables.map((table) => [table.tableId, table.theme])),
         firstTableTheme: sheet.tables[0]?.theme,
         rightToLeft: sheet.view?.rightToLeft,
-        sources: blockSources,
+        nonce: this.crossTables.nonce,
         formulaValues: this.formulaValues,
       });
     }
@@ -2130,26 +2170,17 @@ export class StreamWorkbookBuilder {
       ...rawSheetNames,
       ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
     ]);
-    finalizedSheets.forEach((sheet, sheetIndex) => {
-      for (const positioned of sheetLayouts[sheetIndex]!.tables) {
-        const source = blockSources.get(sheet.name, positioned.table.tableId);
-        if (!source || source.location) continue;
-        source.location = {
-          worksheetName: worksheetNames[sheetIndex]!,
-          bodyRow: positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset,
-          columnOffset: positioned.columnOffset,
-        };
-      }
-    });
     const objects = resolveStreamWorkbookObjects(
       finalizedSheets.map((sheet) => ({ ...sheet, columnWidth: streamColumnWidth })),
       worksheetNames,
       this.styles,
     );
     // Tables read by other tables, placed, for the placeholders of the tables that read them.
-    const readsTables = finalizedSheets.some((sheet) =>
-      sheet.tables.some((table) => table.crossTables),
-    );
+    const readsTables =
+      blocksReadTables ||
+      finalizedSheets.some((sheet) => sheet.tables.some((table) => table.crossTables));
+    // KPI formulas of blocks fill their ranges with it.
+    let resolveBlockFormula = (formula: string) => formula;
     const resolveTables = (() => {
       if (!readsTables) return (xml: string) => xml;
       const locations = locateTables(sheetLayouts, worksheetNames);
@@ -2163,6 +2194,7 @@ export class StreamWorkbookBuilder {
       const locate = (key: number) => locations.get(byKey.get(key)!)!;
       // Each table that reads others fills its formulas as its rows are written.
       const resolveFormula = createCrossTableFormulaResolver(nonce, locate);
+      resolveBlockFormula = (formula) => resolveFormula(formula);
       for (const sheet of finalizedSheets) {
         for (const table of sheet.tables) {
           if (table.crossTables) table.resolveTables = resolveFormula;
@@ -2199,7 +2231,7 @@ export class StreamWorkbookBuilder {
       // Block text is written inline, like table headers.
       const renderedBlocks = renderSheetBlocks({
         blocks: sheetLayout.blocks,
-        sources: blockSources,
+        resolveFormula: resolveBlockFormula,
         styles: this.styles,
         sharedStrings: tablelessSharedStrings,
         textOverflow: this.textOverflow,
@@ -3203,31 +3235,6 @@ function serializeSummaryCell(
 /** Width of a streamed table's column, as the sheet writes it. */
 function streamColumnWidth(table: StreamTableFinalization, columnIndex: number) {
   return table.columns[columnIndex]!.width;
-}
-
-/** Every streamed table as a KPI source: the columns blocks total were tallied as rows arrived. */
-function streamBlockSources(sheets: readonly StreamSheetFinalization[]) {
-  const sources = new BlockSources();
-  for (const sheet of sheets) {
-    sources.addSheet(sheet.name);
-    for (const table of sheet.tables) {
-      sources.add({
-        sheet: sheet.name,
-        table: table.tableId,
-        kind: table.kind,
-        columns: table.columns.map((column, index) => ({
-          id: column.id,
-          headerLabel: table.excelTable?.totalsRowColumns[index]?.headerLabel ?? column.headerLabel,
-        })),
-        rowCount: table.committedPhysicalRows,
-        ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
-        ...(table.recordRowRanges ? { recordRanges: table.recordRowRanges } : {}),
-        stats: (columnIndex) =>
-          table.summaryRangeStatsByColumnId.get(table.columns[columnIndex]!.id),
-      });
-    }
-  }
-  return sources;
 }
 
 /** A sheet's pivot cells and block cells together, as the worksheet writer takes them. */

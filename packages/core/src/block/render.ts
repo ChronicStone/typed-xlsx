@@ -1,16 +1,15 @@
 import { formulaCell, FormulaError, type CellData } from "../cell-data";
-import { aggregateFormulaRange, type FormulaRangeStats } from "../formula/evaluate";
-import type { FormulaScopeAggregateName } from "../formula/expr";
-import { absoluteCellRef, qualifySheetRange } from "../formula/sheet-ranges";
-import { escapeStructuredReferenceHeader } from "../formula/structured-reference";
+import { createFormulaRangeStats, evaluateSummaryFormulaExpr } from "../formula/evaluate";
+import type { FormulaExpr } from "../formula/expr";
+import { serializeFormulaExpr } from "../planner/formula-serialize";
 import { serializeCell } from "../ooxml/cells";
 import { COLUMN_WIDTH_PADDING } from "../ooxml/worksheet-parts";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
-import type { PrimitiveCellValue } from "../schema/builder";
 import type { StylesCollector } from "../styles/collector";
 import { deepMerge } from "../styles/merge";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
+import { createFormulaTableResolver, type BoundTable } from "../workbook/internal/cross-table";
 import {
   storesFormulaValues,
   type WorkbookFormulaValues,
@@ -18,116 +17,30 @@ import {
 import type { PositionedBlock, PositionedMergeRange } from "../workbook/internal/layout";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import type { WorksheetImage } from "../workbook/types";
-import type { BlockAggregateValue, BlockPlan } from "./plan";
-import { isBlockAggregate } from "./refs";
+import type { BlockKpiCell, BlockPlan } from "./plan";
+import { blockFormulaTables, describeBlockTable, parseBlockTableName } from "./refs";
 import { resolveBlockPartStyles } from "./styles";
-import type { BlockAggregate, BlockAggregateName } from "./types";
-
-const AGGREGATE_FUNCTIONS: Record<BlockAggregateName, FormulaScopeAggregateName> = {
-  sum: "SUM",
-  average: "AVERAGE",
-  count: "COUNTA",
-  min: "MIN",
-  max: "MAX",
-};
-
-/** A table a KPI can read: where it is and, when they are known, its values. */
-export interface BlockSourceTable {
-  sheet: string;
-  table: string;
-  kind: "report" | "excel-table";
-  columns: ReadonlyArray<{ id: string; headerLabel: string }>;
-  /** Rows of data. An Excel table without any still keeps one blank body row on the sheet. */
-  rowCount: number;
-  excelTableName?: string;
-  /**
-   * Body rows (1-based) holding records, for a table that groups its rows (`groupBy`). Its label
-   * and subtotal rows sit between them, so a KPI reads these ranges, not the whole body.
-   */
-  recordRanges?: ReadonlyArray<readonly [number, number]>;
-  /** Record cells of a column, folded; `undefined` when the values are gone. */
-  stats(columnIndex: number): FormulaRangeStats | undefined;
-  /** Where its body starts, once the sheet is laid out. Rows and columns are 0-based. */
-  location?: { worksheetName: string; bodyRow: number; columnOffset: number };
-}
-
-/** The tables of a workbook, by sheet name and table id, for KPIs. */
-export class BlockSources {
-  private readonly tables = new Map<string, BlockSourceTable[]>();
-  private readonly sheetCounts = new Map<string, number>();
-
-  addSheet(name: string) {
-    this.sheetCounts.set(name, (this.sheetCounts.get(name) ?? 0) + 1);
-  }
-
-  add(source: BlockSourceTable) {
-    const key = `${source.sheet}\u0000${source.table}`;
-    this.tables.set(key, [...(this.tables.get(key) ?? []), source]);
-  }
-
-  get(sheet: string, table: string) {
-    return this.tables.get(`${sheet}\u0000${table}`)?.[0];
-  }
-
-  /** The table and column an aggregate reads, with an error naming the block when it is missing. */
-  locate(blockId: string, aggregate: BlockAggregate) {
-    const { sheet, table } = aggregate.source;
-    const label = `"${sheet}/${table}"`;
-    if ((this.sheetCounts.get(sheet) ?? 0) > 1) {
-      throw new Error(
-        `Block "${blockId}": sheet "${sheet}" is declared more than once, so ${label} is ambiguous.`,
-      );
-    }
-    const entries = this.tables.get(`${sheet}\u0000${table}`) ?? [];
-    if (entries.length !== 1) {
-      throw new Error(
-        entries.length === 0
-          ? `Block "${blockId}": no table "${table}" on sheet "${sheet}".`
-          : `Block "${blockId}": sheet "${sheet}" has several tables with id "${table}".`,
-      );
-    }
-    const source = entries[0]!;
-    const columnIndex = source.columns.findIndex((column) => column.id === aggregate.column);
-    if (columnIndex < 0) {
-      throw new Error(
-        `Block "${blockId}": column "${aggregate.column}" is not rendered in table ${label}. Rendered columns: ${source.columns.map((column) => column.id).join(", ")}.`,
-      );
-    }
-    return { source, columnIndex };
-  }
-}
-
-/** What an aggregate gives over a report table without rows, which has no body range to read. */
-function emptyReportValue(aggregate: BlockAggregateName): PrimitiveCellValue {
-  return aggregate === "sum" || aggregate === "count" ? 0 : null;
-}
-
-/** The value Excel computes for an aggregate, when the source's values are known. */
-function aggregateValue(
-  aggregate: BlockAggregate,
-  source: BlockSourceTable,
-  columnIndex: number,
-): PrimitiveCellValue | FormulaError | undefined {
-  if (source.rowCount === 0) {
-    if (source.kind === "report") return emptyReportValue(aggregate.aggregate);
-    // An Excel table without rows keeps one blank row: AVERAGE is wrapped to stay blank.
-    return aggregate.aggregate === "average" ? "" : 0;
-  }
-  const stats = source.stats(columnIndex);
-  return stats ? aggregateFormulaRange(AGGREGATE_FUNCTIONS[aggregate.aggregate], stats) : undefined;
-}
 
 /**
- * Prepares a sheet's blocks for layout: each KPI over a table gets the value it shows, and each
- * block the styles of its theme. The theme is the block's own, else the theme of the table it is
- * placed against (through other blocks), else the sheet's first table's.
+ * Finds the table a KPI reads, by the sheet and table id of `refs`: the bound table formulas read,
+ * or `undefined` when the workbook has no such table.
+ */
+export type BlockTableLookup = (sheet: string, table: string) => BoundTable | undefined;
+
+/**
+ * Prepares a sheet's blocks for layout: each KPI formula gets its formula text and the value it
+ * shows, and each block the styles of its theme. The theme is the block's own, else the theme of
+ * the table it is placed against (through other blocks), else the sheet's first table's.
  */
 export function prepareSheetBlocks(params: {
+  sheet: string;
   blocks: readonly BlockPlan[];
   tableThemes: ReadonlyMap<string, SpreadsheetTheme | undefined>;
   firstTableTheme?: SpreadsheetTheme;
   rightToLeft?: boolean;
-  sources: BlockSources;
+  /** The bound tables of the workbook. Required when a KPI reads a table. */
+  tables?: BlockTableLookup;
+  nonce: string;
   formulaValues?: WorkbookFormulaValues;
 }) {
   const byId = new Map(params.blocks.map((block) => [block.id, block]));
@@ -144,125 +57,104 @@ export function prepareSheetBlocks(params: {
 
   for (const block of params.blocks) {
     block.partStyles = resolveBlockPartStyles(block, themeOf(block), params.rightToLeft);
-    const aggregates = new Map<number, BlockAggregateValue>();
+    const cells = new Map<number, BlockKpiCell>();
     block.kpis.forEach((kpi, index) => {
-      if (!isBlockAggregate(kpi.value)) return;
-      const { source, columnIndex } = params.sources.locate(block.id, kpi.value);
-      const value = aggregateValue(kpi.value, source, columnIndex);
-      aggregates.set(index, {
-        value: value instanceof FormulaError ? undefined : value,
-        ...(value instanceof FormulaError ? { error: value } : {}),
-        store: storesFormulaValues(params.formulaValues, source.kind),
-      });
+      if (!kpi.formula) return;
+      cells.set(
+        index,
+        prepareKpiCell({
+          blockId: block.id,
+          index,
+          sheet: params.sheet,
+          expr: kpi.formula,
+          bindings:
+            block.kpiBindings?.get(index) ??
+            bindBlockTables(block.id, params.sheet, kpi.formula, params.tables),
+          nonce: params.nonce,
+          formulaValues: params.formulaValues,
+        }),
+      );
     });
-    block.aggregates = aggregates;
+    block.kpiCells = cells;
   }
 }
 
-/** The cell a KPI over a table writes: a formula, or a value when the table has no body range. */
-function aggregateCell(
+/** The bound table behind each table a KPI formula reads. */
+export function bindBlockTables(
   blockId: string,
-  aggregate: BlockAggregate,
-  computed: BlockAggregateValue | undefined,
-  sources: BlockSources,
-): CellData {
-  const { source, columnIndex } = sources.locate(blockId, aggregate);
-  const fn = AGGREGATE_FUNCTIONS[aggregate.aggregate];
-  const stored = computed?.store ? (computed.error ?? computed.value) : undefined;
-  if (source.excelTableName) {
-    const ref = `${source.excelTableName}[${escapeStructuredReferenceHeader(source.columns[columnIndex]!.headerLabel)}]`;
-    const formula =
-      aggregate.aggregate === "average" && source.rowCount === 0
-        ? `IFERROR(AVERAGE(${ref}),"")`
-        : `${fn}(${ref})`;
-    return formulaCell(formula, stored);
-  }
-  if (source.rowCount === 0) return emptyReportValue(aggregate.aggregate);
-  const location = source.location;
-  if (!location) {
-    throw new Error(
-      `Block "${blockId}": table "${source.sheet}/${source.table}" was not laid out.`,
-    );
-  }
-  const column = location.columnOffset + columnIndex;
-  const range = (first: number, last: number) =>
-    qualifySheetRange(
-      location.worksheetName,
-      absoluteCellRef(location.bodyRow + first, column),
-      absoluteCellRef(location.bodyRow + last, column),
-    );
-  if (source.recordRanges) {
-    return formulaCell(
-      groupedAggregateFormula(
-        blockId,
-        aggregate,
-        source.recordRanges.map(([start, end]) => range(start - 1, end - 1)),
-        range(0, source.rowCount - 1),
-      ),
-      stored,
-    );
-  }
-  return formulaCell(`${fn}(${range(0, source.rowCount - 1)})`, stored);
-}
-
-/** Excel rejects a function call with more arguments than this. */
-const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
-/** Excel rejects formula text longer than this. */
-const EXCEL_MAX_FORMULA_CHARACTERS = 8_192;
-/** `SUBTOTAL()` codes that skip the subtotal rows' own `SUBTOTAL()` cells. */
-const SUBTOTAL_CODES: Partial<Record<BlockAggregateName, number>> = {
-  sum: 9,
-  average: 1,
-  min: 5,
-  max: 4,
-};
-
-/**
- * A KPI over a table that groups its rows reads its record ranges only, so the label and subtotal
- * rows are not counted: `SUM('S'!$E$8:$E$9,'S'!$E$12:$E$13)`. Past 255 ranges the calls nest. When
- * that is longer than Excel's 8,192 characters, sums, averages, minimums and maximums fall back to
- * `SUBTOTAL()` over the body, which skips the subtotal cells; a count has no such fallback.
- */
-function groupedAggregateFormula(
-  blockId: string,
-  aggregate: BlockAggregate,
-  areas: string[],
-  body: string,
-) {
-  const nest = (outer: string, inner: string, parts: string[]): string => {
-    if (parts.length <= EXCEL_MAX_FUNCTION_ARGUMENTS) return `${inner}(${parts.join(",")})`;
-    const groups: string[] = [];
-    for (let start = 0; start < parts.length; start += EXCEL_MAX_FUNCTION_ARGUMENTS) {
-      groups.push(
-        `${inner}(${parts.slice(start, start + EXCEL_MAX_FUNCTION_ARGUMENTS).join(",")})`,
+  currentSheet: string,
+  expr: FormulaExpr<string, string>,
+  tables: BlockTableLookup | undefined,
+): Map<string, BoundTable> {
+  const bindings = new Map<string, BoundTable>();
+  for (const name of blockFormulaTables(expr)) {
+    const { sheet, table } = parseBlockTableName(name);
+    const bound = tables?.(sheet, table);
+    if (!bound) {
+      throw new Error(
+        `Block "${blockId}": ${describeBlockTable(name, currentSheet)} is not a table of the workbook. Declare the table before the block.`,
       );
     }
-    return nest(outer, outer, groups);
-  };
-  const formula = (() => {
-    switch (aggregate.aggregate) {
-      case "sum":
-        return nest("SUM", "SUM", areas);
-      case "min":
-        return nest("MIN", "MIN", areas);
-      case "max":
-        return nest("MAX", "MAX", areas);
-      case "count":
-        return nest("SUM", "COUNTA", areas);
-      case "average":
-        return areas.length <= EXCEL_MAX_FUNCTION_ARGUMENTS
-          ? `AVERAGE(${areas.join(",")})`
-          : `${nest("SUM", "SUM", areas)}/${nest("SUM", "COUNT", areas)}`;
-    }
-  })();
-  if (formula.length <= EXCEL_MAX_FORMULA_CHARACTERS) return formula;
-  const code = SUBTOTAL_CODES[aggregate.aggregate];
-  if (code === undefined) {
-    throw new Error(
-      `Block "${blockId}": count() over "${aggregate.source.sheet}/${aggregate.source.table}" would read ${areas.length.toLocaleString("en-US")} record ranges between its groups, a formula longer than Excel's 8,192 characters. Count a column of a table without groupBy, or use a static value.`,
-    );
+    bindings.set(name, bound);
   }
-  return `SUBTOTAL(${code},${body})`;
+  return bindings;
+}
+
+/** The formula and stored value of one KPI. Range placeholders are filled when the sheet is written. */
+function prepareKpiCell(params: {
+  blockId: string;
+  index: number;
+  sheet: string;
+  expr: FormulaExpr<string, string>;
+  bindings: ReadonlyMap<string, BoundTable>;
+  nonce: string;
+  formulaValues?: WorkbookFormulaValues;
+}): BlockKpiCell {
+  const resolver = createFormulaTableResolver({
+    bindings: params.bindings,
+    uses: [...params.bindings.keys()],
+    nonce: params.nonce,
+    describe: (name) => describeBlockTable(name, params.sheet),
+  });
+  let formula: string;
+  try {
+    formula = serializeFormulaExpr(
+      params.expr,
+      [],
+      0,
+      "report",
+      undefined,
+      undefined,
+      undefined,
+      resolver,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "CrossTableError") {
+      throw new Error(`Block "${params.blockId}": kpis[${params.index}]: ${error.message}`, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+  const value = evaluateSummaryFormulaExpr(params.expr, createFormulaRangeStats(), {
+    tables: resolver.evaluator,
+  });
+  return {
+    formula,
+    value: value instanceof FormulaError ? undefined : value,
+    ...(value instanceof FormulaError ? { error: value } : {}),
+    // Stored when every table it reads stores formula values.
+    store: [...params.bindings.values()].every((table) =>
+      storesFormulaValues(params.formulaValues, table.kind),
+    ),
+  };
+}
+
+/** The cell a KPI formula writes, its report-table ranges filled in by `resolve`. */
+function kpiFormulaCell(cell: BlockKpiCell | undefined, resolve: (formula: string) => string) {
+  if (!cell) return null;
+  const stored = cell.store ? (cell.error ?? cell.value) : undefined;
+  return formulaCell(resolve(cell.formula), stored);
 }
 
 /** Cells, merges, row heights, column widths and logos of a sheet's blocks, at their sheet positions. */
@@ -280,7 +172,8 @@ const LOGO_PADDING_PX = 4;
 
 export function renderSheetBlocks(params: {
   blocks: readonly PositionedBlock[];
-  sources: BlockSources;
+  /** Fills the range placeholders of KPI formulas, once every table is placed. */
+  resolveFormula?: (formula: string) => string;
   styles: StylesCollector;
   sharedStrings: SharedStringsCollector;
   textOverflow?: TextOverflowPolicy;
@@ -345,8 +238,19 @@ export function renderSheetBlocks(params: {
         }
         case "kpiValue": {
           const kpi = block.kpis[cell.index]!;
-          value = isBlockAggregate(kpi.value)
-            ? aggregateCell(block.id, kpi.value, block.aggregates?.get(cell.index), params.sources)
+          value = kpi.formula
+            ? kpiFormulaCell(block.kpiCells?.get(cell.index), (formula) => {
+                try {
+                  return params.resolveFormula ? params.resolveFormula(formula) : formula;
+                } catch (error) {
+                  if (error instanceof Error && error.name === "CrossTableError") {
+                    throw new Error(`Block "${block.id}": kpis[${cell.index}]: ${error.message}`, {
+                      cause: error,
+                    });
+                  }
+                  throw error;
+                }
+              })
             : kpi.value;
           style = deepMerge<CellStyle>(
             style,

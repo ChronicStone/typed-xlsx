@@ -74,7 +74,7 @@ import {
   writeRowGroupSubtotalCells,
 } from "../row-groups/write";
 import { resolveSummaryValue } from "../workbook/internal/summaries";
-import { BlockSources, renderSheetBlocks } from "../block/render";
+import { renderSheetBlocks } from "../block/render";
 import {
   assertSubRowGroupsOwnTheirRows,
   layoutSheet,
@@ -114,7 +114,6 @@ export function serializeWorksheet(
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
   sparklines?: BufferedFeatures["sparklines"],
-  blockSources: BlockSources = new BlockSources(),
   /** Fills the placeholders of formulas that read report tables (cross-table formulas). */
   resolveTables: (formula: string, limit?: "validation") => string = (formula) => formula,
 ) {
@@ -139,7 +138,7 @@ export function serializeWorksheet(
   );
   const renderedBlocks = renderSheetBlocks({
     blocks: sheetLayout.blocks,
-    sources: blockSources,
+    resolveFormula: (formula) => resolveTables(formula),
     styles,
     sharedStrings,
     textOverflow,

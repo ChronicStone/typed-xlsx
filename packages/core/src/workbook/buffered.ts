@@ -34,14 +34,14 @@ import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import { layoutSheet } from "./internal/layout";
-import { BlockSources, prepareSheetBlocks } from "../block/render";
+import { prepareSheetBlocks } from "../block/render";
 import {
   createFormulaRangeStats,
   stepFormulaRangeStats,
   type FormulaRangeStats,
 } from "../formula/evaluate";
 import { planBlock, type BlockPlan } from "../block/plan";
-import { createBlockRefs } from "../block/refs";
+import { createBlockFormulaFunctions, createBlockRefs } from "../block/refs";
 import type { BlockRefs, BlockSpec } from "../block/types";
 import {
   assertSheetFitsExcel,
@@ -329,61 +329,30 @@ function planTable<
   };
 }
 
-/** Every table of the workbook as a KPI source, its cells folded on demand. */
-function bufferedBlockSources(sheets: readonly BufferedSheetPlan[]) {
-  const sources = new BlockSources();
-  for (const sheet of sheets) {
-    sources.addSheet(sheet.name);
-    for (const table of sheet.tables) {
-      const folded = new Map<number, FormulaRangeStats>();
-      sources.add({
-        sheet: sheet.name,
-        table: table.id,
-        kind: table.excelTable ? "excel-table" : "report",
-        columns: table.planner.columns.map((column, index) => ({
-          id: column.id,
-          headerLabel: table.excelTable?.totalsRowColumns[index]?.headerLabel ?? column.headerLabel,
-        })),
-        rowCount: table.planner.rows.length,
-        ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
-        ...(table.rowGroups ? { recordRanges: recordRowRanges(table.planner.rows) } : {}),
-        stats(columnIndex) {
-          let stats = folded.get(columnIndex);
-          if (!stats) {
-            stats = createFormulaRangeStats();
-            for (const row of table.planner.rows) {
-              // Label and subtotal rows of a grouped table are not records.
-              if (row.group) continue;
-              stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
-            }
-            folded.set(columnIndex, stats);
-          }
-          return stats;
-        },
-      });
-    }
-  }
-  return sources;
-}
-
-/** Gives every block its KPI values and theme styles, and returns the tables KPIs read. */
+/** Gives every block its KPI formulas and theme styles. Returns whether a KPI reads a table. */
 function prepareBufferedBlocks(
   sheets: readonly BufferedSheetPlan[],
+  crossTables: BufferedCrossTables,
   formulaValues: WorkbookFormulaValues | undefined,
 ) {
-  const sources = bufferedBlockSources(sheets);
+  let readsTables = false;
   for (const sheet of sheets) {
     if (!sheet.blocks?.length) continue;
     prepareSheetBlocks({
+      sheet: sheet.name,
       blocks: sheet.blocks,
       tableThemes: new Map(sheet.tables.map((table) => [table.id, table.theme])),
       firstTableTheme: sheet.tables[0]?.theme,
       rightToLeft: sheet.view?.rightToLeft,
-      sources,
+      tables: (sheetName, table) => {
+        readsTables = true;
+        return crossTables.find(sheetName, table);
+      },
+      nonce: crossTables.nonce,
       formulaValues,
     });
   }
-  return sources;
+  return readsTables;
 }
 
 /** Orders a grouped table's records and lists its label and subtotal rows. */
@@ -550,6 +519,20 @@ class BufferedCrossTables {
     this.placed.set(key, table);
   }
 
+  /** The table `id` of sheet `sheet`, for a block KPI; `undefined` when there is none. */
+  find(sheet: string, id: string): BoundTable | undefined {
+    if ((this.sheetCounts.get(sheet) ?? 0) > 1) {
+      throw new Error(
+        `Sheet '${sheet}' is declared more than once, so a block KPI cannot tell which of them it reads.`,
+      );
+    }
+    const found = this.byName.get(`${sheet}\u0000${id}`) ?? [];
+    if (found.length > 1) {
+      throw new Error(`Sheet '${sheet}' has several tables with id '${id}'.`);
+    }
+    return found[0];
+  }
+
   bind(reader: string, sources: Record<string, unknown>): TableBindings {
     const bindings = new Map<string, BoundTable>();
     for (const [name, value] of Object.entries(sources)) {
@@ -642,7 +625,13 @@ class BufferedSheetBuilder {
     return this;
   }
 
-  block(id: string, build: (args: { refs: BlockRefs<any, string> }) => BlockSpec) {
+  block(
+    id: string,
+    build: (args: {
+      refs: BlockRefs<any, string>;
+      fx: ReturnType<typeof createBlockFormulaFunctions>;
+    }) => BlockSpec,
+  ) {
     if (typeof build !== "function") {
       throw new Error(
         `Block "${id}": pass a callback that returns the block, such as () => ({ title: "Sales" }).`,
@@ -651,7 +640,7 @@ class BufferedSheetBuilder {
     this.blocks.push(
       planBlock({
         id,
-        spec: build({ refs: createBlockRefs(this.name) }),
+        spec: build({ refs: createBlockRefs(this.name), fx: createBlockFormulaFunctions() }),
         sheet: this.name,
         declared: new Set([
           ...this.tables.map((table) => table.id),
@@ -781,10 +770,11 @@ export class BufferedWorkbookBuilder {
       plan: sheet.build(crossTables),
     }));
     const sheets = orderSheetTabs(built).map((sheet) => sheet.plan);
-    const readsTables = sheets.some((sheet) => sheet.tables.some((table) => table.crossTables));
-    const blockSources = sheets.some((sheet) => sheet.blocks?.length)
-      ? prepareBufferedBlocks(sheets, this.formulaValues)
-      : undefined;
+    const blocksReadTables = sheets.some((sheet) => sheet.blocks?.length)
+      ? prepareBufferedBlocks(sheets, crossTables, this.formulaValues)
+      : false;
+    const readsTables =
+      blocksReadTables || sheets.some((sheet) => sheet.tables.some((table) => table.crossTables));
     const excelTables: BufferedExcelTablePart[] = [];
     const tableNames = createExcelTableNameRegistry();
 
@@ -807,7 +797,6 @@ export class BufferedWorkbookBuilder {
       protection: this.protection,
       textOverflow: this.textOverflow,
       ...(this.properties ? { properties: this.properties } : {}),
-      ...(blockSources ? { blockSources } : {}),
       features: this.features,
       ...(readsTables
         ? { crossTables: { nonce: crossTables.nonce, tables: crossTables.placed } }

@@ -180,14 +180,31 @@ function groupedAggregate(location: BoundTableLocation, col: number, name: strin
     return from === to ? `${sheet}!${from}` : `${sheet}!${from}:${to}`;
   });
   if (areas.length === 0) return emptyRangeResult(name);
-  const formula = `${name}(${areas.join(",")})`;
-  if (areas.length <= EXCEL_MAX_FUNCTION_ARGUMENTS && formula.length <= EXCEL_MAX_FORMULA_LENGTH) {
-    return formula;
-  }
+  // Past 255 arguments the calls nest: SUM, MIN and MAX of their own results; counts as the SUM
+  // of the counts; AVERAGE as the nested SUM over the nested COUNT.
+  const nest = (outer: string, inner: string, parts: string[]): string => {
+    if (parts.length <= EXCEL_MAX_FUNCTION_ARGUMENTS) return `${inner}(${parts.join(",")})`;
+    const groups: string[] = [];
+    for (let start = 0; start < parts.length; start += EXCEL_MAX_FUNCTION_ARGUMENTS) {
+      groups.push(
+        `${inner}(${parts.slice(start, start + EXCEL_MAX_FUNCTION_ARGUMENTS).join(",")})`,
+      );
+    }
+    return nest(outer, outer, groups);
+  };
+  const formula =
+    name === "SUM" || name === "MIN" || name === "MAX"
+      ? nest(name, name, areas)
+      : name === "COUNT" || name === "COUNTA"
+        ? nest("SUM", name, areas)
+        : areas.length <= EXCEL_MAX_FUNCTION_ARGUMENTS
+          ? `${name}(${areas.join(",")})`
+          : `${nest("SUM", "SUM", areas)}/${nest("SUM", "COUNT", areas)}`;
+  if (formula.length <= EXCEL_MAX_FORMULA_LENGTH) return formula;
   const code = GROUPED_AGGREGATES[name];
   if (code === undefined) {
     throw new CrossTableError(
-      `it calls ${name}() over a column of a table that groups its rows into ${areas.length.toLocaleString("en-US")} record ranges, too many for one formula. Use count(), which skips the subtotal rows, or read a table without groupBy.`,
+      `it calls ${name}() over a column of a table that groups its rows into ${areas.length.toLocaleString("en-US")} record ranges, a formula longer than Excel's 8,192 characters. Use count() on a number column, which can skip the subtotal rows, or read a table without groupBy.`,
     );
   }
   const body = `${sheet}!${absolute(location.bodyRow, col)}:${absolute(location.bodyRow + location.bodyRowCount - 1, col)}`;
@@ -314,10 +331,15 @@ export interface FormulaTableEvaluator {
   ): TableResult;
 }
 
+/** How a table read is written in messages: `tables.rates` for a schema formula. */
+export type DescribeTable = (name: string) => string;
+const describeSchemaTable: DescribeTable = (name) => `tables.${name}`;
+
 function resolveBound(
   bindings: TableBindings,
   uses: readonly string[],
   expr: FormulaTableRangeExpr,
+  describe: DescribeTable = describeSchemaTable,
 ) {
   const table = bindings.get(expr.table);
   if (!table) {
@@ -333,7 +355,7 @@ function resolveBound(
   const columnIndex = table.columns.findIndex((column) => column.id === expr.columnId);
   if (columnIndex < 0) {
     throw new CrossTableError(
-      `it reads column '${expr.columnId}' of tables.${expr.table}, but ${table.label} has no such column. Its columns: ${table.columns.map((column) => column.id).join(", ")}.`,
+      `it reads column '${expr.columnId}' of ${describe(expr.table)}, but ${table.label} has no such column. Its columns: ${table.columns.map((column) => column.id).join(", ")}.`,
     );
   }
   const column = table.columns[columnIndex]!;
@@ -345,8 +367,8 @@ function resolveBound(
     ) {
       throw new CrossTableError(
         table.kind === "excel-table"
-          ? `it reads tables.${expr.table}.summary("${expr.columnId}"${expr.summary > 0 ? `, ${expr.summary}` : ""}), but ${table.label} is a native Excel table${column.hasTotals ? " with a single totals row: use index 0" : ` with no totals row cell for '${expr.columnId}'. Give the column a totalsRow and the table totalsRow: true`}.`
-          : `it reads tables.${expr.table}.summary("${expr.columnId}", ${expr.summary}), but column '${expr.columnId}' of ${table.label} has ${column.summaryCount === 0 ? "no summary" : `${column.summaryCount} summary row${column.summaryCount > 1 ? "s" : ""} (indexes from 0)`}.`,
+          ? `it reads ${describe(expr.table)}.summary("${expr.columnId}"${expr.summary > 0 ? `, ${expr.summary}` : ""}), but ${table.label} is a native Excel table${column.hasTotals ? " with a single totals row: use index 0" : ` with no totals row cell for '${expr.columnId}'. Give the column a totalsRow and the table totalsRow: true`}.`
+          : `it reads ${describe(expr.table)}.summary("${expr.columnId}", ${expr.summary}), but column '${expr.columnId}' of ${table.label} has ${column.summaryCount === 0 ? "no summary" : `${column.summaryCount} summary row${column.summaryCount > 1 ? "s" : ""} (indexes from 0)`}.`,
       );
     }
   }
@@ -358,27 +380,30 @@ export function createFormulaTableResolver(params: {
   bindings: TableBindings;
   uses: readonly string[];
   nonce: string;
+  /** How a table read is written in messages; `tables.<name>` by default. */
+  describe?: DescribeTable;
 }): FormulaTableResolver {
   const { bindings, uses, nonce } = params;
+  const describe = params.describe ?? describeSchemaTable;
   const isEmptyReportRange = (expr: FormulaExpr<string, string>) => {
     if (expr.kind !== "table-range" || expr.summary !== undefined) return false;
-    const { table } = resolveBound(bindings, uses, expr);
+    const { table } = resolveBound(bindings, uses, expr, describe);
     return table.kind === "report" && table.rowCount() === 0;
   };
 
   const groupedData = (expr: FormulaExpr<string, string>) => {
     if (expr.kind !== "table-range" || expr.summary !== undefined) return undefined;
-    const bound = resolveBound(bindings, uses, expr);
+    const bound = resolveBound(bindings, uses, expr, describe);
     return bound.table.grouped ? { ...bound, expr } : undefined;
   };
   const groupedError = (expr: FormulaTableRangeExpr, table: BoundTable, use: string) =>
     new CrossTableError(
-      `${use} reads tables.${expr.table}.column("${expr.columnId}"), but ${table.label} groups its rows (groupBy): Excel would read its group label and subtotal rows too. sum(), average(), min(), max(), count() and countA() skip them; for this one, read a table without groupBy.`,
+      `${use} reads ${describe(expr.table)}.column("${expr.columnId}"), but ${table.label} groups its rows (groupBy): Excel would read its group label and subtotal rows too. sum(), average(), min(), max(), count() and countA() skip them; for this one, read a table without groupBy.`,
     );
 
   return {
     range(expr, a1 = false) {
-      const { table, columnIndex, column } = resolveBound(bindings, uses, expr);
+      const { table, columnIndex, column } = resolveBound(bindings, uses, expr, describe);
       if (table.grouped && expr.summary === undefined) {
         throw groupedError(expr, table, a1 ? "a validation list" : "the formula");
       }
@@ -407,16 +432,16 @@ export function createFormulaTableResolver(params: {
     },
     evaluator: {
       rangeStats(expr) {
-        const { table, columnIndex } = resolveBound(bindings, uses, expr);
+        const { table, columnIndex } = resolveBound(bindings, uses, expr, describe);
         return table.data.stats(columnIndex);
       },
       summaryCell(expr) {
-        const { table, columnIndex } = resolveBound(bindings, uses, expr);
+        const { table, columnIndex } = resolveBound(bindings, uses, expr, describe);
         return table.data.summary(columnIndex, expr.summary ?? 0);
       },
       lookup(take, where, value) {
-        const taken = resolveBound(bindings, uses, take);
-        const found = resolveBound(bindings, uses, where);
+        const taken = resolveBound(bindings, uses, take, describe);
+        const found = resolveBound(bindings, uses, where, describe);
         if (taken.table !== found.table) return UNKNOWN_RESULT;
         if (taken.table.kind === "report" && taken.table.rowCount() === 0) {
           return new FormulaError("#N/A");
@@ -425,8 +450,8 @@ export function createFormulaTableResolver(params: {
         return index ? index.find(value) : UNKNOWN_RESULT;
       },
       criteria(name, where, criteria, values) {
-        const found = resolveBound(bindings, uses, where);
-        const summed = values ? resolveBound(bindings, uses, values) : found;
+        const found = resolveBound(bindings, uses, where, describe);
+        const summed = values ? resolveBound(bindings, uses, values, describe) : found;
         if (summed.table !== found.table) return UNKNOWN_RESULT;
         const index = found.table.data.criteria(found.columnIndex, summed.columnIndex);
         return index ? index.compute(name, criteria) : UNKNOWN_RESULT;
@@ -450,6 +475,7 @@ export function collectTableNeeds(
   exprs: readonly FormulaExpr<string, string>[],
   bindings: TableBindings,
   uses: readonly string[],
+  describe: DescribeTable = describeSchemaTable,
 ): Map<BoundTable, TableNeeds> {
   const needs = new Map<BoundTable, TableNeeds>();
   const needsOf = (table: BoundTable) => {
@@ -468,10 +494,10 @@ export function collectTableNeeds(
     }
     if (expr.kind !== "function") {
       if (expr.kind === "table-range" && expr.summary === undefined) {
-        const { table, columnIndex } = resolveBound(bindings, uses, expr);
+        const { table, columnIndex } = resolveBound(bindings, uses, expr, describe);
         needsOf(table).stats.add(columnIndex);
       } else if (expr.kind === "table-range") {
-        resolveBound(bindings, uses, expr);
+        resolveBound(bindings, uses, expr, describe);
       }
       return;
     }
@@ -479,8 +505,8 @@ export function collectTableNeeds(
     if (expr.name === "INDEX" && first?.kind === "table-range" && second?.kind === "function") {
       const where = second.args[1];
       if (second.name === "MATCH" && where?.kind === "table-range") {
-        const take = resolveBound(bindings, uses, first);
-        const found = resolveBound(bindings, uses, where);
+        const take = resolveBound(bindings, uses, first, describe);
+        const found = resolveBound(bindings, uses, where, describe);
         if (take.table === found.table) {
           needsOf(take.table).lookups.add(`${found.columnIndex}:${take.columnIndex}`);
         }
@@ -492,8 +518,9 @@ export function collectTableNeeds(
       (expr.name === "COUNTIF" || expr.name === "SUMIF" || expr.name === "AVERAGEIF") &&
       first?.kind === "table-range"
     ) {
-      const found = resolveBound(bindings, uses, first);
-      const values = third?.kind === "table-range" ? resolveBound(bindings, uses, third) : found;
+      const found = resolveBound(bindings, uses, first, describe);
+      const values =
+        third?.kind === "table-range" ? resolveBound(bindings, uses, third, describe) : found;
       if (values.table === found.table) {
         needsOf(found.table).criteria.add(`${found.columnIndex}:${values.columnIndex}`);
       }

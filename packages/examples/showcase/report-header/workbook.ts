@@ -32,7 +32,7 @@ export function buildReportHeader() {
           ],
           kpis: [
             { label: "Open amount", value: invoices.column("open").sum(), format: "#,##0" },
-            { label: "Invoices", value: invoices.column("invoice").count() },
+            { label: "Invoices", value: invoices.column("invoice").countA() },
             {
               label: "Average days late",
               value: invoices.column("daysOverdue").average(),

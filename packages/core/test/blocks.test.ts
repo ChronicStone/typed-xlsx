@@ -9,7 +9,7 @@ import {
 } from "../src";
 import * as core from "../src/core";
 import { readStream, unzipWorkbookEntries } from "./support/xlsx";
-import { libreOfficeCsvRows, SOFFICE } from "./support/libreoffice";
+import { libreOfficeCsvRows, libreOfficeFormulaValues, SOFFICE } from "./support/libreoffice";
 
 type Invoice = { id: string; customer: string; total: number; issuedAt: Date };
 
@@ -391,7 +391,7 @@ describe("sheet blocks: KPI formulas and stored values", () => {
           place: { above: "invoices" },
           kpis: [
             { label: "Total", value: refs.table("invoices").column("total").sum() },
-            { label: "Count", value: refs.table("invoices").column("customer").count() },
+            { label: "Count", value: refs.table("invoices").column("customer").countA() },
             { label: "Avg", value: refs.table("invoices").column("total").average() },
             { label: "Min", value: refs.table("invoices").column("total").min() },
             { label: "Max", value: refs.table("invoices").column("total").max() },
@@ -437,12 +437,15 @@ describe("sheet blocks: KPI formulas and stored values", () => {
         }))
         .toUint8ArraySync(),
     );
-    expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM(Invoices[Total])", value: "400" });
+    expect(sheet.cells.get("A2")).toMatchObject({
+      formula: "SUM(Invoices[[Total]])",
+      value: "400",
+    });
     // The Excel table starts below the block and the gap row.
     expect(sheet.entries.get("xl/tables/table1.xml")).toContain('ref="A4:B7"');
   });
 
-  it("writes values instead of formulas over a report table without rows", () => {
+  it("writes Excel's result for nothing over a report table without rows", () => {
     const sheet = readSheet(
       createWorkbook()
         .sheet("S")
@@ -451,21 +454,23 @@ describe("sheet blocks: KPI formulas and stored values", () => {
           place: { above: "t" },
           kpis: [
             { label: "Total", value: refs.table("t").column("total").sum() },
-            { label: "Count", value: refs.table("t").column("id").count() },
+            { label: "Count", value: refs.table("t").column("id").countA() },
             { label: "Avg", value: refs.table("t").column("total").average() },
           ],
         }))
         .toUint8ArraySync(),
     );
     const values = ["A2", "B2", "C2"].map((ref) => sheet.cells.get(ref));
+    // No range to point at: the formula is the result Excel gives over nothing, as in schema
+    // formulas that read an empty table.
     expect(values.map((cell) => [cell?.formula, cell?.value])).toEqual([
-      [undefined, "0"],
-      [undefined, "0"],
-      [undefined, undefined],
+      ["0", "0"],
+      ["0", "0"],
+      ["#DIV/0!", "#DIV/0!"],
     ]);
   });
 
-  it("keeps the formula over an empty Excel table, with a blank average", () => {
+  it("keeps the formula over an empty Excel table", () => {
     const sheet = readSheet(
       createWorkbook()
         .sheet("S")
@@ -479,8 +484,9 @@ describe("sheet blocks: KPI formulas and stored values", () => {
         }))
         .toUint8ArraySync(),
     );
-    expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM(Empty[Total])", value: "0" });
-    expect(sheet.cells.get("B2")).toMatchObject({ formula: 'IFERROR(AVERAGE(Empty[Total]),"")' });
+    expect(sheet.cells.get("A2")).toMatchObject({ formula: "SUM(Empty[[Total]])", value: "0" });
+    // AVERAGE over the table's one blank row, as in a schema formula: #DIV/0! in Excel.
+    expect(sheet.cells.get("B2")).toMatchObject({ formula: "AVERAGE(Empty[[Total]])" });
   });
 
   it('stores no value over a report table with formulaValues: "excel-table"', () => {
@@ -607,7 +613,7 @@ describe("sheet blocks: errors", () => {
       kpis: [{ label: "x", value: refs.table("t").column("total").sum() }],
     }));
     expect(() => book.toUint8ArraySync()).toThrow(
-      'Block "b": column "total" is not rendered in table "S/t". Rendered columns: id, customer, issuedAt.',
+      `Block "b": kpis[0]: it reads column 'total' of refs.table("t"), but table 't' on sheet 'S' has no such column. Its columns: id, customer, issuedAt.`,
     );
   });
 
@@ -650,7 +656,7 @@ describe("sheet blocks: streaming", () => {
         title: "Sales",
         kpis: [
           { label: "Total", value: table.column("total").sum() },
-          { label: "Count", value: table.column("id").count() },
+          { label: "Count", value: table.column("id").countA() },
         ],
       });
       await table.commit({ rows });
@@ -721,7 +727,9 @@ describe("sheet blocks: streaming", () => {
     const table = await sheet.table("t", { schema: invoices, select: { exclude: ["total"] } });
     expect(() =>
       sheet.block("b", { kpis: [{ label: "x", value: (table as any).column("total").sum() }] }),
-    ).toThrow('Block "b": column "total" is not rendered in table "t".');
+    ).toThrow(
+      `Block "b": kpis[0]: it reads column 'total' of refs.table("t"), but table 't' on sheet 'S' has no such column.`,
+    );
     await workbook.dispose();
   });
 });
@@ -751,7 +759,7 @@ describe.skipIf(!SOFFICE)("sheet blocks recalculated by LibreOffice", () => {
         place: { above: "invoices" },
         kpis: [
           { label: "Total", value: refs.table("invoices").column("total").sum() },
-          { label: "Count", value: refs.table("invoices").column("customer").count() },
+          { label: "Count", value: refs.table("invoices").column("customer").countA() },
           { label: "Min", value: refs.table("invoices").column("total").min() },
           { label: "Max", value: refs.table("invoices").column("total").max() },
         ],
@@ -763,5 +771,102 @@ describe.skipIf(!SOFFICE)("sheet blocks recalculated by LibreOffice", () => {
       Number((quoted ?? plain)!.replace(",", ".")),
     );
     expect(values.slice(0, 4)).toEqual([400, 3, 49.5, 250.5]);
+  });
+});
+
+describe("sheet blocks: KPI values are formulas over the tables", () => {
+  type Sale = { region: string; product: string; revenue: number; orders: number };
+  const sales = createExcelSchema<Sale>()
+    .column("region", { accessor: "region" })
+    .column("product", { accessor: "product" })
+    .column("revenue", { accessor: "revenue", summary: (s) => [s.formula("sum")] })
+    .column("orders", { accessor: "orders", summary: (s) => [s.formula("sum")] })
+    .build();
+  // Sorted by region, as a stream needs them.
+  const saleRows: Sale[] = [
+    { region: "N", product: "a", revenue: 100, orders: 4 },
+    { region: "N", product: "b", revenue: 50, orders: 1 },
+    { region: "S", product: "a", revenue: 30, orders: 5 },
+  ];
+  const groupBy = [{ column: "region", subtotals: true }] as const;
+
+  function buffered(grouped: boolean) {
+    return createWorkbook()
+      .sheet("S")
+      .table("t", { schema: sales, rows: saleRows, ...(grouped ? { groupBy: [...groupBy] } : {}) })
+      .block("head", ({ refs, fx }) => ({
+        place: { above: "t" },
+        kpis: [
+          // COUNT counts numbers, COUNTA cells that are not empty, as in schema formulas.
+          { label: "Count", value: refs.table("t").column("product").count() },
+          { label: "Lines", value: refs.table("t").column("product").countA() },
+          {
+            label: "Per order",
+            value: fx.safeDiv(
+              refs.table("t").column("revenue").sum(),
+              refs.table("t").column("orders").sum(),
+            ),
+          },
+          { label: "Rounded", value: refs.table("t").column("revenue").average().round(1) },
+        ],
+      }))
+      .toUint8ArraySync();
+  }
+
+  async function streamed() {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: sales, groupBy: [...groupBy] });
+    sheet.block("head", {
+      place: { above: "t" },
+      kpis: [
+        { label: "Count", value: table.column("product").count() },
+        { label: "Lines", value: table.column("product").countA() },
+        {
+          label: "Per order",
+          value: table.column("revenue").sum().div(table.column("orders").sum()),
+        },
+        { label: "Rounded", value: table.column("revenue").average().round(1) },
+      ],
+    });
+    await table.commit({ rows: saleRows });
+    return readStream(workbook.toReadableStream());
+  }
+
+  const formulaAndValue = (sheet: ReturnType<typeof readSheet>, ref: string) => [
+    sheet.cells.get(ref)?.formula,
+    sheet.cells.get(ref)?.value,
+  ];
+
+  it("writes count() as COUNT, countA() as COUNTA, and a ratio, with stored values", () => {
+    const sheet = readSheet(buffered(false));
+    expect(["A2", "B2", "C2", "D2"].map((ref) => formulaAndValue(sheet, ref))).toEqual([
+      ["COUNT('S'!$B$5:$B$7)", "0"],
+      ["COUNTA('S'!$B$5:$B$7)", "3"],
+      ["IF((SUM('S'!$D$5:$D$7)&lt;&gt;0),(SUM('S'!$C$5:$C$7)/SUM('S'!$D$5:$D$7)),0)", "18"],
+      ["ROUND(AVERAGE('S'!$C$5:$C$7),1)", "60"],
+    ]);
+  });
+
+  it.each([
+    ["buffered", async () => buffered(true)],
+    ["stream", streamed],
+  ] as const)("reads a grouped table's records only (%s)", async (_, build) => {
+    const sheet = readSheet(await build());
+    // Header row 4, N label 5, records 6-7, N subtotal 8, S label 9, record 10, S subtotal 11.
+    const records = (column: string) => `'S'!$${column}$6:$${column}$7,'S'!$${column}$10`;
+    expect(formulaAndValue(sheet, "B2")).toEqual([`COUNTA(${records("B")})`, "3"]);
+    expect(sheet.cells.get("C2")?.value).toBe("18");
+    expect(sheet.cells.get("C2")?.formula).toContain(`SUM(${records("C")})`);
+  });
+
+  it.skipIf(!SOFFICE)("stores what LibreOffice computes", { timeout: 120_000 }, () => {
+    for (const bytes of [buffered(false), buffered(true)]) {
+      const computed = libreOfficeFormulaValues(bytes);
+      const stored = readSheet(bytes);
+      for (const ref of ["A2", "B2", "C2", "D2"]) {
+        expect(Number(computed.get(`S!${ref}`)), ref).toBe(Number(stored.cells.get(ref)?.value));
+      }
+    }
   });
 });

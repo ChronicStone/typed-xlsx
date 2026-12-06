@@ -74,8 +74,8 @@ import type {
   BlockTable,
   CheckedBlockSpec,
 } from "./block/types";
-import { createBlockColumn } from "./block/refs";
-import { STREAM_BLOCK_SOURCE, type StreamBlockSource } from "./block/stream-source";
+import { blockTableName } from "./block/refs";
+import { createTable } from "./formula/tables";
 import type { PivotChartSource, PivotShape, PivotSpec } from "./pivot/types";
 import { STREAM_PIVOT_SOURCE } from "./pivot/stream-source";
 import {
@@ -1220,7 +1220,7 @@ class PublicWorkbookSheet implements WorkbookSheet<any, any> {
     return this;
   }
 
-  block(id: string, build: (args: { refs: any }) => BlockSpec): any {
+  block(id: string, build: (args: { refs: any; fx: any }) => BlockSpec): any {
     this.sheetBuilder.block(id, build);
     return this;
   }
@@ -1324,21 +1324,18 @@ class PublicWorkbook implements Workbook {
 }
 
 function createWorkbookTableStream<TRow extends object>(
-  table: { commit(batch: WorkbookCommitBatch<TRow>): Promise<void> } & StreamBlockSource,
+  table: { commit(batch: WorkbookCommitBatch<TRow>): Promise<void> },
   sheetName: string,
   tableId: string,
 ): WorkbookTableStream<TRow, any, any> {
   const chartTable = createChartTable(sheetName, tableId);
+  // KPI formulas name the table by sheet and id; `sheet.block()` finds it by that name.
+  const kpiTable = createTable(blockTableName(sheetName, tableId)) as unknown as BlockTable<any>;
   const handle: WorkbookTableStream<TRow, any, any> = {
     ...chartTable,
-    // Each aggregate links back to the table, which tallies the column once a block uses it.
-    column: (columnId: string) =>
-      Object.fromEntries(
-        Object.entries(createBlockColumn(sheetName, tableId, columnId)).map(([name, make]) => [
-          name,
-          () => Object.assign(make(), { [STREAM_BLOCK_SOURCE]: table }),
-        ]),
-      ) as never,
+    column: kpiTable.column,
+    lookup: kpiTable.lookup,
+    summary: kpiTable.summary,
     pivot: (options: never) =>
       Object.assign(chartTable.pivot(options), { [STREAM_PIVOT_SOURCE]: table }) as never,
     async commit(batch: WorkbookCommitBatch<TRow>) {

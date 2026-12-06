@@ -155,8 +155,30 @@ book()
     fields: [{ label: "Period", value: "Q1", format: "@" }],
     kpis: [
       { label: "Revenue", value: refs.table("sales").column("revenue").sum(), format: "#,##0" },
-      { label: "Months", value: refs.table("sales").column("month").count() },
+      { label: "Months", value: refs.table("sales").column("month").countA() },
       { label: "Late", value: 12 },
+    ],
+  }))
+  // A KPI is any formula over the tables, with the helpers of schema formulas.
+  .block("ratios", ({ refs, fx }) => ({
+    place: { below: "sales" },
+    kpis: [
+      {
+        label: "Revenue per order",
+        value: fx.safeDiv(
+          refs.table("sales").column("revenue").sum(),
+          refs.table("sales").column("orders").sum(),
+        ),
+      },
+      { label: "Rounded", value: refs.table("sales").column("revenue").average().round(2) },
+      { label: "Closed", value: refs.table("sales").column("closed").countIf(true) },
+      {
+        label: "January",
+        value: refs
+          .table("sales")
+          .lookup({ where: "month", is: "Jan", take: "revenue", fallback: 0 }),
+      },
+      { label: "Latest", value: refs.table("sales").column("orderedAt").max() },
     ],
   }))
   .block("note", () => ({ place: { rightOf: "head" }, subtitle: "Draft" }))
@@ -182,13 +204,13 @@ book().block("b", () => ({
 book().block("b", () => ({ place: { above: "orders" }, title: "x" }));
 
 book().block("b", ({ refs }) => ({
-  // @error refs: 'region' is not numeric, so it can only be counted
+  // @error refs: 'region' is not a number column, so sum() can't add it up
   kpis: [{ label: "x", value: refs.table("sales").column("region").sum() }],
 }));
 
 book().block("b", ({ refs }) => ({
   // @error "revenu": is not assignable to parameter of type
-  kpis: [{ label: "x", value: refs.table("sales").column("revenu").count() }],
+  kpis: [{ label: "x", value: refs.table("sales").column("revenu").sum() }],
 }));
 
 book().block("b", ({ refs }) => ({
@@ -224,7 +246,7 @@ export async function stream() {
   });
 
   workbook.sheet("Sales").block("b", {
-    // @error table: 'month' is not numeric, so it can only be counted
+    // @error table: 'month' is not a number column, so sum() can't add it up
     kpis: [{ label: "x", value: table.column("month").sum() }],
   });
 }
