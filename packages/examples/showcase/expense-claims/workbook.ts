@@ -34,10 +34,15 @@ export function buildExpenseClaims() {
             { label: "Rates", value: "ECB reference rates of 2 Nov 2026" },
           ],
           kpis: [
-            { label: "Claimed (EUR)", value: claims.column("amountEur").sum(), format: "#,##0" },
+            {
+              label: "Claimed this run (EUR)",
+              value: claims.column("amountEur").sumIf({ where: "run", is: "November" }),
+              format: "#,##0",
+            },
             { label: "Reimbursed (EUR)", value: claims.column("reimbursed").sum(), format: "#,##0" },
             { label: "Over limit", value: claims.column("status").countIf("Over limit") },
             { label: "Receipt missing", value: claims.column("status").countIf("Receipt missing") },
+            { label: "Next run", value: claims.column("status").countIf("Next run") },
           ],
         };
       })

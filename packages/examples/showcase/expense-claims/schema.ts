@@ -16,9 +16,9 @@ export const policySchema = createExcelSchema<Policy>()
 const CUTOFF = new Date(NOVEMBER_RUN.getTime() - 5 * 86_400_000);
 
 /**
- * One line per receipt. The EUR amount is converted in TypeScript; the policy limit, what is
- * reimbursed and the status are formulas over the policy sheet, so finance can change a limit
- * and see every claim update.
+ * One line per receipt. The EUR amount and the payroll run are computed in TypeScript; the policy
+ * limit, the status and what is reimbursed are formulas over the policy sheet, so finance can
+ * change a limit and see every claim update.
  */
 export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
   .uses({ policy: policySchema })
@@ -28,6 +28,11 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
     accessor: "submittedOn",
     format: "dd mmm",
     width: 10,
+  })
+  .column("run", {
+    header: "Payroll run",
+    accessor: (row) => (row.submittedOn > CUTOFF ? "December" : "November"),
+    width: 12,
   })
   .column("employeeId", { header: "Employee no.", accessor: "employeeId", width: 12 })
   .column("employee", { header: "Employee", accessor: "employee", width: 22 })
@@ -65,33 +70,44 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
     width: 12,
     style: { font: { color: "#64748B" } },
   })
-  .column("reimbursed", {
-    header: "Reimbursed",
-    formula: ({ refs, fx }) => fx.min(refs.column("amountEur"), refs.column("limit")),
-    format: eur,
-    width: 12,
-    style: { font: { bold: true } },
-    summary: (s) => [s.formula("sum")],
-  })
-  // Declared last, as it reads the columns above, and shown right after the claim number.
+  // Reads the columns above, and is shown right after the claim number.
   .column("status", {
     header: "Status",
     place: { after: "claimId" },
     formula: ({ refs, tables, fx }) =>
       fx.if(
-        fx.and(
-          tables.policy
-            .lookup({ where: "category", is: refs.column("category"), take: "needsReceipt", fallback: "No" })
-            .eq("Yes"),
-          refs.column("receipt").eq("No"),
+        refs.column("run").eq("December"),
+        "Next run",
+        fx.if(
+          fx.and(
+            tables.policy
+              .lookup({ where: "category", is: refs.column("category"), take: "needsReceipt", fallback: "No" })
+              .eq("Yes"),
+            refs.column("receipt").eq("No"),
+          ),
+          "Receipt missing",
+          fx.if(refs.column("amountEur").gt(refs.column("limit")), "Over limit", "OK"),
         ),
-        "Receipt missing",
-        fx.if(refs.column("amountEur").gt(refs.column("limit")), "Over limit", "OK"),
       ),
     width: 16,
   })
+  // Nothing is paid this month without a receipt or after the cutoff; otherwise up to the limit.
+  .column("reimbursed", {
+    header: "Reimbursed",
+    place: { after: "limit" },
+    formula: ({ refs, fx }) =>
+      fx.if(
+        fx.or(refs.column("status").eq("Receipt missing"), refs.column("status").eq("Next run")),
+        0,
+        fx.min(refs.column("amountEur"), refs.column("limit")),
+      ),
+    format: eur,
+    width: 12,
+    style: { font: { bold: true } },
+    summary: (s) => [s.formula("sum")],
+  })
   .rows({
-    // Computed at export: claims after the cutoff wait for the next run.
+    // Computed at export: claims after the cutoff are greyed, as they wait for the next run.
     style: ({ row }) =>
       row.submittedOn > CUTOFF ? { font: { italic: true, color: "#94A3B8" } } : undefined,
     // Live in Excel: the whole line turns amber or red when its status changes.

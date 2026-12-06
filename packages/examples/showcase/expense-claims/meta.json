@@ -2,9 +2,13 @@
   "id": "expense-claims",
   "domain": "finance",
   "title": "Expense Claims vs Policy",
-  "description": "November expense claims checked against the company policy: each line looks up its category's limit, caps what is reimbursed, and flags missing receipts.",
-  "developerHook": "The claims schema reads the policy table with .uses(): a lookup with a fallback, a dropdown fed by the policy, and a status column placed next to the claim number although it is declared last.",
-  "tags": ["finance", "expenses", "cross-table formulas"],
+  "description": "November expense claims checked against the company policy: each line looks up its category's limit, pays nothing without a required receipt, caps the rest at the limit, and leaves claims after the 25 Nov cutoff for the next run.",
+  "developerHook": "The claims schema reads the policy table with .uses(): a lookup with a fallback, a dropdown fed by the policy, and status and reimbursed columns placed where a reader expects them, though they are declared after the columns they read.",
+  "tags": [
+    "finance",
+    "expenses",
+    "cross-table formulas"
+  ],
   "features": [
     "lookups into another table",
     "dropdown fed by another table",
@@ -37,6 +41,6 @@
     "kind": "workflow",
     "accentClass": "artifact-accent-sky",
     "landingEyebrow": "Cross-table formulas",
-    "playgroundSummary": "58 claims in EUR, GBP and USD. Limits come from the Policy tab by lookup; change a limit there and the reimbursed amounts, statuses and row colors follow."
+    "playgroundSummary": "58 claims in EUR, GBP and USD. Limits come from the Policy tab by lookup; change a limit there and the reimbursed amounts, statuses and row colors follow. Claims after the cutoff wait for December and count for nothing this month."
   }
 }
