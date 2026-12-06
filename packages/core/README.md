@@ -71,7 +71,7 @@ Dates are written as real Excel dates with the format you give, and column width
 
 ## Formulas, totals and styles
 
-Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in JS and writes the value. Formula cells are stored without a computed value: Excel, LibreOffice, Numbers and Google Sheets calculate them when the file opens, but file previews and libraries that read stored values (pandas, openpyxl) show them empty.
+Same idea with more in it. `Total` is an Excel formula (`=(C2*D2)` in the file) and gets a SUM row under the table. If you'd rather not have formulas in the file, `s.cell()` computes the total in JS and writes the value. Each formula cell also stores the value computed at export, so file previews and libraries that read stored values (pandas, openpyxl with `data_only=True`) show the result; Excel recalculates on open either way. Formulas whose result can't be computed safely (`fx.call`, `TODAY`, `TEXT`, and a few others) are stored without a value. `createWorkbook({ formulaValues: "excel-table" })` limits stored values to Excel table formula columns and totals rows, as before 5.4.
 
 ```ts
 import { createExcelSchema, createWorkbook } from "typed-xlsx";
@@ -147,7 +147,7 @@ With `strings: "inline"`:
 |       200,000 | 3.7 s |           274 MiB |
 |       500,000 | 9.3 s |           279 MiB |
 
-With the default shared strings, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md) has the details.
+With `strings: "shared"`, 200,000 rows take 3.5 s and peak at 415 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md) has the details.
 
 ## Features
 

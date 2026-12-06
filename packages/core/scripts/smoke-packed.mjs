@@ -35,7 +35,13 @@ const packOutput = execFileSync(npm, ["pack", "--json", "--ignore-scripts"], {
   encoding: "utf8",
   stdio: ["ignore", "pipe", "inherit"],
 });
-const tarballName = JSON.parse(packOutput)[0].filename;
+const packed = JSON.parse(packOutput)[0];
+const tarballName = packed.filename;
+// npm takes the LICENSE from the package folder only.
+if (!packed.files.some((file) => file.path === "LICENSE")) {
+  throw new Error("The packed package has no LICENSE file.");
+}
+console.log("ok  LICENSE is in the package");
 const tarball = join(packageDir, tarballName);
 const workdir = mkdtempSync(join(tmpdir(), "typed-xlsx-smoke-"));
 

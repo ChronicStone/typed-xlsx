@@ -1,4 +1,4 @@
-// Copies the repository README into this package for npm, which cannot resolve
+// Copies the repository README and LICENSE into this package for npm, which cannot resolve
 // repository-relative paths: images point at raw GitHub files, links at the GitHub tree.
 // Runs on prepack, so every published version carries the current README.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,3 +15,9 @@ const readme = readFileSync(source, "utf8")
   .replace(/\]\(\.\/([^)]+)\)/g, (_, path) => `](${repo}/blob/main/${path})`);
 
 writeFileSync(target, readme);
+
+// npm only packs the LICENSE of the package folder, not the repository's.
+writeFileSync(
+  fileURLToPath(new URL("../LICENSE", import.meta.url)),
+  readFileSync(fileURLToPath(new URL("../../../LICENSE", import.meta.url)), "utf8"),
+);
