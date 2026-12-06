@@ -140,13 +140,15 @@ export interface WorkbookOptions {
    */
   properties?: WorkbookProperties;
 }
-type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any>;
-type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any>;
-type AnyExcelTableSchemaDefinition = ExcelTableSchemaDefinition<any, any, any, any, any>;
+type AnySchemaDefinition = SchemaDefinition<any, any, any, any, any, any, any, any>;
+type AnyReportSchemaDefinition = ReportSchemaDefinition<any, any, any, any, any, any, any>;
+type AnyExcelTableSchemaDefinition = ExcelTableSchemaDefinition<any, any, any, any, any, any, any>;
 type SchemaRow<TSchema extends AnySchemaDefinition> =
-  TSchema extends SchemaDefinition<infer TRow, any, any, any, any, any> ? TRow : never;
+  TSchema extends SchemaDefinition<infer TRow, any, any, any, any, any, any, any> ? TRow : never;
 type SchemaColumnIds<TSchema extends AnySchemaDefinition> =
-  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any> ? TColumnId : never;
+  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any, any, any>
+    ? TColumnId
+    : never;
 type SchemaGroupIds<TSchema extends AnySchemaDefinition> = SchemaGroupId<TSchema>;
 type SchemaDynamicIds<TSchema extends AnySchemaDefinition> = SchemaDynamicId<TSchema>;
 // A conditional rather than a plain union, so editors print the ids instead of this alias name.
@@ -226,25 +228,35 @@ type WorkbookTableTablesField<
   TBound,
 > = [keyof SchemaTablesOf<TSchema>] extends [never]
   ? unknown
-  : {
-      /**
-       * The table of the workbook behind each name the schema reads with `.uses()`, from tables
-       * declared earlier in the chain: `({ refs }) => ({ rates: refs.sheet("Rates").table("fx") })`.
-       */
-      tables: (args: {
-        refs: TableRefs<TBook, TSheet>;
-      }) => TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
-    } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
+  : IsAnyTables<SchemaTablesOf<TSchema>> extends true
+    ? {
+        /** Typed `any` (a helper over any schema): bound when the schema reads tables. */
+        tables?: (args: { refs: TableRefs<TBook, TSheet> }) => Record<string, TableSource>;
+      }
+    : {
+        /**
+         * The table of the workbook behind each name the schema reads with `.uses()`, from tables
+         * declared earlier in the chain: `({ refs }) => ({ rates: refs.sheet("Rates").table("fx") })`.
+         */
+        tables: (args: {
+          refs: TableRefs<TBook, TSheet>;
+        }) => TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
+      } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
+
+/** Whether a schema's tables are typed `any`, as in a helper that takes any schema. */
+type IsAnyTables<TTables> = 0 extends 1 & TTables ? true : false;
 
 /** `tables` of a streamed table: the streamed tables themselves, by name. */
 type WorkbookStreamTablesField<TSchema extends AnySchemaDefinition, TBound> = [
   keyof SchemaTablesOf<TSchema>,
 ] extends [never]
   ? unknown
-  : {
-      /** The streamed table behind each name the schema reads with `.uses()`. */
-      tables: TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
-    } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
+  : IsAnyTables<SchemaTablesOf<TSchema>> extends true
+    ? { tables?: Record<string, TableSource> }
+    : {
+        /** The streamed table behind each name the schema reads with `.uses()`. */
+        tables: TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
+      } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
 
 /** `before` takes a sheet declared earlier in the chain. */
 type SheetBeforeOption<TBook> = {

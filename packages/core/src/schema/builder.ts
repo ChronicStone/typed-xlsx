@@ -1719,6 +1719,7 @@ export interface SchemaDefinition<
   TSchemaContext extends SchemaContext = SchemaContext,
   TKind extends SchemaKind = "report",
   TColumnValues = { [K in TColumnId]: unknown },
+  TTables = NoFormulaTables,
 > {
   kind: TKind;
   columns: SchemaNode<T, TSchemaContext>[];
@@ -1734,6 +1735,12 @@ export interface SchemaDefinition<
   // No `| undefined`: the table API reads the context type through `Required<…>["__context"]`.
   readonly __context?: TSchemaContext;
   readonly __kind?: TKind | undefined;
+  /**
+   * The tables the schema reads with `.uses()`, each with its column value types. A parameter, so
+   * a schema that reads tables is not assignable to one typed as reading none: `.table()` then
+   * always asks for `tables`. Written as a function parameter so the check goes that way only.
+   */
+  readonly "~tables"?: ((tables: TTables) => void) | undefined;
 }
 
 export type ReportSchemaDefinition<
@@ -1743,7 +1750,17 @@ export type ReportSchemaDefinition<
   TDynamicId extends string = never,
   TSchemaContext extends SchemaContext = SchemaContext,
   TColumnValues = { [K in TColumnId]: unknown },
-> = SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, "report", TColumnValues>;
+  TTables = NoFormulaTables,
+> = SchemaDefinition<
+  T,
+  TColumnId,
+  TGroupId,
+  TDynamicId,
+  TSchemaContext,
+  "report",
+  TColumnValues,
+  TTables
+>;
 
 export type ExcelTableSchemaDefinition<
   T extends object,
@@ -1752,6 +1769,7 @@ export type ExcelTableSchemaDefinition<
   TDynamicId extends string = never,
   TSchemaContext extends SchemaContext = SchemaContext,
   TColumnValues = { [K in TColumnId]: unknown },
+  TTables = NoFormulaTables,
 > = SchemaDefinition<
   T,
   TColumnId,
@@ -1759,30 +1777,37 @@ export type ExcelTableSchemaDefinition<
   TDynamicId,
   TSchemaContext,
   "excel-table",
-  TColumnValues
+  TColumnValues,
+  TTables
 >;
 
 export type SchemaColumnId<TSchema> =
-  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any> ? TColumnId : never;
+  TSchema extends SchemaDefinition<any, infer TColumnId, any, any, any, any, any, any>
+    ? TColumnId
+    : never;
 export type SchemaGroupId<TSchema> =
-  TSchema extends SchemaDefinition<any, any, infer TGroupId, any, any, any> ? TGroupId : never;
+  TSchema extends SchemaDefinition<any, any, infer TGroupId, any, any, any, any, any>
+    ? TGroupId
+    : never;
 export type SchemaDynamicId<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, infer TDynamicId, any, any> ? TDynamicId : never;
+  TSchema extends SchemaDefinition<any, any, any, infer TDynamicId, any, any, any, any>
+    ? TDynamicId
+    : never;
 export type SchemaContextOf<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, infer TSchemaContext, any>
+  TSchema extends SchemaDefinition<any, any, any, any, infer TSchemaContext, any, any, any>
     ? TSchemaContext
     : never;
 export type SchemaGroupContext<TSchema> = SchemaContextOf<TSchema>;
 /** Value type of each column, as written into its cells. */
 export type SchemaColumnValues<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, any, any, infer TColumnValues>
+  TSchema extends SchemaDefinition<any, any, any, any, any, any, infer TColumnValues, any>
     ? { [K in keyof TColumnValues]: TColumnValues[K] }
     : never;
 /** One table of `.uses()`: its schema, or `{ schema, select }` to read only some of its columns. */
 export type SchemaUsesInput =
-  | SchemaDefinition<any, any, any, any, any, any, any>
+  | SchemaDefinition<any, any, any, any, any, any, any, any>
   | {
-      schema: SchemaDefinition<any, any, any, any, any, any, any>;
+      schema: SchemaDefinition<any, any, any, any, any, any, any, any>;
       select?: { include?: readonly string[]; exclude?: readonly string[] };
     };
 
@@ -1797,20 +1822,22 @@ type SchemaUsesColumns<TInput> = TInput extends {
 export type SchemaUsesShape<TUses> = { [TName in keyof TUses]: SchemaUsesColumns<TUses[TName]> };
 
 /**
- * The tables a schema reads (`.uses()`), each with its column value types. A built schema carries
- * them on its `kind` type, which stays known in helpers generic over the schema's row or context.
+ * The tables a schema reads (`.uses()`), each with its column value types: `{}` when it reads none.
+ * When the schema's tables are typed `any`, as in a helper that takes any schema, it is `any`.
  */
-export type SchemaTablesOf<TSchema> = TSchema extends { readonly kind: infer TKind }
-  ? TKind extends { readonly "~tables"?: infer TTables }
-    ? unknown extends TTables
-      ? NoFormulaTables
-      : Exclude<TTables, undefined>
-    : NoFormulaTables
+export type SchemaTablesOf<TSchema> = TSchema extends {
+  readonly "~tables"?: ((tables: infer TTables) => void) | undefined;
+}
+  ? unknown extends TTables
+    ? 0 extends 1 & TTables
+      ? any
+      : NoFormulaTables
+    : TTables
   : NoFormulaTables;
 
 /**
- * The schema a builder builds. One that reads other tables carries them on its kind; any other is
- * the plain `ReportSchemaDefinition` or `ExcelTableSchemaDefinition` it always was.
+ * The schema a builder builds: the plain `ReportSchemaDefinition` or `ExcelTableSchemaDefinition`,
+ * with the tables it reads as its last type parameter when it reads any.
  */
 type BuiltSchema<
   TKind extends SchemaKind,
@@ -1824,18 +1851,28 @@ type BuiltSchema<
   ? TKind extends "excel-table"
     ? ExcelTableSchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, TColumnValues>
     : ReportSchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, TColumnValues>
-  : SchemaDefinition<
-      T,
-      TColumnId,
-      TGroupId,
-      TDynamicId,
-      TSchemaContext,
-      TKind & { readonly "~tables"?: TablesOfValues<TColumnValues> },
-      TColumnValues
-    >;
+  : TKind extends "excel-table"
+    ? ExcelTableSchemaDefinition<
+        T,
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TSchemaContext,
+        TColumnValues,
+        TablesOfValues<TColumnValues>
+      >
+    : ReportSchemaDefinition<
+        T,
+        TColumnId,
+        TGroupId,
+        TDynamicId,
+        TSchemaContext,
+        TColumnValues,
+        TablesOfValues<TColumnValues>
+      >;
 
 export type SchemaKindOf<TSchema> =
-  TSchema extends SchemaDefinition<any, any, any, any, any, infer TKind> ? TKind : never;
+  TSchema extends SchemaDefinition<any, any, any, any, any, infer TKind, any, any> ? TKind : never;
 
 interface GroupOptions<TContext extends SchemaContext> {
   header?: LazyText<SchemaTextContext<TContext>>;
@@ -2327,7 +2364,7 @@ abstract class BaseSchemaBuilder<
   protected abstract createChildBuilder(): this;
   protected abstract buildSchema(
     kind: SchemaKind,
-  ): SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, any, TColumnValues>;
+  ): SchemaDefinition<T, TColumnId, TGroupId, TDynamicId, TSchemaContext, any, TColumnValues, any>;
   protected abstract readonly schemaKind: SchemaKind;
 
   protected ensureIdAvailable(id: string) {

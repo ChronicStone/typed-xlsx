@@ -591,7 +591,7 @@ function isDynamicNode<T extends object>(
 }
 
 export function resolveColumns<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any>,
   context?: SchemaContext,
   selection?: { include?: readonly string[]; exclude?: readonly string[] },
 ): ResolvedColumn<T>[] {
@@ -843,7 +843,7 @@ export function createSummaryBindings<T extends object>(
 }
 
 export function planRows<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any>,
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
@@ -861,7 +861,7 @@ export function planRows<T extends object>(
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
-  schema: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
+  schema: SchemaDefinition<T, any, any, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
   rows: readonly T[],
 ): PlannerResult<T> {
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
@@ -1286,7 +1286,7 @@ export function planRows<T extends object>(
 }
 
 function isResolvedColumnsInput<T extends object>(
-  value: SchemaDefinition<T, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
+  value: SchemaDefinition<T, any, any, any, any, any, any, any> | ResolvedColumnsPlannerInput<T>,
 ): value is ResolvedColumnsPlannerInput<T> {
   return value.columns.length > 0 && "headerLabel" in value.columns[0]!;
 }

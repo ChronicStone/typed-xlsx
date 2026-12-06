@@ -212,7 +212,7 @@ export interface BufferedReportTableInput<
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
   title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
-  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
@@ -237,7 +237,7 @@ export interface BufferedExcelTableInput<
   TSelectableId extends string = string,
   TSchemaContext extends SchemaContext = SchemaContext,
 > {
-  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   rows: readonly T[];
   select?: TableSelection<TSelectableId>;
   context?: TSchemaContext;
@@ -498,14 +498,8 @@ export interface StreamTableCommit<T extends object> {
 export interface StreamTableInput<
   T extends object,
   TSelectableId extends string = string,
-  TSchema extends SchemaDefinition<T, string, string, string, any, any> = SchemaDefinition<
-    T,
-    string,
-    string,
-    string,
-    any,
-    any
-  >,
+  TSchema extends SchemaDefinition<T, string, string, string, any, any, any, any> =
+    SchemaDefinition<T, string, string, string, any, any, any, any>,
 > {
   schema: TSchema;
   select?: TableSelection<TSelectableId>;
@@ -517,7 +511,7 @@ export interface StreamReportTableInput<
   TSchemaContext extends SchemaContext = SchemaContext,
 > extends StreamTableInput<T, TSelectableId> {
   title?: LazyRichText<SchemaTextContext<TSchemaContext>>;
-  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ReportSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
   autoFilter?: boolean;
@@ -542,9 +536,9 @@ export interface StreamExcelTableInput<
 > extends StreamTableInput<
   T,
   TSelectableId,
-  ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>
+  ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>
 > {
-  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext>;
+  schema: ExcelTableSchemaDefinition<T, string, string, string, TSchemaContext, any, any>;
   context?: TSchemaContext;
   theme?: SpreadsheetTheme;
   name?: string;

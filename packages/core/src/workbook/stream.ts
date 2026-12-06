@@ -271,7 +271,7 @@ interface StreamTableState<
   title?: string | RichText;
   context?: TSchemaContext;
   render?: import("./types").ReportTableRenderOptions;
-  schema: SchemaDefinition<T, any, any, any, TSchemaContext, any>;
+  schema: SchemaDefinition<T, any, any, any, TSchemaContext, any, any, any>;
   selection?: TableSelection<TColumnId>;
   columns: ReturnType<typeof resolveColumns<T>>;
   stats: ReturnType<typeof createPlannerStats>;
@@ -618,7 +618,7 @@ class StreamTableBuilder<
 
   constructor(
     tableId: string,
-    schema: SchemaDefinition<T, any, any, any, TSchemaContext, any>,
+    schema: SchemaDefinition<T, any, any, any, TSchemaContext, any, any, any>,
     spool: StreamSheetSpool,
     private readonly sharedStrings: SharedStringsCollector,
     private readonly styles: StylesCollector,
@@ -658,7 +658,7 @@ class StreamTableBuilder<
     );
     assertUniqueColumnIds(tableId, selected);
     const columns =
-      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+      (schema as SchemaDefinition<T, any, any, any, any, any, any, any>).kind === "excel-table"
         ? selected
         : clipColumnHeaders(selected, textOverflow);
     const title = resolveLazyRichText(options?.title, { ctx: context as TSchemaContext });
@@ -707,7 +707,7 @@ class StreamTableBuilder<
       columns.map((column) => column.id),
     );
     const resolvedExcelTable =
-      (schema as SchemaDefinition<T, any, any, any, any, any>).kind === "excel-table"
+      (schema as SchemaDefinition<T, any, any, any, any, any, any, any>).kind === "excel-table"
         ? resolveExcelTableOptions({
             autoFilter: options?.autoFilter,
             columns,
