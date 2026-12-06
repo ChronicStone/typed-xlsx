@@ -324,11 +324,14 @@ function bufferedBlockSources(sheets: readonly BufferedSheetPlan[]) {
         })),
         rowCount: table.planner.rows.length,
         ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
+        ...(table.rowGroups ? { recordRanges: recordRowRanges(table.planner.rows) } : {}),
         stats(columnIndex) {
           let stats = folded.get(columnIndex);
           if (!stats) {
             stats = createFormulaRangeStats();
             for (const row of table.planner.rows) {
+              // Label and subtotal rows of a grouped table are not records.
+              if (row.group) continue;
               stepFormulaRangeStats(stats, row.cells[columnIndex]?.value ?? null);
             }
             folded.set(columnIndex, stats);

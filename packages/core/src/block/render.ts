@@ -40,7 +40,12 @@ export interface BlockSourceTable {
   /** Rows of data. An Excel table without any still keeps one blank body row on the sheet. */
   rowCount: number;
   excelTableName?: string;
-  /** Body cells of a column, folded; `undefined` when the values are gone. */
+  /**
+   * Body rows (1-based) holding records, for a table that groups its rows (`groupBy`). Its label
+   * and subtotal rows sit between them, so a KPI reads these ranges, not the whole body.
+   */
+  recordRanges?: ReadonlyArray<readonly [number, number]>;
+  /** Record cells of a column, folded; `undefined` when the values are gone. */
   stats(columnIndex: number): FormulaRangeStats | undefined;
   /** Where its body starts, once the sheet is laid out. Rows and columns are 0-based. */
   location?: { worksheetName: string; bodyRow: number; columnOffset: number };
@@ -180,12 +185,84 @@ function aggregateCell(
     );
   }
   const column = location.columnOffset + columnIndex;
-  const range = qualifySheetRange(
-    location.worksheetName,
-    absoluteCellRef(location.bodyRow, column),
-    absoluteCellRef(location.bodyRow + source.rowCount - 1, column),
-  );
-  return formulaCell(`${fn}(${range})`, stored);
+  const range = (first: number, last: number) =>
+    qualifySheetRange(
+      location.worksheetName,
+      absoluteCellRef(location.bodyRow + first, column),
+      absoluteCellRef(location.bodyRow + last, column),
+    );
+  if (source.recordRanges) {
+    return formulaCell(
+      groupedAggregateFormula(
+        blockId,
+        aggregate,
+        source.recordRanges.map(([start, end]) => range(start - 1, end - 1)),
+        range(0, source.rowCount - 1),
+      ),
+      stored,
+    );
+  }
+  return formulaCell(`${fn}(${range(0, source.rowCount - 1)})`, stored);
+}
+
+/** Excel rejects a function call with more arguments than this. */
+const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
+/** Excel rejects formula text longer than this. */
+const EXCEL_MAX_FORMULA_CHARACTERS = 8_192;
+/** `SUBTOTAL()` codes that skip the subtotal rows' own `SUBTOTAL()` cells. */
+const SUBTOTAL_CODES: Partial<Record<BlockAggregateName, number>> = {
+  sum: 9,
+  average: 1,
+  min: 5,
+  max: 4,
+};
+
+/**
+ * A KPI over a table that groups its rows reads its record ranges only, so the label and subtotal
+ * rows are not counted: `SUM('S'!$E$8:$E$9,'S'!$E$12:$E$13)`. Past 255 ranges the calls nest. When
+ * that is longer than Excel's 8,192 characters, sums, averages, minimums and maximums fall back to
+ * `SUBTOTAL()` over the body, which skips the subtotal cells; a count has no such fallback.
+ */
+function groupedAggregateFormula(
+  blockId: string,
+  aggregate: BlockAggregate,
+  areas: string[],
+  body: string,
+) {
+  const nest = (outer: string, inner: string, parts: string[]): string => {
+    if (parts.length <= EXCEL_MAX_FUNCTION_ARGUMENTS) return `${inner}(${parts.join(",")})`;
+    const groups: string[] = [];
+    for (let start = 0; start < parts.length; start += EXCEL_MAX_FUNCTION_ARGUMENTS) {
+      groups.push(
+        `${inner}(${parts.slice(start, start + EXCEL_MAX_FUNCTION_ARGUMENTS).join(",")})`,
+      );
+    }
+    return nest(outer, outer, groups);
+  };
+  const formula = (() => {
+    switch (aggregate.aggregate) {
+      case "sum":
+        return nest("SUM", "SUM", areas);
+      case "min":
+        return nest("MIN", "MIN", areas);
+      case "max":
+        return nest("MAX", "MAX", areas);
+      case "count":
+        return nest("SUM", "COUNTA", areas);
+      case "average":
+        return areas.length <= EXCEL_MAX_FUNCTION_ARGUMENTS
+          ? `AVERAGE(${areas.join(",")})`
+          : `${nest("SUM", "SUM", areas)}/${nest("SUM", "COUNT", areas)}`;
+    }
+  })();
+  if (formula.length <= EXCEL_MAX_FORMULA_CHARACTERS) return formula;
+  const code = SUBTOTAL_CODES[aggregate.aggregate];
+  if (code === undefined) {
+    throw new Error(
+      `Block "${blockId}": count() over "${aggregate.source.sheet}/${aggregate.source.table}" would read ${areas.length.toLocaleString("en-US")} record ranges between its groups, a formula longer than Excel's 8,192 characters. Count a column of a table without groupBy, or use a static value.`,
+    );
+  }
+  return `SUBTOTAL(${code},${body})`;
 }
 
 /** Cells, merges, row heights, column widths and logos of a sheet's blocks, at their sheet positions. */

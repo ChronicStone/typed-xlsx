@@ -126,7 +126,7 @@ export async function stream() {
     groupBy: [{ column: "customer", label: ({ key }) => key ?? "(none)", subtotals: true }],
   });
   await table.commit({ rows });
-  // @error line: Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice>'
+  // @error line: Property 'line' does not exist on type 'WorkbookGroupedTableStream<Invoice, { id: string; amount: number; customer: string; region: string; issuedOn: Date; }>'
   table.line({ x: "customer", y: "amount" });
 
   await workbook.sheet("Other").table("invoices", {

@@ -635,10 +635,12 @@ export interface ChartTableShape<
 
 /**
  * A table declared with `groupBy`: its label and subtotal rows are not records, so charts and
- * pivots cannot read it. `refs.table(id)` of such a table says so.
+ * pivots cannot read it. `refs.table(id)` of such a table says so. Blocks can: their KPIs read the
+ * record rows only, so the registry keeps the columns.
  */
-export interface GroupedChartTableShape {
+export interface GroupedChartTableShape<TColumns = Record<string, unknown>> {
   readonly grouped: true;
+  readonly columns: TColumns;
 }
 
 /** What `refs.table(id)` gives for a table declared with `groupBy`. */

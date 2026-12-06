@@ -2411,6 +2411,9 @@ async function* streamWorksheetXml(
       bodyStartRow: positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset,
       bodyRowCount: positioned.table.planner.rows.length,
       columnOffset: positioned.columnOffset,
+      ...(positioned.table.recordRowRanges
+        ? { recordRanges: positioned.table.recordRowRanges }
+        : {}),
     }),
   );
   yield encodeXml(
@@ -2859,6 +2862,7 @@ function streamBlockSources(sheets: readonly StreamSheetFinalization[]) {
         })),
         rowCount: table.committedPhysicalRows,
         ...(table.excelTable ? { excelTableName: table.excelTable.name } : {}),
+        ...(table.recordRowRanges ? { recordRanges: table.recordRowRanges } : {}),
         stats: (columnIndex) =>
           table.summaryRangeStatsByColumnId.get(table.columns[columnIndex]!.id),
       });

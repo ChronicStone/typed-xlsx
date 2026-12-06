@@ -707,7 +707,10 @@ type StreamTableOf<
   TSelection,
   TInput = unknown,
 > = TInput extends { groupBy: unknown }
-  ? WorkbookGroupedTableStream<SchemaRow<TSchema>>
+  ? WorkbookGroupedTableStream<
+      SchemaRow<TSchema>,
+      ChartTableShapeOf<TSchema, TSelection>["columns"]
+    >
   : ChartTableShapeOf<TSchema, TSelection> extends {
         columns: infer TColumns;
         dynamic: infer TDynamic extends string;
@@ -717,16 +720,17 @@ type StreamTableOf<
 
 /**
  * A streamed table with `groupBy`: it takes rows, but its label and subtotal rows are not records,
- * so it has no chart marks and no pivot.
+ * so it has no chart marks and no pivot. Block KPIs read its record rows: `table.column("total")`.
  */
-export type WorkbookGroupedTableStream<TRow extends object> = Pick<
-  WorkbookTableStream<TRow>,
-  "commit" | "commitPages"
->;
+export type WorkbookGroupedTableStream<
+  TRow extends object,
+  // oxlint-disable-next-line typescript/no-explicit-any -- as in WorkbookTableStream
+  TColumns = any,
+> = Pick<WorkbookTableStream<TRow>, "commit" | "commitPages"> & BlockTable<TColumns>;
 
 /** What the chart registry keeps of a table: its columns, or a mark that it is grouped. */
 type TableChartShapeOf<TSchema, TSelection, TInput> = TInput extends { groupBy: unknown }
-  ? GroupedChartTableShape
+  ? GroupedChartTableShape<ChartTableShapeOf<TSchema, TSelection>["columns"]>
   : ChartTableShapeOf<TSchema, TSelection>;
 
 export interface WorkbookSheetStream {

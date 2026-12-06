@@ -3,7 +3,12 @@ import type { ImageData, ImageMediaType } from "../image/types";
 import type { RichText } from "../rich-text";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
-import type { ChartNumericColumn, ChartTableIdsOf, ChartTableShape } from "../chart/types";
+import type {
+  ChartNumericColumn,
+  ChartTableIdsOf,
+  ChartTableShape,
+  GroupedChartTableShape,
+} from "../chart/types";
 
 // ── Values ───────────────────────────────────────────────────────────────────
 
@@ -74,7 +79,9 @@ type BlockTableOf<TBook, TSheet extends string, TTable extends string> = TSheet 
   ? TTable extends keyof TBook[TSheet]
     ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, any>
       ? BlockTable<TColumns>
-      : never
+      : TBook[TSheet][TTable] extends GroupedChartTableShape<infer TColumns>
+        ? BlockTable<TColumns>
+        : never
     : never
   : never;
 
@@ -189,7 +196,12 @@ export interface BlockShape {
 /** Ids `place` can target: the tables and blocks of the sheet. Pivots are placed on their own. */
 export type BlockPlaceIdsOf<TBook, TSheet extends string> = TSheet extends keyof TBook
   ? {
-      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends ChartTableShape | BlockShape ? K : never;
+      [K in keyof TBook[TSheet]]: TBook[TSheet][K] extends
+        | ChartTableShape
+        | GroupedChartTableShape
+        | BlockShape
+        ? K
+        : never;
     }[keyof TBook[TSheet]] &
       string
   : never;

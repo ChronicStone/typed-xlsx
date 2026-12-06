@@ -221,14 +221,23 @@ export function printTargets<TTable extends LayoutTableLike>(
   idOf: (table: TTable) => string,
   blocks: readonly PositionedBlock[] = [],
 ): PrintTarget[] {
-  const place = (entry: { rowOffset: number; columnOffset: number; width: number; height: number }) => ({
+  const place = (entry: {
+    rowOffset: number;
+    columnOffset: number;
+    width: number;
+    height: number;
+  }) => ({
     rowOffset: entry.rowOffset,
     columnOffset: entry.columnOffset,
     width: entry.width,
     height: entry.height,
   });
   return [
-    ...positioned.map((entry) => ({ id: idOf(entry.table), kind: "table" as const, ...place(entry) })),
+    ...positioned.map((entry) => ({
+      id: idOf(entry.table),
+      kind: "table" as const,
+      ...place(entry),
+    })),
     ...blocks.map((entry) => ({ id: entry.block.id, kind: "block" as const, ...place(entry) })),
   ];
 }

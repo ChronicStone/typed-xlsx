@@ -28,8 +28,9 @@ export function trackNumericText(
 }
 
 /**
- * One range per column, over a placed table's body rows: the columns whose text looks like
- * numbers. `bodyStartRow` is the 0-based sheet row of the first body row.
+ * The ranges of a placed table's body that hold text that looks like numbers: one per run of
+ * adjacent such columns. `bodyStartRow` is the 0-based sheet row of the first body row. For a
+ * grouped table, `recordRanges` (1-based body rows) keeps the label and subtotal rows out.
  */
 export function numericTextRanges(params: {
   columns: ReadonlyArray<{ id: string }>;
@@ -37,15 +38,22 @@ export function numericTextRanges(params: {
   bodyStartRow: number;
   bodyRowCount: number;
   columnOffset: number;
+  recordRanges?: ReadonlyArray<readonly [number, number]>;
 }) {
   if (!params.numericTextColumns?.size || params.bodyRowCount <= 0) return [];
-  const lastRow = params.bodyStartRow + params.bodyRowCount - 1;
-  return params.columns.flatMap((column, index) =>
-    params.numericTextColumns!.has(column.id)
-      ? [
-          `${toCellRef(params.bodyStartRow, params.columnOffset + index)}:${toCellRef(lastRow, params.columnOffset + index)}`,
-        ]
-      : [],
+  const runs: Array<[number, number]> = [];
+  params.columns.forEach((column, index) => {
+    if (!params.numericTextColumns!.has(column.id)) return;
+    const last = runs.at(-1);
+    if (last && last[1] === index - 1) last[1] = index;
+    else runs.push([index, index]);
+  });
+  const rows = params.recordRanges ?? [[1, params.bodyRowCount] as const];
+  return runs.flatMap(([first, last]) =>
+    rows.map(
+      ([start, end]) =>
+        `${toCellRef(params.bodyStartRow + start - 1, params.columnOffset + first)}:${toCellRef(params.bodyStartRow + end - 1, params.columnOffset + last)}`,
+    ),
   );
 }
 

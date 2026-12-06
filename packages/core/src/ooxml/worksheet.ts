@@ -159,6 +159,9 @@ export function serializeWorksheet(
       bodyStartRow: positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset,
       bodyRowCount: positioned.table.planner.rows.length,
       columnOffset: positioned.columnOffset,
+      ...(positioned.table.rowGroups
+        ? { recordRanges: recordRowRanges(positioned.table.planner.rows) }
+        : {}),
     }),
   );
   const dataValidations = positionedTables.flatMap((positioned) =>

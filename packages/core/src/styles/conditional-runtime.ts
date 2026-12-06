@@ -86,7 +86,13 @@ export function buildWorksheetConditionalFormatting<T extends object>(params: {
   return [
     ...columnBlocks,
     {
-      ref: `${toCellRef(params.rowStart, params.columnOffset)}:${toCellRef(params.rowEnd, lastColumnIndex)}`,
+      // A grouped table's label and subtotal rows are not records: the rule covers record rows only.
+      ref: (params.rowRanges ?? [[params.rowStart, params.rowEnd] as const])
+        .map(
+          ([start, end]) =>
+            `${toCellRef(start, params.columnOffset)}:${toCellRef(end, lastColumnIndex)}`,
+        )
+        .join(" "),
       rules: params.rowRules.map((rule, ruleIndex) => ({
         formula: serializeConditionalFormulaExpr(
           rule.condition,
