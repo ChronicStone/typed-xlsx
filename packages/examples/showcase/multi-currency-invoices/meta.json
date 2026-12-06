@@ -1,0 +1,26 @@
+{
+  "id": "multi-currency-invoices",
+  "title": "Multi-currency Invoices",
+  "description": "Invoices in five currencies converted to EUR with a lookup into a rates table, a client dropdown fed from another table, and a per-client summary that reads the invoices sheet.",
+  "developerHook": "Let one table read another: lookups, SUMIF totals and dropdowns, checked by TypeScript against the other table's columns.",
+  "tags": ["finance", "formulas", "validation"],
+  "features": [
+    "cross-table formulas",
+    "lookups",
+    "conditional totals",
+    "dropdowns from another table",
+    "summary formulas",
+    "native Excel tables",
+    "tab order"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/multi-currency-invoices.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "workflow",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Formulas across tables",
+    "playgroundSummary": "Forty invoices in EUR, USD, GBP, CHF and SEK, converted with a lookup into the rates table. The first tab totals each client's invoices with SUMIF over the invoices sheet."
+  }
+}
