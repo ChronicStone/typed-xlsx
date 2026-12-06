@@ -11,7 +11,7 @@ import {
   printTargets,
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
-import { layoutSheet, layoutTables } from "../workbook/internal/layout";
+import { layoutSheet } from "../workbook/internal/layout";
 import { getBufferedReportChrome } from "../workbook/internal/report-chrome";
 import {
   createCrossTableFormulaResolver,
@@ -208,7 +208,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   // Formulas that read report tables hold placeholders until the tables are placed.
   const tableRefs = crossTables
     ? (() => {
-        const locations = locateTables(plan.sheets, sheetNames);
+        const locations = locateTables(sheetLayouts, sheetNames);
         const locate = (key: number) => locations.get(crossTables.tables.get(key)!)!;
         return {
           formula: createCrossTableFormulaResolver(crossTables.nonce, locate),

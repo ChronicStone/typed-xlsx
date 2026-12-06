@@ -914,6 +914,7 @@ class StreamTableBuilder<
         }),
         rowCount: () => this.state.committedPhysicalRows,
         data: this.boundTableData(data),
+        ...(this.state.rowGroups ? { grouped: true } : {}),
       };
       this.bound = { table, data };
     }
@@ -2137,7 +2138,7 @@ export class StreamWorkbookBuilder {
     );
     const resolveTables = (() => {
       if (!readsTables) return (xml: string) => xml;
-      const locations = locateTables(finalizedSheets, worksheetNames);
+      const locations = locateTables(sheetLayouts, worksheetNames);
       const byKey = new Map<number, StreamTableFinalization>();
       for (const sheet of finalizedSheets) {
         for (const table of sheet.tables) {

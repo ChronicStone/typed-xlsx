@@ -436,11 +436,13 @@ function plannedTableData(table: BufferedTablePlan<any>): BoundTableData {
   const criteria = new Map<string, CriteriaIndex>();
   const cell = (row: (typeof table.planner.rows)[number], column: number): CellData =>
     row.cells[column]?.value ?? null;
+  // Label and subtotal rows of a grouped table are not records.
+  const records = table.planner.rows.filter((row) => !row.group);
   const columnStats = (column: number) => {
     let entry = stats.get(column);
     if (!entry) {
       entry = createFormulaRangeStats();
-      for (const row of table.planner.rows) stepFormulaRangeStats(entry, cell(row, column));
+      for (const row of records) stepFormulaRangeStats(entry, cell(row, column));
       stats.set(column, entry);
     }
     return entry;
@@ -453,7 +455,7 @@ function plannedTableData(table: BufferedTablePlan<any>): BoundTableData {
       let entry = lookups.get(key);
       if (!entry) {
         entry = new LookupIndex();
-        for (const row of table.planner.rows) entry.feed(cell(row, where), cell(row, take));
+        for (const row of records) entry.feed(cell(row, where), cell(row, take));
         lookups.set(key, entry);
       }
       return entry;
@@ -463,7 +465,7 @@ function plannedTableData(table: BufferedTablePlan<any>): BoundTableData {
       let entry = criteria.get(key);
       if (!entry) {
         entry = new CriteriaIndex();
-        for (const row of table.planner.rows) entry.feed(cell(row, where), cell(row, value));
+        for (const row of records) entry.feed(cell(row, where), cell(row, value));
         criteria.set(key, entry);
       }
       return entry;
@@ -476,7 +478,7 @@ function plannedTableData(table: BufferedTablePlan<any>): BoundTableData {
         if (!totalsRow || "label" in totalsRow || index > 0) return undefined;
         return (
           summarizeExcelTotalsRowValues(
-            table.planner.rows.map((row) => cell(row, column)),
+            records.map((row) => cell(row, column)),
             totalsRow.function,
           ) ?? undefined
         );
@@ -541,6 +543,7 @@ class BufferedCrossTables {
       }),
       rowCount: () => table.planner.rows.length,
       data: plannedTableData(table),
+      ...(table.rowGroups ? { grouped: true } : {}),
     };
     const name = `${sheet}\u0000${id}`;
     this.byName.set(name, [...(this.byName.get(name) ?? []), bound]);

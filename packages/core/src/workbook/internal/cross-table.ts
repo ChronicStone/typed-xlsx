@@ -13,10 +13,10 @@ import {
 import { toCellRef } from "../../ooxml/cells";
 import { xmlEscape } from "../../ooxml/xml";
 import { EXCEL_MAX_FORMULA_LENGTH, EXCEL_MAX_VALIDATION_FORMULA } from "./limits";
-import { layoutTables, tableBodyRowCount, type LayoutTableLike } from "./layout";
+import { recordRowRanges } from "../../row-groups/plan";
+import { tableBodyRowCount, type LayoutTableLike, type PositionedTable } from "./layout";
 import { buildReportChrome } from "./report-chrome";
 import { groupSummaryRows } from "./summaries";
-import type { SheetLayoutOptions } from "../types";
 
 /**
  * Cross-table formulas: a table reads another table of the workbook through the names its schema
@@ -53,6 +53,11 @@ export interface BoundTableLocation {
   columnOffset: number;
   /** Worksheet row of each summary row (report) or of the totals row (Excel table, index 0). */
   summaryRows: number[];
+  /**
+   * Body rows (1-based) holding records, for a table that groups its rows: its label and subtotal
+   * rows sit between them.
+   */
+  recordRanges?: ReadonlyArray<readonly [number, number]>;
 }
 
 /**
@@ -78,6 +83,8 @@ export interface BoundTable {
   /** Data rows, before an empty Excel table's blank row. */
   rowCount(): number;
   data: BoundTableData;
+  /** The table groups its rows (`groupBy`): label and subtotal rows sit among its records. */
+  grouped?: boolean;
 }
 
 /** The tables a table reads, by the names of its schema's `.uses()`. */
@@ -97,7 +104,7 @@ function placeholder(nonce: string, key: number, column: number, part: string) {
 }
 
 function placeholderPattern(nonce: string) {
-  return new RegExp(`\\[#XT${nonce}:(\\d+):(\\d+):(d|s\\d+)\\]`, "g");
+  return new RegExp(`\\[#XT${nonce}:(\\d+):(\\d+):(d|s\\d+|a[A-Z]+)\\]`, "g");
 }
 
 function quoteSheet(name: string) {
@@ -118,6 +125,7 @@ export function resolveLocation(
 ): string {
   const sheet = quoteSheet(location.worksheetName);
   const col = location.columnOffset + column;
+  if (part.startsWith("a")) return groupedAggregate(location, col, part.slice(1));
   if (part === "d") {
     // An empty report table is written as constants before it gets here; an empty Excel table
     // keeps one blank data row.
@@ -131,6 +139,59 @@ export function resolveLocation(
     throw new Error("Internal error: a summary cell was read from a row the table does not have.");
   }
   return `${sheet}!${absolute(row, col)}`;
+}
+
+/** How the call that reads a grouped table is written in the schema, for its error. */
+function groupedCallName(name: string) {
+  const names: Record<string, string> = {
+    LIST: "a validation list",
+    INDEX: "lookup()",
+    MATCH: "lookup()",
+    COUNTIF: "countIf()",
+    SUMIF: "sumIf()",
+    AVERAGEIF: "averageIf()",
+    COUNTBLANK: "countBlank()",
+  };
+  return names[name] ?? `${name.replace(/^_xlfn\./, "")}()`;
+}
+
+/** Functions that read a grouped table's record ranges, with the `SUBTOTAL()` code of each. */
+const GROUPED_AGGREGATES: Record<string, number | undefined> = {
+  SUM: 9,
+  AVERAGE: 1,
+  MIN: 5,
+  MAX: 4,
+  COUNT: 2,
+  COUNTA: undefined,
+};
+const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
+
+/**
+ * A whole call over a grouped table's column, `SUM('S'!$C$4:$C$6,'S'!$C$9:$C$12)`: its record
+ * ranges only, so its label and subtotal rows are not counted. Past 255 ranges, or Excel's 8,192
+ * characters, it is `SUBTOTAL()` over the body, which skips the subtotal cells; `COUNTA` has no such
+ * form and throws.
+ */
+function groupedAggregate(location: BoundTableLocation, col: number, name: string) {
+  const sheet = quoteSheet(location.worksheetName);
+  const areas = (location.recordRanges ?? []).map(([start, end]) => {
+    const from = absolute(location.bodyRow + start - 1, col);
+    const to = absolute(location.bodyRow + end - 1, col);
+    return from === to ? `${sheet}!${from}` : `${sheet}!${from}:${to}`;
+  });
+  if (areas.length === 0) return emptyRangeResult(name);
+  const formula = `${name}(${areas.join(",")})`;
+  if (areas.length <= EXCEL_MAX_FUNCTION_ARGUMENTS && formula.length <= EXCEL_MAX_FORMULA_LENGTH) {
+    return formula;
+  }
+  const code = GROUPED_AGGREGATES[name];
+  if (code === undefined) {
+    throw new CrossTableError(
+      `it calls ${name}() over a column of a table that groups its rows into ${areas.length.toLocaleString("en-US")} record ranges, too many for one formula. Use count(), which skips the subtotal rows, or read a table without groupBy.`,
+    );
+  }
+  const body = `${sheet}!${absolute(location.bodyRow, col)}:${absolute(location.bodyRow + location.bodyRowCount - 1, col)}`;
+  return `SUBTOTAL(${code},${body})`;
 }
 
 /**
@@ -305,9 +366,22 @@ export function createFormulaTableResolver(params: {
     return table.kind === "report" && table.rowCount() === 0;
   };
 
+  const groupedData = (expr: FormulaExpr<string, string>) => {
+    if (expr.kind !== "table-range" || expr.summary !== undefined) return undefined;
+    const bound = resolveBound(bindings, uses, expr);
+    return bound.table.grouped ? { ...bound, expr } : undefined;
+  };
+  const groupedError = (expr: FormulaTableRangeExpr, table: BoundTable, use: string) =>
+    new CrossTableError(
+      `${use} reads tables.${expr.table}.column("${expr.columnId}"), but ${table.label} groups its rows (groupBy): Excel would read its group label and subtotal rows too. sum(), average(), min(), max(), count() and countA() skip them; for this one, read a table without groupBy.`,
+    );
+
   return {
     range(expr, a1 = false) {
       const { table, columnIndex, column } = resolveBound(bindings, uses, expr);
+      if (table.grouped && expr.summary === undefined) {
+        throw groupedError(expr, table, a1 ? "a validation list" : "the formula");
+      }
       if (table.kind === "excel-table" && !a1) {
         const header = `[${escapeStructuredReferenceHeader(column.headerLabel)}]`;
         return expr.summary === undefined
@@ -322,7 +396,14 @@ export function createFormulaTableResolver(params: {
       );
     },
     emptyCall(name, args) {
-      return args.some(isEmptyReportRange) ? emptyRangeResult(name) : undefined;
+      if (args.some(isEmptyReportRange)) return emptyRangeResult(name);
+      const grouped = args.map(groupedData).find((entry) => entry !== undefined);
+      if (!grouped) return undefined;
+      // A grouped table's data range is read through its record ranges, by the whole call.
+      if (!(name in GROUPED_AGGREGATES) || args.length !== 1) {
+        throw groupedError(grouped.expr, grouped.table, groupedCallName(name));
+      }
+      return placeholder(nonce, grouped.table.key, grouped.columnIndex, `a${name}`);
     },
     evaluator: {
       rangeStats(expr) {
@@ -555,14 +636,19 @@ export function orderSheetTabs<TSheet extends { name: string; before?: string }>
 
 /** Where each table of a laid-out workbook sits, for the placeholders of the tables it is read by. */
 export function locateTables<
-  TTable extends LayoutTableLike & { planner: { rows: { length: number } } },
+  TTable extends LayoutTableLike & {
+    planner: { rows: { length: number } };
+    rowGroups?: unknown;
+    recordRowRanges?: ReadonlyArray<readonly [number, number]>;
+  },
 >(
-  sheets: ReadonlyArray<{ layout?: SheetLayoutOptions; tables: TTable[] }>,
+  layouts: ReadonlyArray<{ tables: readonly PositionedTable<TTable>[] }>,
   worksheetNames: readonly string[],
 ): Map<TTable, BoundTableLocation> {
   const locations = new Map<TTable, BoundTableLocation>();
-  sheets.forEach((sheet, sheetIndex) => {
-    for (const positioned of layoutTables({ layout: sheet.layout, tables: sheet.tables })) {
+  // The sheets' layouts include their blocks, which push tables down or right.
+  layouts.forEach((layout, sheetIndex) => {
+    for (const positioned of layout.tables) {
       const table = positioned.table;
       const bodyRowOffset = table.excelTable
         ? 1
@@ -582,12 +668,18 @@ export function locateTables<
         : groupSummaryRows(table.summaries).map(
             (_, index) => bodyRow + table.planner.rows.length + index,
           );
+      const recordRanges = table.rowGroups
+        ? // A streamed table keeps its ranges; a buffered one has its rows.
+          (table.recordRowRanges ??
+          recordRowRanges(table.planner.rows as ReadonlyArray<{ group?: unknown }>))
+        : undefined;
       locations.set(table, {
         worksheetName: worksheetNames[sheetIndex]!,
         bodyRow,
         bodyRowCount,
         columnOffset: positioned.columnOffset,
         summaryRows,
+        ...(recordRanges ? { recordRanges } : {}),
       });
     }
   });
