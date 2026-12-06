@@ -145,9 +145,16 @@ html:not(:has(.bp)) body {
 .docs-shell pre.shiki ::selection {
   background: rgba(94, 232, 160, 0.22);
 }
+/* the panel stays dark in light mode, so its copy button and file name use the panel's ink,
+   not the page's dark text color */
 .docs-shell pre.shiki + button,
-.docs-shell pre.shiki ~ button {
-  color: var(--doc-code-dim);
+.docs-shell pre.shiki ~ button,
+.docs-shell .group:has(> pre.shiki) > button {
+  color: var(--doc-code-dim) !important;
+}
+.docs-shell .group:has(> pre.shiki) > button:hover {
+  color: var(--doc-code-ink) !important;
+  background: var(--doc-code-line);
 }
 /* code block filename / tabs headers */
 .docs-shell [data-slot="header"]:has(+ pre.shiki),
@@ -155,6 +162,10 @@ html:not(:has(.bp)) body {
   background: #0b1c14;
   border-color: var(--doc-code-line);
   color: var(--doc-code-dim);
+}
+.docs-shell [data-slot="header"]:has(+ pre.shiki) :where(span, div, p),
+.docs-shell .group:has(> pre.shiki) > div:first-child:not(pre) :where(span, div, p) {
+  color: var(--doc-code-ink);
 }
 .docs-shell .twoslash .twoslash-hover {
   border-bottom-color: rgba(94, 232, 160, 0.4) !important;
