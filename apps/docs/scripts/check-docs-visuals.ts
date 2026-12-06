@@ -5,12 +5,28 @@
  *
  * Run: bun scripts/check-docs-visuals.ts (from apps/docs)
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const contentDir = join(root, "content");
+const manifestPath = join(
+  root,
+  "..",
+  "..",
+  "packages",
+  "examples",
+  "generated",
+  "examples-manifest.json",
+);
+const artifactIds = new Set<string>(
+  existsSync(manifestPath)
+    ? (
+        JSON.parse(readFileSync(manifestPath, "utf8")) as { artifacts: { id: string }[] }
+      ).artifacts.map((artifact) => artifact.id)
+    : [],
+);
 
 /** Components that draw something. Each opens an MDC block, so it starts a line. */
 const VISUAL_BLOCKS = [
@@ -41,17 +57,23 @@ function splitFrontmatter(source: string): { meta: string; body: string } {
 /** A top-level `key: value` from the frontmatter, unquoted. */
 function field(meta: string, key: string): string | undefined {
   const match = new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(meta);
-  return match?.[1]!.trim().replace(/^(["'])(.*)\1$/, "$2");
+  return match?.[1]!
+    .replace(/\s+#.*$/, "")
+    .trim()
+    .replace(/^(["'])(.*)\1$/, "$2");
 }
 
 /** The lines before the first `## ` heading, without fenced code. */
 function intro(body: string): string[] {
   const lines: string[] = [];
   let fence: string | null = null;
-  for (const line of body.split(/\r?\n/)) {
+  const visible = body.replace(/<!--[\s\S]*?-->/g, "");
+  for (const line of visible.split(/\r?\n/)) {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+      // A closing fence carries no info string.
+      const closes = marker && marker[0] === fence[0] && marker.length >= fence.length;
+      if (closes && line.trim() === marker) fence = null;
       continue;
     }
     if (marker) {
@@ -74,6 +96,11 @@ function check(path: string): Verdict {
       : { ok: false, reason: "has `visual: false` but no `visualReason`" };
   }
   const lines = intro(body);
+  const unknown = lines
+    .map((line) => /^\s*::workbook-preview\{[^}]*\bartifact="([^"]+)"/.exec(line)?.[1])
+    .find((id) => id !== undefined && artifactIds.size > 0 && !artifactIds.has(id));
+  if (unknown)
+    return { ok: false, reason: `::workbook-preview names an unknown artifact "${unknown}"` };
   if (lines.some((line) => VISUAL_LINE.test(line) || IMAGE.test(line))) return { ok: true };
   return {
     ok: false,

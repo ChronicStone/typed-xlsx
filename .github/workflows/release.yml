@@ -64,6 +64,9 @@ jobs:
 
       - name: Link the release to its docs changelog page
         if: steps.changesets.outputs.published == 'true'
+        # npm is already published here, and a re-run would skip this step, so a failure must not
+        # turn the release red. Run the script by hand if it fails (see AGENTS.md, "Changelog").
+        continue-on-error: true
         run: node .github/scripts/link-release-notes.mjs
         env:
           GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}

@@ -87,7 +87,8 @@ if (version.includes("-")) {
   errors.unshift(
     [
       `typed-xlsx ${version} has no changelog entry.`,
-      `Add ${relative(root, expected)} in the release PR, before it is merged.`,
+      `Add ${relative(root, expected)} in its own docs(changelog) PR to main. The docs hide it until ${version} is published.`,
+      "Changesets rebuilds its release PR whenever main changes, so a commit pushed to that PR can be dropped.",
       `Copy the latest entry in ${relative(root, entriesDir)}/ and follow AGENTS.md, section "Changelog":`,
       `frontmatter (version: "${version}", date, type: ${bumpOf(version)}, summary, install), then`,
       "::changelog-feature blocks with code and a real workbook for headline features, and a",

@@ -56,15 +56,19 @@ export const formatMediumDate = (date: string) =>
     timeZone: "UTC",
   });
 
-/** Sorts versions newest first. */
+/** Sorts versions newest first. A prerelease (`7.0.0-next.0`) ranks below its release. */
 export function compareVersionsDesc(a: string, b: string) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
+  const [coreA = "", preA] = a.split("-", 2);
+  const [coreB = "", preB] = b.split("-", 2);
+  const pa = coreA.split(".").map(Number);
+  const pb = coreB.split(".").map(Number);
   for (let i = 0; i < 3; i++) {
     const d = (pb[i] ?? 0) - (pa[i] ?? 0);
     if (d) return d;
   }
-  return 0;
+  if (preA === undefined || preB === undefined)
+    return (preA === undefined ? 0 : 1) - (preB === undefined ? 0 : 1);
+  return preB.localeCompare(preA, "en", { numeric: true });
 }
 
 /**
