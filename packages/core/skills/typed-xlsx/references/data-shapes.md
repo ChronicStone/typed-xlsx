@@ -383,8 +383,39 @@ export const movements = createExcelSchema<Movement>()
 ## Hierarchies and sections
 
 - **A tree** (categories, an org chart): flatten it depth-first with a `depth` field, and indent the label with `style: ({ row }) => ({ alignment: { indent: row.depth } })`. Bold the parents the same way.
-- **Sections with their own totals** (one block per region): one table per section on the same sheet, each with a `title` and summary rows. Tables stack top to bottom.
+- **Sections with their own totals** (one block per region, then per customer): `groupBy` on one report table. Each group gets a label row and, with `subtotals: true`, a copy of the schema's summary rows over its records. Summary formulas (`sum`, `average`, `count`, `min`, `max`) are written as `SUBTOTAL()`, so the grand total skips the subtotals and follows filters. Groups fold with Excel's outline buttons (`collapsed: true` writes them folded). Streamed rows must arrive sorted by every level.
+- **Separate blocks with their own titles**: one table per section on the same sheet, each with a `title` and summary rows. Tables stack top to bottom.
 - **One sheet per entity** (one tab per customer or preset): loop over the entities and call `.sheet(name).table(...)` for each. Excel limits sheet names to 31 characters: longer names are cut, and a repeated name gets a ` (2)` suffix. Build short unique names yourself so charts, pivots and `#'Sheet'!A1` links can find them.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+
+type Invoice = { region: string; customer: string; amount: number };
+
+const invoices = createExcelSchema<Invoice>()
+  .column("customer", { accessor: "customer", summary: (s) => [s.label("Total")] })
+  .column("region", { accessor: "region" })
+  .column("amount", { accessor: "amount", format: "#,##0.00", summary: (s) => [s.formula("sum")] })
+  .build();
+
+export function groupedByRegion(rows: Invoice[]) {
+  return createWorkbook()
+    .sheet("Receivables")
+    .table("invoices", {
+      schema: invoices,
+      rows,
+      groupBy: [
+        { column: "region", sort: "asc", subtotals: true },
+        {
+          column: "customer",
+          label: ({ key, count }) => `${key} (${count})`,
+          subtotals: true,
+          collapsed: true,
+        },
+      ],
+    });
+}
+```
 
 ```ts
 import { createExcelSchema, createWorkbook } from "typed-xlsx";
