@@ -21,19 +21,36 @@ const props = withDefaults(
 
 /** Rows drawn before the "more rows in the file" line; the frame shows about 15 of them. */
 const MAX_ROWS = 20;
+/** Body rows kept below a frozen header block, which can be most of the first rows. */
+const BODY_ROWS = 15;
 
 /**
- * Keeps only the sheet shown, cut to its first MAX_ROWS rows with the renderer's own gap marker,
- * so a long example does not put thousands of cells into the page HTML and payload.
+ * Keeps only the sheet shown, cut to its first rows with the renderer's own gap marker, so a long
+ * example does not put thousands of cells into the page HTML and payload. A cut sheet is a static
+ * excerpt: its frozen pane is dropped, since pinned header rows would leave only a few body rows
+ * visible in the small frame while scrolling.
  */
-function trimSheet(sheet: PreviewSheet): PreviewSheet {
-  if (sheet.rows <= MAX_ROWS || (sheet.gap && sheet.gap.after <= MAX_ROWS)) return sheet;
+function trimSheet(sheet: PreviewSheet): {
+  sheet: PreviewSheet;
+  trimmed: boolean;
+  headerRows: number;
+} {
+  const headerRows = sheet.freeze?.rows ?? 0;
+  const limit = Math.max(MAX_ROWS, (sheet.freeze?.rows ?? 0) + BODY_ROWS);
+  if (sheet.rows <= limit || (sheet.gap && sheet.gap.after <= limit)) {
+    return { sheet, trimmed: false, headerRows };
+  }
   const cells: PreviewSheet["cells"] = {};
   for (const [address, cell] of Object.entries(sheet.cells)) {
     const row = Number(/\d+$/.exec(address)?.[0]);
-    if (row <= MAX_ROWS) cells[address] = cell;
+    if (row <= limit) cells[address] = cell;
   }
-  return { ...sheet, cells, gap: { after: MAX_ROWS, hidden: sheet.rows - MAX_ROWS } };
+  const { freeze: _freeze, ...rest } = sheet;
+  return {
+    sheet: { ...rest, cells, gap: { after: limit, hidden: sheet.rows - limit } },
+    trimmed: true,
+    headerRows,
+  };
 }
 
 const { data: model } = await useAsyncData(
@@ -45,7 +62,7 @@ const { data: model } = await useAsyncData(
     const index = Math.max(0, found);
     const sheet = workbook.sheets[index];
     if (!sheet) return null;
-    return { index, sheet: trimSheet(sheet), styles: workbook.styles, dxfs: workbook.dxfs };
+    return { index, ...trimSheet(sheet), styles: workbook.styles, dxfs: workbook.dxfs };
   },
 );
 const index = computed(() => model.value?.index ?? 0);
@@ -56,6 +73,21 @@ onMounted(() => {
   narrow.value = window.matchMedia("(max-width: 767px)").matches;
 });
 const effectiveZoom = computed(() => (narrow.value ? props.zoom * 0.8 : props.zoom));
+/** Body rows the frame shows without scrolling below a frozen header block. */
+const VISIBLE_BODY_ROWS = 6;
+const COLUMN_HEADER_PX = 22;
+/**
+ * The frame grows past maxHeight for a sheet whose frozen header block (a report header and the
+ * table header) would otherwise leave only two or three body rows in view.
+ */
+const frameHeight = computed(() => {
+  const data = model.value;
+  if (!data || data.headerRows === 0) return props.maxHeight;
+  const rowPx = (row: number) => data.sheet.rowHeights[row] ?? data.sheet.defaultRowHeight;
+  let rows = 0;
+  for (let row = 1; row <= data.headerRows + VISIBLE_BODY_ROWS; row++) rows += rowPx(row);
+  return Math.max(props.maxHeight, Math.ceil(COLUMN_HEADER_PX + rows * effectiveZoom.value) + 2);
+});
 const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`);
 </script>
 
@@ -67,13 +99,13 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
         >{{ artifact }}.xlsx <UIcon name="i-lucide-arrow-up-right" class="size-3.5"
       /></NuxtLink>
     </figcaption>
-    <div class="cl-sheet-frame" :style="{ maxHeight: `${maxHeight}px` }">
+    <div class="cl-sheet-frame" :style="{ maxHeight: `${frameHeight}px` }">
       <XlsxSheet
         :sheet="sheet"
         :styles="model.styles"
         :dxfs="model.dxfs"
         :zoom="effectiveZoom"
-        :extra-rows="1"
+        :extra-rows="model.trimmed ? 0 : 1"
       />
     </div>
   </figure>
@@ -122,5 +154,13 @@ const href = computed(() => `/playground/${props.artifact}?sheet=${index.value}`
   background: #fff;
   border: 1px solid var(--ui-border);
   box-shadow: 0 18px 40px -30px rgba(16, 60, 36, 0.55);
+}
+/* The "more rows in the file" line is centred on the whole sheet, which can be wider than the
+   frame; keep its label at the left of the frame so it stays readable. */
+.cl-sheet-frame :deep(.xs-gap) {
+  place-items: center start;
+}
+.cl-sheet-frame :deep(.xs-gap span) {
+  left: 56px;
 }
 </style>
