@@ -1,0 +1,27 @@
+{
+  "id": "tour-workbook-pivots",
+  "domain": "tour",
+  "title": "Pivot Tables Tour",
+  "description": "Every pivot example from the Pivot Tables guide on real rows: filters, several aggregations, percentages, date groups, themed pivots and a pivot chart.",
+  "developerHook": "Each tab is the code of one Pivot Tables docs example: the docs draw these tabs under the examples.",
+  "tags": ["pivots", "feature-tour", "docs"],
+  "features": [
+    "pivot filters",
+    "several aggregations",
+    "percent of row and column",
+    "date grouping by year and month",
+    "pivot themes and banding",
+    "pivot charts"
+  ],
+  "covers": ["pivot-chart", "hex-colors"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-pivots.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "board",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Pivot tables tour",
+    "playgroundSummary": "One tab per Pivot Tables docs example: a filtered pivot, several aggregations, percentages, date groups, themed and banded pivots, and a pivot chart."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "tour-workbook-tables",
+  "domain": "tour",
+  "title": "Excel Tables Tour",
+  "description": "Native Excel tables from the Excel Tables guide: a gallery of built-in styles, per-cell styles over a table style, and totals rows with sums, counts, averages and labels.",
+  "developerHook": "Each tab is the code of one Excel Tables docs example: the docs draw these tabs under the examples.",
+  "tags": ["excel-table", "feature-tour", "docs"],
+  "features": [
+    "excel-table mode",
+    "built-in table styles",
+    "per-cell styles over a table style",
+    "totals row functions and labels"
+  ],
+  "covers": ["excel-table", "hex-colors"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-tables.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Excel tables tour",
+    "playgroundSummary": "One tab per Excel Tables docs example: a style gallery, per-cell styles over a table style, an empty totals row, per-column totals and a SaaS metrics table."
+  }
+}

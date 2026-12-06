@@ -37,8 +37,14 @@ jobs:
       - name: Check formatting
         run: bun run format:check
 
+      - name: Check the changelog has an entry for this version
+        run: bun run check:changelog
+
       - name: Run workspace checks
         run: bunx turbo run check --filter=!typed-xlsx-benchmark
+
+      - name: Check docs visuals
+        run: bun run --cwd apps/docs check:docs-visuals
 
       - name: Verify docs Twoslash
         run: bunx turbo run twoslash:verify --filter=typed-xlsx-docs

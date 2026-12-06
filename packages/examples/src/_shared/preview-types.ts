@@ -45,6 +45,43 @@ export interface PreviewCell {
   cf?: number;
   /** image url for IMAGE() formulas */
   src?: string;
+  /** rich-text runs, when the cell mixes fonts */
+  rt?: PreviewRun[];
+  /** data bar, color scale or icon set drawn on the cell */
+  vis?: PreviewCellVisual;
+}
+
+/** One run of a rich-text cell: its text and the font it sets. */
+export interface PreviewRun extends Pick<PreviewStyle, "b" | "i" | "u" | "st" | "c" | "sz"> {
+  t: string;
+}
+
+/** What a data bar, color scale or icon set rule draws on one cell. */
+export interface PreviewCellVisual {
+  /** data bar: left and right edges as fractions of the cell width; `axis` when values go below 0 */
+  bar?: { x0: number; x1: number; c: string; g?: 1; axis?: number };
+  /** color-scale fill */
+  bg?: string;
+  /** icon set name, as Excel names it, and the icon's index from the lowest */
+  icon?: { set: string; i: number };
+  /** the rule shows the bar or icon only */
+  hide?: 1;
+}
+
+/** Row outline levels, the buttons Excel draws left of the row numbers. */
+export interface PreviewOutline {
+  /** outline level by row number; rows at level 0 are left out */
+  levels: Record<number, number>;
+  max: number;
+  /** false when each group's summary row sits above it */
+  summaryBelow: boolean;
+  /** rows whose group is folded */
+  collapsed?: number[];
+}
+
+export interface PreviewNote {
+  text: string;
+  author?: string;
 }
 
 export interface PreviewSparkline {
@@ -141,6 +178,15 @@ export interface PreviewValidation {
   error?: string;
 }
 
+/** How a sheet is shown in Excel: tab color, hidden tab, gridlines, zoom, direction. */
+export interface PreviewSheetView {
+  tabColor?: string;
+  hidden?: "hidden" | "veryHidden";
+  noGrid?: 1;
+  rtl?: 1;
+  zoom?: number;
+}
+
 export interface PreviewSheet {
   name: string;
   /** worksheet part, e.g. "sheet3.xml" */
@@ -163,8 +209,15 @@ export interface PreviewSheet {
   images: PreviewImage[];
   charts?: PreviewChart[];
   protected: boolean;
+  view?: PreviewSheetView;
   /** rows elided from very long sheets: rows (after + 1 .. after + hidden) are not in `cells` */
   gap?: { after: number; hidden: number };
+  /** row groups, drawn as outline buttons */
+  outline?: PreviewOutline;
+  /** rows hidden in the file, such as the rows of a folded group */
+  hiddenRows?: number[];
+  /** notes by cell reference */
+  notes?: Record<string, PreviewNote>;
 }
 
 export interface PreviewWorkbook {

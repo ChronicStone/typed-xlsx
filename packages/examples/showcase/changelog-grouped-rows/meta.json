@@ -1,0 +1,20 @@
+{
+  "id": "changelog-grouped-rows",
+  "domain": "tour",
+  "title": "Changelog: Grouped Rows",
+  "description": "Salaries grouped by team, with a label row per team and subtotal rows named after their group.",
+  "developerHook": "The changelog shows this workbook next to the code that writes it.",
+  "tags": ["changelog"],
+  "features": ["grouped rows", "subtotal labels"],
+  "covers": ["group-subtotals", "group-subtotal-label"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/changelog-grouped-rows.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Grouped rows",
+    "playgroundSummary": "Seven people in three teams, one label row and one subtotal per team, and a grand total."
+  }
+}

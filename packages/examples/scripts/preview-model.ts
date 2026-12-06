@@ -7,6 +7,8 @@ import { DOMParser } from "@xmldom/xmldom";
 import { unzipSync } from "fflate";
 import type { Element as XmlElement } from "@xmldom/xmldom";
 import { readChart } from "./preview-charts";
+import { readSheetView } from "./preview-sheet-view";
+import { addSheetVisuals } from "./preview-visuals";
 import type {
   PreviewCell,
   PreviewChart,
@@ -1223,6 +1225,7 @@ export function buildWorkbookPreview(
   const sheetDefs = kids(workbook, "sheet").map((el) => ({
     name: attr(el, "name") ?? "Sheet",
     part: wbRels.get(attr(el, "r:id") ?? "")?.target ?? "",
+    el,
   }));
 
   // pass 1: load raw cells and tables for every sheet so cross-sheet formulas resolve
@@ -1580,9 +1583,17 @@ export function buildWorkbookPreview(
       images,
       ...(charts.length ? { charts } : {}),
       protected: !!first(doc, "sheetProtection"),
+      ...readSheetView(doc, def.el),
     };
     if (freeze && (freeze.rows || freeze.cols)) sheet.freeze = freeze;
     if (gap) sheet.gap = gap;
+    addSheetVisuals(sheet, {
+      xml: files.get(def.part) ?? "<worksheet/>",
+      files,
+      rels,
+      keep,
+      valueAt: (r, c) => engine.cellValue(evalSheet, r, c),
+    });
     return sheet;
   });
 

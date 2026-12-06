@@ -1,0 +1,20 @@
+{
+  "id": "changelog-sheet-blocks",
+  "domain": "tour",
+  "title": "Changelog: Sheet Blocks",
+  "description": "An invoice table under a block with a title, the period and two KPIs that stay live formulas.",
+  "developerHook": "The changelog shows this workbook next to the code that writes it.",
+  "tags": ["changelog"],
+  "features": ["sheet blocks", "KPI formulas"],
+  "covers": ["block-header", "kpi-formula", "block-place"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/changelog-sheet-blocks.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Sheet blocks",
+    "playgroundSummary": "37 invoices under a block with a title, the period, and two KPI formulas over the table."
+  }
+}

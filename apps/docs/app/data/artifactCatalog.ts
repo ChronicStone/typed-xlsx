@@ -114,8 +114,14 @@ function normalizeSourceModule(source: string) {
 
 const sourcePaneOrder = ["schema.ts", "workbook.ts", "data.ts", "buffered.ts", "stream.ts"];
 
+/**
+ * The `changelog-*` examples are small workbooks drawn next to the code on /changelog. They open in
+ * the playground from there, but stay out of its gallery and its previous/next navigation.
+ */
+const galleryCatalog = artifactCatalog.filter((artifact) => !artifact.id.startsWith("changelog-"));
+
 export function getArtifactCatalog() {
-  return artifactCatalog;
+  return galleryCatalog;
 }
 
 export function findArtifactCatalogEntry(id: string) {

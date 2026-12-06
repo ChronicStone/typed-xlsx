@@ -21,6 +21,9 @@ const createDocsSchema = () =>
         }),
       )
       .optional(),
+    /** false for a page with nothing to draw; scripts/check-docs-visuals.ts then needs visualReason */
+    visual: z.boolean().optional(),
+    visualReason: z.string().optional(),
   });
 
 let collections: Record<string, DefinedCollection>;
@@ -60,7 +63,7 @@ if (locales && Array.isArray(locales)) {
         cwd,
         include: "**",
         prefix: "/",
-        exclude: ["index.md"],
+        exclude: ["index.md", "changelog/**"],
       },
       schema: createDocsSchema(),
     }),
@@ -73,5 +76,26 @@ if (locales && Array.isArray(locales)) {
     }),
   };
 }
+
+/**
+ * Hand-written release notes, one file per version: content/changelog/6-0-0.md is /changelog/6-0-0.
+ * `bun run check:changelog` fails when the version in packages/core/package.json has no file here.
+ */
+collections.changelog = defineCollection({
+  type: "page",
+  source: {
+    cwd,
+    include: "changelog/*.md",
+    prefix: "/changelog",
+  },
+  schema: z.object({
+    version: z.string(),
+    date: z.string(),
+    type: z.enum(["major", "minor", "patch"]),
+    summary: z.string(),
+    install: z.string().optional(),
+    migration: z.string().optional(),
+  }),
+});
 
 export default defineContentConfig({ collections });

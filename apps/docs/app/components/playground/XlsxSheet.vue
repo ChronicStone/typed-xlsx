@@ -8,6 +8,8 @@ import type {
 } from "typed-xlsx-examples";
 import { colLetter, parseCellRef, parseRangeRef, tableStyleColors } from "./xlsx";
 import XlsxChart from "./XlsxChart.vue";
+import XlsxCellVisual from "./XlsxCellVisual.vue";
+import { OUTLINE_STEP, hiddenRowSet, outlineMarks, outlineWidth, runCss } from "./sheet-visuals";
 
 const props = withDefaults(
   defineProps<{
@@ -26,6 +28,8 @@ const props = withDefaults(
     compact?: boolean;
     /** thumbnails: shrink merged cells so they end within this width (unzoomed px) */
     clipWidth?: number;
+    /** draw every note open, as Excel's "Show All Notes" does */
+    showNotes?: boolean;
   }>(),
   {
     interactive: false,
@@ -35,11 +39,14 @@ const props = withDefaults(
     extraRows: 0,
     extraCols: 0,
     compact: false,
+    showNotes: false,
   },
 );
 const emit = defineEmits<{ "select-cell": [ref: string]; "select-col": [col: number] }>();
 
-const RN_W = 40;
+/** row number column, widened by the outline gutter when rows are grouped */
+const RN_W_BASE = 40;
+const RN_W = computed(() => RN_W_BASE + outlineWidth(props.sheet));
 const HEAD_H = 22;
 
 /* ---------- geometry ---------- */
@@ -51,7 +58,9 @@ const colWidths = computed(() =>
 const rowList = computed(() => {
   const out: Array<number | null> = [];
   const { rows, gap } = props.sheet;
+  const hidden = hiddenRowSet(props.sheet);
   for (let r = 1; r <= rows + props.extraRows; r++) {
+    if (hidden.has(r)) continue;
     if (gap && r > gap.after && r <= gap.after + gap.hidden) {
       if (r === gap.after + 1) out.push(null);
       continue;
@@ -69,7 +78,7 @@ const gridRowOf = computed(() => {
   return m;
 });
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `${RN_W}px ${colWidths.value.map((w) => `${w}px`).join(" ")}`,
+  gridTemplateColumns: `${RN_W.value}px ${colWidths.value.map((w) => `${w}px`).join(" ")}`,
   gridTemplateRows: `${props.compact ? "" : `${HEAD_H}px `}${rowList.value.map((r) => `${rowHeight(r)}px`).join(" ")}`,
   zoom: props.zoom,
 }));
@@ -82,7 +91,8 @@ const stickyTop = (r: number) => {
   for (let k = 1; k < r; k++) y += rowHeight(k);
   return y;
 };
-const stickyLeft = (c: number) => RN_W + colWidths.value.slice(0, c - 1).reduce((a, b) => a + b, 0);
+const stickyLeft = (c: number) =>
+  RN_W.value + colWidths.value.slice(0, c - 1).reduce((a, b) => a + b, 0);
 
 /* ---------- merges ---------- */
 const merges = computed(() => {
@@ -256,13 +266,18 @@ const renderCells = computed<RenderCell[]>(() => {
           tableCss.fontWeight = "700";
         } else if (tr.role === "band" && !base?.f && tr.colors.band)
           tableCss.background = tr.colors.band;
-        else if (tr.role === "total") {
+        if ("bodyText" in tr.colors && (tr.role === "band" || tr.role === "body") && !base?.f) {
+          if (tr.role === "body" && tr.colors.body) tableCss.background = tr.colors.body;
+          if (!base?.c && tr.colors.bodyText) tableCss.color = tr.colors.bodyText;
+        } else if (tr.role === "total") {
           tableCss.fontWeight = "700";
           tableCss.borderTop = `3px double ${tr.colors.line}`;
         }
       }
       const css = styleCss(cell?.cf != null ? { ...base, ...props.dxfs[cell.cf] } : base, tableCss);
+      if (cell?.vis?.bg) css.background = cell.vis.bg;
       const cls: string[] = [];
+      if (props.sheet.notes?.[ref]) cls.push("has-note");
       const kind = cell?.t;
       const ha =
         base?.ha ?? (kind === "n" ? "right" : kind === "b" || kind === "e" ? "center" : "left");
@@ -352,13 +367,47 @@ function sparkPath(s: PreviewSparkline, w: number, h: number) {
   return { line: pts.join(" "), dots, bars: [] };
 }
 
+/* ---------- outline gutter and notes ---------- */
+const marks = computed(() => outlineMarks(props.sheet));
+const rowTopPx = computed(() => {
+  const top = new Map<number, number>();
+  let y = contentTop.value;
+  for (const r of rowList.value) {
+    if (r != null) top.set(r, y);
+    y += rowHeight(r);
+  }
+  return top;
+});
+const noteBoxes = computed(() => {
+  const notes = props.sheet.notes;
+  if (!notes) return [];
+  return Object.entries(notes).flatMap(([ref, note]) => {
+    const at = parseCellRef(ref);
+    const top = at ? rowTopPx.value.get(at.r) : undefined;
+    if (!at || top == null || at.c > nCols.value) return [];
+    const open = props.showNotes || props.selected === ref;
+    if (!open) return [];
+    const right = stickyLeft(at.c) + (colWidths.value[at.c - 1] ?? 64);
+    return [
+      {
+        ref,
+        note,
+        left: right + 14,
+        top: Math.max(contentTop.value, top - 6),
+        anchor: right,
+        cellTop: top,
+      },
+    ];
+  });
+});
+
 function onCellClick(rc: RenderCell) {
   if (props.interactive) emit("select-cell", rc.ref);
 }
 function onColClick(c: number) {
   if (props.interactive) emit("select-col", c);
 }
-const cornerLeft = computed(() => RN_W);
+const cornerLeft = computed(() => RN_W.value);
 const contentTop = computed(() => (props.compact ? 0 : HEAD_H));
 const totalHidden = computed(() => props.sheet.gap?.hidden ?? 0);
 defineExpose({ parseCellRef });
@@ -368,7 +417,16 @@ defineExpose({ parseCellRef });
   <div ref="root" class="xs" :class="{ interactive, compact }">
     <div class="xs-grid" :style="gridStyle">
       <template v-if="!compact">
-        <div class="xs-h corner" />
+        <div class="xs-h corner">
+          <span v-if="sheet.outline" class="xs-olv" aria-hidden="true">
+            <span
+              v-for="n in sheet.outline.max + 1"
+              :key="n"
+              :style="{ width: `${OUTLINE_STEP}px` }"
+              ><i>{{ n }}</i></span
+            >
+          </span>
+        </div>
         <button
           v-for="c in nCols"
           :key="'h' + c"
@@ -391,13 +449,26 @@ defineExpose({ parseCellRef });
         <div
           v-if="r != null"
           class="xs-h rowh"
-          :class="{ on: selected && parseCellRef(selected)?.r === r, 'fz-r': r <= frozenRows }"
+          :class="{
+            on: selected && parseCellRef(selected)?.r === r,
+            'fz-r': r <= frozenRows,
+            'has-ol': !!sheet.outline,
+          }"
           :style="{
             gridRow: gridRowOf.get(r),
             gridColumn: 1,
             ...(r <= frozenRows ? { top: `${stickyTop(r)}px` } : {}),
           }"
         >
+          <span v-if="sheet.outline" class="xs-ol" aria-hidden="true">
+            <span
+              v-for="m in marks.get(r) ?? []"
+              :key="m.level + (m.button ?? m.line ?? '')"
+              class="xs-olm"
+              :class="[m.line ? `ol-${m.line}` : '', m.button ? `ol-btn ol-${m.button}` : '']"
+              :style="{ left: `${2 + (m.level - 1) * OUTLINE_STEP}px`, width: `${OUTLINE_STEP}px` }"
+            />
+          </span>
           {{ r }}
         </div>
         <div
@@ -464,7 +535,16 @@ defineExpose({ parseCellRef });
             />
           </template>
         </svg>
-        <span v-else class="xs-t">{{ rc.cell?.v }}</span>
+        <template v-else>
+          <XlsxCellVisual v-if="rc.cell?.vis" :vis="rc.cell.vis" />
+          <span class="xs-t" :class="{ 'xs-hide': rc.cell?.vis?.hide }"
+            ><template v-if="rc.cell?.rt"
+              ><span v-for="(run, k) in rc.cell.rt" :key="k" :style="runCss(run)">{{
+                run.t
+              }}</span></template
+            ><template v-else>{{ rc.cell?.v }}</template></span
+          >
+        </template>
         <span v-if="rc.filter" class="xs-filter" aria-hidden="true"
           ><svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" /></svg
         ></span>
@@ -492,6 +572,20 @@ defineExpose({ parseCellRef });
         :chart="ch"
         :style="{ left: `${cornerLeft + ch.x}px`, top: `${contentTop + ch.y}px` }"
       />
+      <template v-for="box in noteBoxes" :key="'note' + box.ref">
+        <span
+          class="xs-note-line"
+          :style="{
+            left: `${box.anchor}px`,
+            top: `${box.cellTop + 3}px`,
+            width: `${box.left - box.anchor}px`,
+          }"
+          aria-hidden="true"
+        />
+        <span class="xs-note" :style="{ left: `${box.left}px`, top: `${box.top}px` }"
+          ><b v-if="box.note.author">{{ box.note.author }}:</b> {{ box.note.text }}</span
+        >
+      </template>
     </div>
   </div>
 </template>
@@ -723,6 +817,117 @@ defineExpose({ parseCellRef });
 .xs-chart {
   position: absolute;
   z-index: 5;
+}
+/* ---------- outline gutter, notes, rich text ---------- */
+.xs-h.rowh.has-ol {
+  justify-items: end;
+  padding-right: 6px;
+}
+.xs-ol,
+.xs-olv {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+}
+.xs-olv span {
+  display: grid;
+  place-items: center;
+}
+.xs-olv i {
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border: 1px solid #9aa9a0;
+  border-radius: 2px;
+  background: #fff;
+  font:
+    600 8px/1 "JetBrains Mono",
+    ui-monospace,
+    monospace;
+  font-style: normal;
+  color: #3f5148;
+}
+.xs-olm {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.xs-olm.ol-mid::before,
+.xs-olm.ol-end::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid #6b7d73;
+}
+.xs-olm.ol-end::before {
+  bottom: 50%;
+}
+.xs-olm.ol-end::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 5px;
+  border-top: 1.5px solid #6b7d73;
+}
+.xs-olm.ol-btn::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  transform: translateY(-50%);
+  border: 1px solid #6b7d73;
+  border-radius: 2px;
+  background:
+    linear-gradient(#3f5148, #3f5148) center / 7px 1.5px no-repeat,
+    #fff;
+}
+.xs-olm.ol-folded::before {
+  background:
+    linear-gradient(#3f5148, #3f5148) center / 7px 1.5px no-repeat,
+    linear-gradient(#3f5148, #3f5148) center / 1.5px 7px no-repeat,
+    #fff;
+}
+.xs-hide {
+  visibility: hidden;
+}
+.xs-c .xs-t {
+  position: relative;
+}
+.xs-c.has-note::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent #d32f2f transparent transparent;
+  z-index: 1;
+}
+.xs-note {
+  position: absolute;
+  z-index: 6;
+  width: 180px;
+  padding: 5px 7px;
+  background: #fffbcc;
+  border: 1px solid #b7a74a;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.12);
+  color: #1f2937;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: normal;
+  pointer-events: none;
+}
+.xs-note-line {
+  position: absolute;
+  z-index: 6;
+  border-top: 1px solid #1f2937;
+  pointer-events: none;
 }
 .xs-gap {
   display: grid;

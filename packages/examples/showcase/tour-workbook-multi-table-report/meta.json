@@ -1,0 +1,35 @@
+{
+  "id": "tour-workbook-multi-table-report",
+  "domain": "tour",
+  "title": "Multi-Table Report Recipe",
+  "description": "The Multi-Table Reports recipe run on sample invoices: a hidden rates sheet, grouped invoices under a KPI header, and an executive summary tab with a chart, placed first.",
+  "developerHook": "The recipe's code as written in the docs: lookups through .uses(), grouped subtotals, formula and reduce() KPIs, a chart over a rollup table and tab placement.",
+  "tags": ["recipe", "feature-tour", "docs"],
+  "features": [
+    "cross-table lookups",
+    "grouped subtotals",
+    "header blocks",
+    "charts",
+    "sheet placement"
+  ],
+  "covers": [
+    "cross-lookup",
+    "group-subtotals",
+    "block-header",
+    "kpi-formula",
+    "kpi-reduce",
+    "sheet-place",
+    "print-area",
+    "row-style"
+  ],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-multi-table-report.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "board",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Recipe",
+    "playgroundSummary": "The Multi-Table Reports recipe: Summary tab with KPIs and a chart, grouped Invoices with a header block, hidden Rates lookup."
+  }
+}

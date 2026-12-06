@@ -16,11 +16,16 @@ export type {
 
 export type {
   PreviewCell,
+  PreviewCellVisual,
+  PreviewNote,
+  PreviewOutline,
+  PreviewRun,
   PreviewChart,
   PreviewChartKind,
   PreviewChartSeries,
   PreviewImage,
   PreviewSheet,
+  PreviewSheetView,
   PreviewSparkline,
   PreviewStyle,
   PreviewTable,
