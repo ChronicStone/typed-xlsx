@@ -1,9 +1,14 @@
 {
   "id": "renewal-ops-workbook",
+  "domain": "sales",
   "title": "Renewal Ops Workbook",
   "description": "An editable renewal planning workbook with typed formulas, locked logic, validations, and workflow-safe inputs.",
   "developerHook": "Generate Excel files that users can safely edit without breaking the logic layer.",
-  "tags": ["renewals", "editable", "workflow"],
+  "tags": [
+    "renewals",
+    "editable",
+    "workflow"
+  ],
   "features": [
     "validation DSL",
     "sheet protection",
@@ -11,6 +16,10 @@
     "hidden formulas",
     "hyperlinks",
     "conditional styles"
+  ],
+  "covers": [
+    "validation",
+    "computed-excel"
   ],
   "datasetProfile": "medium",
   "artifactFile": "artifact/renewal-ops-workbook.xlsx",

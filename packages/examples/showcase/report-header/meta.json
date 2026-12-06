@@ -1,15 +1,26 @@
 {
   "id": "report-header",
+  "domain": "finance",
   "title": "Report Header",
   "description": "Open invoices under a header block: a title, the filters the export used, and KPIs that are live formulas over the table.",
   "developerHook": "Declare the table, then a block that reads it and sits above it. The header stays frozen with the table's columns.",
-  "tags": ["finance", "reporting", "blocks"],
+  "tags": [
+    "finance",
+    "reporting",
+    "blocks"
+  ],
   "features": [
     "sheet blocks",
     "KPI formulas",
     "freeze panes",
     "print titles",
     "spreadsheet themes"
+  ],
+  "covers": [
+    "block-header",
+    "kpi-formula",
+    "row-style",
+    "computed-excel"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/report-header.xlsx",

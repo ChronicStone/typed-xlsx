@@ -1,15 +1,24 @@
 {
   "id": "native-excel-forecast-table",
+  "domain": "operations",
   "title": "Native Excel Forecast Table",
   "description": "A forecast workbook built as a real Excel table with structured refs, filter-aware totals, and familiar spreadsheet ergonomics.",
   "developerHook": "Switch from styled ranges to real Excel tables without changing your mental model.",
-  "tags": ["excel-table", "forecast", "operations"],
+  "tags": [
+    "excel-table",
+    "forecast",
+    "operations"
+  ],
   "features": [
     "excel-table mode",
     "autoFilter",
     "totals row",
     "structured references",
     "table styles"
+  ],
+  "covers": [
+    "excel-table",
+    "computed-excel"
   ],
   "datasetProfile": "medium",
   "artifactFile": "artifact/native-excel-forecast-table.xlsx",

@@ -1,9 +1,14 @@
 {
   "id": "saas-metrics",
+  "domain": "product",
   "title": "Monthly SaaS Metrics",
   "description": "The monthly pack a finance team sends on the 1st: an MRR bridge with live formulas, MRR by plan with trend sparklines, and the top accounts with health and renewal dates.",
   "developerHook": "Bake what your code knows, wire what readers will edit, and chart both from the same typed tables.",
-  "tags": ["saas", "finance", "board-report"],
+  "tags": [
+    "saas",
+    "finance",
+    "board-report"
+  ],
   "features": [
     "formula columns",
     "column groups",
@@ -15,6 +20,11 @@
     "hyperlinks",
     "checkboxes",
     "conditional styles"
+  ],
+  "covers": [
+    "computed-excel",
+    "renderers",
+    "pivot-chart"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/saas-metrics.xlsx",

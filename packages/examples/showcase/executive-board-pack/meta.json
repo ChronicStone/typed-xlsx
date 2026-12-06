@@ -1,9 +1,14 @@
 {
   "id": "executive-board-pack",
+  "domain": "finance",
   "title": "Executive Board Pack",
   "description": "A polished leadership workbook that turns typed customer portfolio data into board-ready views and watchlists.",
   "developerHook": "Compose polished multi-sheet stakeholder exports from one reusable typed schema layer.",
-  "tags": ["board-report", "multi-sheet", "stakeholder-export"],
+  "tags": [
+    "board-report",
+    "multi-sheet",
+    "stakeholder-export"
+  ],
   "features": [
     "buffered workbook",
     "multi-sheet composition",
@@ -13,6 +18,9 @@
     "conditional styles",
     "freeze panes",
     "column selection"
+  ],
+  "covers": [
+    "computed-excel"
   ],
   "datasetProfile": "small",
   "artifactFile": "artifact/executive-board-pack.xlsx",

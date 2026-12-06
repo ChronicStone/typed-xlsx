@@ -4,10 +4,13 @@ import { pathToFileURL } from "node:url";
 import { DOMParser } from "@xmldom/xmldom";
 import { unzipSync } from "fflate";
 import { writeArtifactPreview } from "./build-previews";
-import type {
-  GeneratedExamplesArtifact,
-  GeneratedExamplesManifest,
-  ShowcaseMeta,
+import {
+  SHOWCASE_DOMAINS,
+  SHOWCASE_FEATURES,
+  type GeneratedExamplesArtifact,
+  type GeneratedExamplesManifest,
+  type ShowcaseFeatureKey,
+  type ShowcaseMeta,
 } from "../src/_shared/report-types";
 
 const examplesRoot = path.resolve(import.meta.dirname, "..");
@@ -134,6 +137,9 @@ function writeInspectArtifacts(
   );
 }
 
+type WorkbookBytes = Uint8Array | Buffer;
+type Builder = () => Promise<WorkbookBytes> | WorkbookBytes;
+
 async function loadBuilder(reportDir: string) {
   const streamModule = path.join(reportDir, "stream.ts");
   const workbookModule = path.join(reportDir, "workbook.ts");
@@ -148,11 +154,54 @@ async function loadBuilder(reportDir: string) {
     throw new Error(`Expected buildArtifact export in ${modulePath}`);
   }
 
-  return mod.buildArtifact as () => Promise<Uint8Array | Buffer> | Uint8Array | Buffer;
+  return {
+    buildArtifact: mod.buildArtifact as Builder,
+    // An encrypted example also exports the same workbook before encryption, for the preview.
+    buildPreviewArtifact: mod.buildPreviewArtifact as Builder | undefined,
+  };
+}
+
+function checkMeta(meta: ShowcaseMeta, reportDir: string) {
+  const problems: string[] = [];
+  if (meta.id !== path.basename(reportDir)) problems.push(`id "${meta.id}" is not the folder name`);
+  if (!SHOWCASE_DOMAINS.some((d) => d.key === meta.domain))
+    problems.push(`unknown domain "${meta.domain}"`);
+  for (const key of meta.covers ?? []) {
+    if (!(key in SHOWCASE_FEATURES)) problems.push(`unknown covers key "${key}"`);
+  }
+  if (!meta.covers?.length) problems.push("covers is empty");
+  if (meta.encryption && !meta.covers.includes("encryption"))
+    problems.push('an encrypted example covers "encryption"');
+  if (problems.length) throw new Error(`${meta.id}/meta.json: ${problems.join("; ")}`);
+}
+
+/** Prints which example shows each feature, and fails when a required one has none. */
+function checkCoverage(artifacts: GeneratedExamplesArtifact[], strict: boolean) {
+  const missing: string[] = [];
+  const lines: string[] = [];
+  for (const [key, feature] of Object.entries(SHOWCASE_FEATURES)) {
+    const ids = artifacts
+      .filter((a) => a.covers.includes(key as ShowcaseFeatureKey))
+      .map((a) => a.id);
+    if (!ids.length && feature.required) missing.push(key);
+    lines.push(`  ${key.padEnd(20)} ${String(ids.length).padStart(2)}  ${ids.join(", ")}`);
+  }
+  console.log(`Feature coverage (${artifacts.length} examples):\n${lines.join("\n")}`);
+  if (missing.length && strict) {
+    throw new Error(`No example shows these features: ${missing.join(", ")}`);
+  }
 }
 
 async function main() {
   ensureDir(generatedRoot);
+
+  // `bun run build -- monthly-pnl payroll-register` rebuilds those only and keeps the others.
+  const only = new Set(process.argv.slice(2).filter((arg) => !arg.startsWith("-")));
+  const manifestPath = path.join(generatedRoot, "examples-manifest.json");
+  const previous: GeneratedExamplesArtifact[] =
+    only.size && fs.existsSync(manifestPath)
+      ? (JSON.parse(readUtf8(manifestPath)) as GeneratedExamplesManifest).artifacts
+      : [];
 
   const artifacts: GeneratedExamplesArtifact[] = [];
   const reportDirs = fs
@@ -164,19 +213,41 @@ async function main() {
 
   for (const reportDir of reportDirs) {
     const meta = JSON.parse(readUtf8(path.join(reportDir, "meta.json"))) as ShowcaseMeta;
-    const buildArtifact = await loadBuilder(reportDir);
+    checkMeta(meta, reportDir);
+    if (only.size && !only.has(meta.id)) {
+      // Keep its built files, with the meta as it is now.
+      const kept = previous.find((a) => a.id === meta.id);
+      if (kept) artifacts.push({ ...kept, ...meta, sourceFiles: collectSourceFiles(reportDir) });
+      continue;
+    }
+
+    const started = performance.now();
+    const { buildArtifact, buildPreviewArtifact } = await loadBuilder(reportDir);
     const workbookBytes = await buildArtifact();
     const artifactPath = path.join(reportDir, meta.artifactFile);
+
+    if (meta.encryption && !buildPreviewArtifact) {
+      throw new Error(`${meta.id}: an encrypted example exports buildPreviewArtifact()`);
+    }
+    const previewBytes = buildPreviewArtifact
+      ? new Uint8Array(await buildPreviewArtifact())
+      : undefined;
 
     ensureDir(path.dirname(artifactPath));
     fs.writeFileSync(artifactPath, workbookBytes);
 
-    const entries = unzipWorkbookEntries(workbookBytes);
+    const entries = unzipWorkbookEntries(previewBytes ?? workbookBytes);
     writeInspectArtifacts(reportDir, meta, entries);
-    writeArtifactPreview(reportDir, meta.artifactFile);
+    writeArtifactPreview(reportDir, meta.artifactFile, previewBytes);
+    console.log(
+      `${meta.id}: ${(workbookBytes.length / 1024).toFixed(1)} KB in ${Math.round(performance.now() - started)} ms`,
+    );
 
     artifacts.push({
       id: meta.id,
+      domain: meta.domain,
+      covers: meta.covers,
+      ...(meta.encryption ? { encryption: meta.encryption } : {}),
       title: meta.title,
       description: meta.description,
       developerHook: meta.developerHook,
@@ -193,16 +264,14 @@ async function main() {
     });
   }
 
+  checkCoverage(artifacts, only.size === 0);
+
   const manifest: GeneratedExamplesManifest = {
     generatedAt: new Date().toISOString(),
     artifacts,
   };
 
-  fs.writeFileSync(
-    path.join(generatedRoot, "examples-manifest.json"),
-    JSON.stringify(manifest, null, 2),
-  );
-
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   fs.writeFileSync(path.join(generatedRoot, "examples-manifest.ts"), toTypeScriptModule(manifest));
 }
 

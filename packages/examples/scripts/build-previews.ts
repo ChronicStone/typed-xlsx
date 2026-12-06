@@ -10,10 +10,19 @@ import { buildPreviewThumb, buildWorkbookPreview } from "./preview-model";
 
 const showcaseRoot = path.resolve(import.meta.dirname, "..", "showcase");
 
-export function writeArtifactPreview(reportDir: string, artifactFile: string) {
+/**
+ * `previewBytes` is the workbook to draw when the file on disk can't be read without a password:
+ * the same workbook before `encryptWorkbook()`. The file size shown stays the downloadable file's.
+ */
+export function writeArtifactPreview(
+  reportDir: string,
+  artifactFile: string,
+  previewBytes?: Uint8Array,
+) {
   const workbookPath = path.join(reportDir, artifactFile);
-  const bytes = new Uint8Array(fs.readFileSync(workbookPath));
-  const model = { fileSize: bytes.length, ...buildWorkbookPreview(bytes) };
+  const fileBytes = new Uint8Array(fs.readFileSync(workbookPath));
+  const bytes = previewBytes ?? fileBytes;
+  const model = { fileSize: fileBytes.length, ...buildWorkbookPreview(bytes) };
   const artifactDir = path.dirname(workbookPath);
   fs.writeFileSync(path.join(artifactDir, "preview.json"), JSON.stringify(model));
   fs.writeFileSync(
@@ -44,7 +53,10 @@ if (import.meta.main) {
     const meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")) as {
       id: string;
       artifactFile: string;
+      encryption?: unknown;
     };
+    // An encrypted file needs its plain twin, which only the generator builds.
+    if (meta.encryption) continue;
     const model = writeArtifactPreview(dir, meta.artifactFile);
     const cells = model.sheets.reduce((n, s) => n + Object.keys(s.cells).length, 0);
     const errors = model.sheets.flatMap((s) =>

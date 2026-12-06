@@ -1,9 +1,14 @@
 {
   "id": "territory-performance-matrix",
+  "domain": "sales",
   "title": "Territory Performance Matrix",
   "description": "A runtime-driven matrix that generates region columns from typed context while keeping formulas safe and readable.",
   "developerHook": "Build runtime column layouts without giving up TypeScript safety.",
-  "tags": ["dynamic-columns", "matrix", "territory"],
+  "tags": [
+    "dynamic-columns",
+    "matrix",
+    "territory"
+  ],
   "features": [
     "typed context",
     "dynamic columns",
@@ -11,6 +16,11 @@
     "formula DSL",
     "column placement",
     "excel-table mode"
+  ],
+  "covers": [
+    "excel-table",
+    "column-place",
+    "computed-excel"
   ],
   "datasetProfile": "medium",
   "artifactFile": "artifact/territory-performance-matrix.xlsx",
