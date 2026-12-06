@@ -89,3 +89,34 @@ describe("default sparkline colors", () => {
     expect(xml).toContain('<x14:colorSeries rgb="FF7C3AED"/>');
   });
 });
+
+describe("a sparkline column over a record's sub-rows", () => {
+  type Line = { id: string; sub: string[] };
+  const schema = createExcelSchema<Line>()
+    .column("id", { accessor: "id" })
+    .column("sub", { accessor: "sub" })
+    .column("jan", { accessor: () => 1 })
+    .column("feb", { accessor: () => 2 })
+    .column("line", { type: "sparkline", source: { from: "jan", to: "feb" } })
+    .build();
+  const rows: Line[] = [{ id: "a", sub: ["x", "y"] }];
+  const merges = (bytes: Uint8Array) =>
+    [
+      ...unzipWorkbookEntries(bytes)
+        .get("xl/worksheets/sheet1.xml")!
+        .matchAll(/<mergeCell ref="([^"]+)"/g),
+    ].map((match) => match[1]);
+
+  it("is not merged, in the stream as in the buffered builder", async () => {
+    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { schema });
+    await table.commit({ rows });
+    const sink = new MemoryWorkbookSink();
+    await workbook.pipeTo(
+      new WritableStream({ write: (chunk) => sink.write(chunk), close: () => sink.close() }),
+    );
+    expect(merges(buffered)).toEqual(["A2:A3", "C2:C3", "D2:D3"]);
+    expect(merges(sink.toUint8Array())).toEqual(merges(buffered));
+  });
+});

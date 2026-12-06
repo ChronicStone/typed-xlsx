@@ -1121,7 +1121,8 @@ class StreamTableBuilder<
 
         if (expanded.height > 1) {
           expanded.valuesByColumn.forEach((values, columnIndex) => {
-            if (values.length !== 1) return;
+            // A sparkline is drawn in each sub-row, as the buffered builder writes it: no merge.
+            if (values.length !== 1 || this.state.columns[columnIndex]?.sparkline) return;
             this.state.merges.push({
               startRow,
               endRow,
