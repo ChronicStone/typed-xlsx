@@ -2057,7 +2057,14 @@ export class StreamWorkbookBuilder {
     try {
       await this.writeWorkbook(targetSink);
     } catch (error) {
+      // dispose() removed the temp files the output was reading: say so, without their paths.
+      const disposedDuringOutput = this.disposed;
       await this.release().catch(() => undefined);
+      if (disposedDuringOutput) {
+        throw new Error(
+          "The workbook was disposed while its output was being written. Read the output to the end, or cancel it, before calling dispose().",
+        );
+      }
       throw error;
     }
 

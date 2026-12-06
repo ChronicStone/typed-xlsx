@@ -41,3 +41,24 @@ console.log(readdirSync(${JSON.stringify(base)}).filter((name) => name.startsWit
     },
   );
 });
+describe("reading the output after dispose()", () => {
+  it("fails with a clear error that does not show the temp path", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "file" });
+    const table = await workbook.sheet("S").table("t", { schema });
+    await table.commit({ rows: Array.from({ length: 20_000 }, (_, i) => ({ id: `x${i}` })) });
+    const reader = workbook.toReadableStream().getReader();
+    await reader.read();
+    await workbook.dispose();
+    const drain = async () => {
+      for (;;) if ((await reader.read()).done) return;
+    };
+    const error = await drain().then(
+      () => undefined,
+      (caught: unknown) => caught as Error,
+    );
+    expect(error?.message).toBe(
+      "The workbook was disposed while its output was being written. Read the output to the end, or cancel it, before calling dispose().",
+    );
+    expect(error?.message).not.toContain(tmpdir());
+  });
+});
