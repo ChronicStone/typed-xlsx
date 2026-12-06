@@ -1,10 +1,14 @@
 import examplesManifest from "./generated/examples-manifest";
 
+export { SHOWCASE_DOMAINS, SHOWCASE_FEATURES } from "./src/_shared/report-types";
+
 export type {
   GeneratedExamplesArtifact,
   GeneratedExamplesManifest,
   ShowcaseArtifact,
   ShowcaseDatasetProfile,
+  ShowcaseDomain,
+  ShowcaseFeatureKey,
   ShowcaseMeta,
   ShowcasePreviewConfig,
   ShowcasePreviewKind,
