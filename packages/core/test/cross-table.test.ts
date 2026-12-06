@@ -762,14 +762,14 @@ describe("cross-table criteria and lookup keys over 255 characters", () => {
       .toUint8Array();
     const stored = storedValues(bytes);
     // Row 2 reads the 300-character key, row 3 a short one that still matches normally.
-    expect(["B2", "C2", "D2", "E2", "F2"].map((ref) => stored.get(`Read!${ref}`))).toEqual([
+    expect(["B2", "C2", "D2", "E2", "F2"].map((cell) => stored.get(`Read!${cell}`))).toEqual([
       undefined,
       undefined,
       undefined,
       undefined,
       undefined,
     ]);
-    expect(["B3", "C3", "D3", "E3"].map((ref) => stored.get(`Read!${ref}`))).toEqual([
+    expect(["B3", "C3", "D3", "E3"].map((cell) => stored.get(`Read!${cell}`))).toEqual([
       "5",
       "1",
       "5",

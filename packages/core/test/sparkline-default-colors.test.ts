@@ -92,14 +92,14 @@ describe("default sparkline colors", () => {
 
 describe("a sparkline column over a record's sub-rows", () => {
   type Line = { id: string; sub: string[] };
-  const schema = createExcelSchema<Line>()
+  const subRowSchema = createExcelSchema<Line>()
     .column("id", { accessor: "id" })
     .column("sub", { accessor: "sub" })
     .column("jan", { accessor: () => 1 })
     .column("feb", { accessor: () => 2 })
     .column("line", { type: "sparkline", source: { from: "jan", to: "feb" } })
     .build();
-  const rows: Line[] = [{ id: "a", sub: ["x", "y"] }];
+  const subRows: Line[] = [{ id: "a", sub: ["x", "y"] }];
   const merges = (bytes: Uint8Array) =>
     [
       ...unzipWorkbookEntries(bytes)
@@ -108,10 +108,13 @@ describe("a sparkline column over a record's sub-rows", () => {
     ].map((match) => match[1]);
 
   it("is not merged, in the stream as in the buffered builder", async () => {
-    const buffered = createWorkbook().sheet("S").table("t", { schema, rows }).toUint8ArraySync();
+    const buffered = createWorkbook()
+      .sheet("S")
+      .table("t", { schema: subRowSchema, rows: subRows })
+      .toUint8ArraySync();
     const workbook = createWorkbookStream({ tempStorage: "memory" });
-    const table = await workbook.sheet("S").table("t", { schema });
-    await table.commit({ rows });
+    const table = await workbook.sheet("S").table("t", { schema: subRowSchema });
+    await table.commit({ rows: subRows });
     const sink = new MemoryWorkbookSink();
     await workbook.pipeTo(
       new WritableStream({ write: (chunk) => sink.write(chunk), close: () => sink.close() }),

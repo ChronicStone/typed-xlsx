@@ -2067,6 +2067,7 @@ export class StreamWorkbookBuilder {
       if (disposedDuringOutput) {
         throw new Error(
           "The workbook was disposed while its output was being written. Read the output to the end, or cancel it, before calling dispose().",
+          { cause: error },
         );
       }
       throw error;

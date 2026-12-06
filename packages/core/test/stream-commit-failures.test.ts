@@ -227,7 +227,7 @@ describe("stream commit failures", () => {
 
 describe("a rejected batch in a grouped stream table", () => {
   type Line = { id: string; region: string; amount: number };
-  const schema = createExcelSchema<Line>()
+  const groupedSchema = createExcelSchema<Line>()
     .column("id", { accessor: "id", summary: (s) => [s.label("Total")] })
     .column("region", { accessor: "region" })
     .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
@@ -246,7 +246,9 @@ describe("a rejected batch in a grouped stream table", () => {
 
   async function build(withRejectedBatch: boolean) {
     const workbook = createWorkbookStream({ tempStorage: "memory" });
-    const table = await workbook.sheet("S").table("t", { schema, groupBy: [...groupBy] });
+    const table = await workbook
+      .sheet("S")
+      .table("t", { schema: groupedSchema, groupBy: [...groupBy] });
     await table.commit({ rows: first });
     if (withRejectedBatch) {
       await expect(table.commit({ rows: rejected })).rejects.toThrow(/came back/);

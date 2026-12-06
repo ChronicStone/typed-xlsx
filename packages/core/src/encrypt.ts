@@ -43,7 +43,7 @@ async function readSource(source: EncryptWorkbookSource): Promise<Uint8Array> {
     }
     return bytes;
   }
-  if (typeof (source as PromiseLike<unknown> | undefined)?.then === "function") {
+  if (typeof (source as unknown as PromiseLike<unknown> | undefined)?.then === "function") {
     // toUint8Array() is async in 6.0: the most likely mistake.
     throw new TypeError(
       "encryptWorkbook() was given a Promise. Pass the bytes themselves: encryptWorkbook(await workbook.toUint8Array(), { password }).",
