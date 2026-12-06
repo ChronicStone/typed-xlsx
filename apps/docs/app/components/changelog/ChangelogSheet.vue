@@ -6,6 +6,7 @@
 import { computed, onMounted, ref } from "vue";
 import XlsxSheet from "../playground/XlsxSheet.vue";
 import { loadWorkbookPreview } from "../playground/xlsx";
+import type { PreviewSheet } from "typed-xlsx-examples";
 
 const props = withDefaults(
   defineProps<{
@@ -18,15 +19,37 @@ const props = withDefaults(
   { zoom: 0.78, maxHeight: 300, label: true },
 );
 
-const { data: model } = await useAsyncData(`workbook-preview:${props.artifact}`, () =>
-  loadWorkbookPreview(props.artifact),
+/** Rows drawn before the "more rows in the file" line; the frame shows about 15 of them. */
+const MAX_ROWS = 20;
+
+/**
+ * Keeps only the sheet shown, cut to its first MAX_ROWS rows with the renderer's own gap marker,
+ * so a long example does not put thousands of cells into the page HTML and payload.
+ */
+function trimSheet(sheet: PreviewSheet): PreviewSheet {
+  if (sheet.rows <= MAX_ROWS || (sheet.gap && sheet.gap.after <= MAX_ROWS)) return sheet;
+  const cells: PreviewSheet["cells"] = {};
+  for (const [address, cell] of Object.entries(sheet.cells)) {
+    const row = Number(/\d+$/.exec(address)?.[0]);
+    if (row <= MAX_ROWS) cells[address] = cell;
+  }
+  return { ...sheet, cells, gap: { after: MAX_ROWS, hidden: sheet.rows - MAX_ROWS } };
+}
+
+const { data: model } = await useAsyncData(
+  `changelog-sheet:${props.artifact}:${props.sheet ?? ""}`,
+  async () => {
+    const workbook = await loadWorkbookPreview(props.artifact);
+    if (!workbook) return null;
+    const found = props.sheet ? workbook.sheets.findIndex((s) => s.name === props.sheet) : 0;
+    const index = Math.max(0, found);
+    const sheet = workbook.sheets[index];
+    if (!sheet) return null;
+    return { index, sheet: trimSheet(sheet), styles: workbook.styles, dxfs: workbook.dxfs };
+  },
 );
-const index = computed(() => {
-  const sheets = model.value?.sheets ?? [];
-  const i = props.sheet ? sheets.findIndex((s) => s.name === props.sheet) : 0;
-  return Math.max(0, i);
-});
-const sheet = computed(() => model.value?.sheets[index.value] ?? null);
+const index = computed(() => model.value?.index ?? 0);
+const sheet = computed(() => model.value?.sheet ?? null);
 // Narrow screens: draw the sheet smaller so more of its columns fit beside the gutter.
 const narrow = ref(false);
 onMounted(() => {
