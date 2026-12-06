@@ -870,3 +870,47 @@ describe("sheet blocks: KPI values are formulas over the tables", () => {
     }
   });
 });
+
+describe("sheet blocks: a table column where a KPI needs a single value", () => {
+  type Item = { id: string; v: number };
+  const items = createExcelSchema<Item>()
+    .column("id", { accessor: "id" })
+    .column("v", { accessor: "v" })
+    .build();
+  const message =
+    'Block "h": KPI "x": its formula passes a table column where a single value is expected';
+
+  it("names the block and the KPI (buffered)", () => {
+    const build = () =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema: items, rows: [{ id: "a", v: 1 }] })
+        .block("h", ({ refs }) => ({
+          kpis: [
+            {
+              label: "x",
+              // Possible from JavaScript, or through a cast.
+              value: refs.table("t").lookup({
+                where: "id",
+                is: refs.table("t").column("id") as never,
+                take: "v",
+              }),
+            },
+          ],
+        }))
+        .toUint8ArraySync();
+    expect(build).toThrow(message);
+  });
+
+  it("names the block and the KPI (stream)", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: items });
+    expect(() =>
+      sheet.block("h", {
+        kpis: [{ label: "x", value: table.column("v").countIf(table.column("id") as never) }],
+      }),
+    ).toThrow(message);
+    await workbook.dispose();
+  });
+});

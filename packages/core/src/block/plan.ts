@@ -195,7 +195,14 @@ function planKpi(id: string, kpi: BlockKpi, index: number): BlockKpiPlan {
   if (typeof kpi.label !== "string") fail(id, `kpis[${index}].label must be text.`);
   if (isBlockFormula(kpi.value)) {
     const { value, ...rest } = kpi;
-    return { ...rest, value: null, formula: value.toExpr() };
+    const formula = value.toExpr();
+    if (!isWholeExpr(formula)) {
+      fail(
+        id,
+        `KPI "${kpi.label}": its formula passes a table column where a single value is expected, such as lookup({ is }) or countIf(…). Aggregate the column first, such as .sum() or .countA(), or pass a value.`,
+      );
+    }
+    return { ...rest, value: null, formula };
   }
   if (!isStaticValue(kpi.value)) {
     fail(
@@ -260,4 +267,29 @@ export function planBlock(params: {
     ...(spec.theme ? { theme: spec.theme } : {}),
     ...(spec.style ? { style: spec.style } : {}),
   };
+}
+
+const EXPR_KINDS = new Set([
+  "literal",
+  "ref",
+  "series",
+  "collection-aggregate",
+  "scope-aggregate",
+  "binary",
+  "function",
+  "table-range",
+  "summary-ref",
+]);
+
+/**
+ * Whether every node of a KPI formula is an expression. A table column object passed where a value
+ * is expected (from JavaScript, or through a cast) is not, and would fail deep in the writer.
+ */
+function isWholeExpr(expr: unknown): boolean {
+  if (typeof expr !== "object" || expr === null) return false;
+  const node = expr as { kind?: unknown; args?: unknown[]; left?: unknown; right?: unknown };
+  if (typeof node.kind !== "string" || !EXPR_KINDS.has(node.kind)) return false;
+  if (node.kind === "function") return (node.args ?? []).every(isWholeExpr);
+  if (node.kind === "binary") return isWholeExpr(node.left) && isWholeExpr(node.right);
+  return true;
 }
