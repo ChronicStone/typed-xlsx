@@ -235,3 +235,30 @@ export type {
 export type { TableRefs, TableSheetRefs, TableSource } from "./chart/types";
 export type { ValidationErrorAlert, ValidationErrorStyle } from "./validation/types";
 export type { SummaryFormulaRefs } from "./summary/runtime";
+// Types users name in their own helpers and that declaration files reference: schema builders and
+// column sets, the chain's table registry, and the 6.0 options (row styles, placement, icon sets,
+// grouped rows, sheet place).
+export type {
+  ColumnPlacement,
+  ColumnSetLike,
+  DynamicDefinition,
+  ExcelTableSchemaBuilder,
+  GroupDefinition,
+  ResolvedSchemaRows,
+  RowStyleContext,
+  SchemaBuilder,
+  SchemaRowsDefinition,
+} from "./schema/builder";
+export type { ChartTableShape, ChartTableShapeOf, GroupedChartTableShape } from "./chart/types";
+export type { BlockShape } from "./block/types";
+export type { IconSetInput, IconSetName } from "./styles/visual-formats";
+export type {
+  RowGroupLabelContext,
+  RowGroupLevel,
+  RowGroupStyles,
+  StreamRowGroupLabelContext,
+  StreamRowGroupLevel,
+  StreamTableGroupBy,
+  TableGroupBy,
+} from "./row-groups/types";
+export type { SheetPlace } from "./api";

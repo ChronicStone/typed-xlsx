@@ -1723,11 +1723,13 @@ export interface SchemaDefinition<
 > {
   kind: TKind;
   columns: SchemaNode<T, TSchemaContext>[];
-  theme?: SpreadsheetTheme;
+  // `| undefined` on optional fields: the builders set them to undefined, which projects with
+  // exactOptionalPropertyTypes would otherwise reject inside the shipped declarations.
+  theme?: SpreadsheetTheme | undefined;
   /** Whole-row style and conditional rules, from `.rows()`. */
-  rows?: ResolvedSchemaRows<T, TSchemaContext>;
+  rows?: ResolvedSchemaRows<T, TSchemaContext> | undefined;
   /** Names of the tables the schema reads, declared with `.uses()`. */
-  uses?: readonly string[];
+  uses?: readonly string[] | undefined;
   readonly __columnIds?: TColumnId | undefined;
   readonly __columnValues?: TColumnValues | undefined;
   readonly __groupIds?: TGroupId | undefined;
@@ -3249,7 +3251,7 @@ export class ExcelTableSchemaBuilder<
 export type TypedPath<T extends object> = Path<T>;
 
 /** What `.columns()` accepts: a builder made with `defineColumns()` (checked by `ColumnSetCheck`). */
-interface ColumnSetLike {
+export interface ColumnSetLike {
   readonly __schemaKind?: SchemaKind;
 }
 
