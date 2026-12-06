@@ -5,6 +5,8 @@ import * as nuxtUiLocales from "@nuxt/ui/locale";
 import "@shikijs/twoslash/style-rich.css";
 // eslint-disable-next-line import/no-unassigned-import
 import "~/assets/css/docs-theme.css";
+// eslint-disable-next-line import/no-unassigned-import
+import "~/assets/css/changelog.css";
 import { useSubNavigation } from "../layer/app/composables/useSubNavigation";
 import { transformNavigation } from "../layer/app/utils/navigation";
 

@@ -1,0 +1,30 @@
+/* Shared by /changelog, the version pages and the changelog-* content components. */
+:root {
+  --cl-amber: #c98a1b;
+}
+.dark {
+  --cl-amber: #e6c07b;
+}
+.cl-link {
+  color: var(--ui-primary);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.cl-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cl-code-inline {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.08em 0.36em;
+  border-radius: 4px;
+  background: var(--doc-accent-soft);
+  color: var(--ui-text-highlighted);
+}
+
+/* Code panels stay dark in light mode: keep the file name in the header readable. */
+.cl-feature-code .group:has(> pre.shiki) > div:first-child:not(pre) .text-default {
+  color: var(--doc-code-ink);
+}
