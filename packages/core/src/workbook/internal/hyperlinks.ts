@@ -9,17 +9,16 @@ import { toExcelSerial } from "../../excel-date";
 import type { PlannedHyperlink } from "../../planner/rows";
 import { isRichText } from "../../rich-text";
 import type { PrimitiveCellValue } from "../../schema/builder";
+import {
+  EXCEL_MAX_FORMULA_LENGTH,
+  EXCEL_MAX_FORMULA_STRING,
+  EXCEL_MAX_HYPERLINK,
+} from "./limits";
 
 export type { HyperlinkMode } from "../../schema/builder";
 
 /** Most `<hyperlink>` records Excel reads on one sheet. */
 export const EXCEL_MAX_SHEET_HYPERLINKS = 65_530;
-/** Longest formula Excel stores, in characters. */
-export const EXCEL_MAX_FORMULA_LENGTH = 8_192;
-/** Longest text literal inside a formula, and longest link location `HYPERLINK()` reads. */
-const EXCEL_MAX_FORMULA_STRING = 255;
-/** Longest address of a worksheet hyperlink Excel keeps. */
-export const EXCEL_MAX_HYPERLINK_TARGET = 2_079;
 
 /** Counts the `<hyperlink>` records written to one sheet, across its tables. */
 export interface SheetHyperlinkBudget {
@@ -46,9 +45,9 @@ export function routeHyperlink(
   const mode = hyperlink.as ?? "auto";
   const where = `Sheet '${sheetName}', column '${columnId}'${dataRow === undefined ? "" : `, data row ${dataRow}`}`;
   const length = hyperlink.target.length;
-  if (length > EXCEL_MAX_HYPERLINK_TARGET) {
+  if (length > EXCEL_MAX_HYPERLINK) {
     throw new Error(
-      `${where}: the hyperlink target has ${formatCount(length)} characters; Excel allows ${formatCount(EXCEL_MAX_HYPERLINK_TARGET)}. Shorten the URL.`,
+      `${where}: the hyperlink target has ${formatCount(length)} characters; Excel allows ${formatCount(EXCEL_MAX_HYPERLINK)}. Shorten the URL.`,
     );
   }
   // HYPERLINK() returns #VALUE! for a link location over 255 characters, so a longer target is
@@ -56,7 +55,7 @@ export function routeHyperlink(
   const fitsFormula = length <= EXCEL_MAX_FORMULA_STRING;
   if (mode === "formula" && !fitsFormula) {
     throw new Error(
-      `${where}: the hyperlink target has ${formatCount(length)} characters; HYPERLINK() reads at most ${EXCEL_MAX_FORMULA_STRING} and Excel would show #VALUE!. Use as: "auto" or "link" for this link, which writes a cell hyperlink (up to ${formatCount(EXCEL_MAX_HYPERLINK_TARGET)} characters).`,
+      `${where}: the hyperlink target has ${formatCount(length)} characters; HYPERLINK() reads at most ${EXCEL_MAX_FORMULA_STRING} and Excel would show #VALUE!. Use as: "auto" or "link" for this link, which writes a cell hyperlink (up to ${formatCount(EXCEL_MAX_HYPERLINK)} characters).`,
     );
   }
   if (mode === "formula") {

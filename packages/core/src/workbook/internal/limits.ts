@@ -163,7 +163,7 @@ export function createExcelTableNameRegistry() {
 
 /** Characters in one formula, without its `=`. */
 export const EXCEL_MAX_FORMULA_LENGTH = 8_192;
-/** Characters in one text value inside a formula (`"…"`). */
+/** Characters in one text value inside a formula (`"…"`), and in the link location `HYPERLINK()` reads. */
 export const EXCEL_MAX_FORMULA_STRING = 255;
 /** Characters in a data validation formula. */
 export const EXCEL_MAX_VALIDATION_FORMULA = 255;
@@ -171,7 +171,7 @@ export const EXCEL_MAX_VALIDATION_FORMULA = 255;
 export const EXCEL_MAX_NUMBER_FORMAT = 255;
 /** Characters in a font name. */
 export const EXCEL_MAX_FONT_NAME = 31;
-/** Characters in the URL or location of a worksheet hyperlink. */
+/** Characters in the URL or location of a worksheet hyperlink; a longer one throws. */
 export const EXCEL_MAX_HYPERLINK = 2_079;
 
 /** Throws when a formula is longer than Excel reads. Cheap: called for every formula written. */
