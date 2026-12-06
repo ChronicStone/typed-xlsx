@@ -8,10 +8,21 @@ import type { WorkbookDefinedName } from "../workbook/internal/sheet-setup";
  */
 const FUTURE_CALL = /_xlfn\.([A-Za-z0-9_.]+)\(/g;
 
+/**
+ * An Excel function name after `_xlfn.`: `IFNA`, `STDEV.S`, `_xlws.SORT`. Text that only looks
+ * like a call (`_xlfn..(`, `_xlfn.9X(` in a header) must not become a defined name, since an
+ * invalid one could itself make Excel repair the file.
+ */
+const FUNCTION_NAME = /^(?:_xl[a-z]+\.)?[A-Z][A-Z0-9_]*(?:\.[A-Z0-9_]+)*$/;
+
+function addName(name: string, into: Set<string>) {
+  if (FUNCTION_NAME.test(name)) into.add(`_xlfn.${name}`);
+}
+
 /** Adds the `_xlfn.` function names called in `xml` to `into`. */
 export function collectFutureFunctionNames(xml: string, into: Set<string>) {
   if (!xml.includes("_xlfn.")) return;
-  for (const match of xml.matchAll(FUTURE_CALL)) into.add(`_xlfn.${match[1]}`);
+  for (const match of xml.matchAll(FUTURE_CALL)) addName(match[1]!, into);
 }
 
 // "_xlfn." in ASCII. Function names are ASCII, so the bytes can be scanned without decoding.
@@ -44,7 +55,7 @@ export function collectFutureFunctionNamesFromBytes(chunk: Uint8Array, into: Set
       let end = start;
       while (end < chunk.length && isNameByte(chunk[end]!)) end += 1;
       if (end > start && chunk[end] === OPEN_PAREN) {
-        into.add(`_xlfn.${String.fromCharCode(...chunk.subarray(start, end))}`);
+        addName(String.fromCharCode(...chunk.subarray(start, end)), into);
       }
       index = chunk.indexOf(MARKER[0]!, end);
     } else {

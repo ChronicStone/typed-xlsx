@@ -103,10 +103,11 @@ describe("a workbook without newer functions", () => {
 describe("collecting _xlfn names", () => {
   const xml =
     '<c r="A1"><f>_xlfn.IFNA(_xlfn._xlws.SORT(B1:B3),0)+_xlfn.STDEV.S(C1:C3)</f></c>' +
-    '<c r="A2" t="str"><f>"_xlfn.NOTACALL"</f><v>_xlfn.IFNA</v></c>';
+    '<c r="A2" t="str"><f>"_xlfn.NOTACALL"</f><v>_xlfn.IFNA</v></c>' +
+    '<c r="A3" t="inlineStr"><is><t>_xlfn..( _xlfn.9BAD( _xlfn.lower(</t></is></c>';
   const expected = ["_xlfn.IFNA", "_xlfn.STDEV.S", "_xlfn._xlws.SORT"];
 
-  it("reads the called names from text, not names in strings or values", () => {
+  it("reads the called names from text, not names in strings, values or invalid names", () => {
     const names = new Set<string>();
     collectFutureFunctionNames(xml, names);
     expect([...names].sort()).toEqual(expected);
