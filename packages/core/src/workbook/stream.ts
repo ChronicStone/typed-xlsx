@@ -187,6 +187,7 @@ import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import {
   buildPlannedSummaries,
+  lazySummaryRow,
   measureTrailerCellWidth,
   resolveSummaryValue,
   widenColumnForTrailer,
@@ -1535,48 +1536,56 @@ class StreamTableBuilder<
     const defaults = this.state.defaults;
     const widths = this.state.stats.columnWidths;
     const columnById = new Map(this.state.columns.map((column) => [column.id, column]));
-    // Values of each summary row so far, for summaries that read another with refs.summary(id).
-    const rows = new Map<number, Map<string, CellData>>();
+    // Each summary row resolves its cells on demand, for summaries that read another with
+    // refs.summary(id), to the left or to the right.
+    const rows = new Map<number, (columnId: string) => SummaryResolvedValue | undefined>();
     const summaryRowOf = (index: number) => {
-      let written = rows.get(index);
-      if (!written) rows.set(index, (written = new Map()));
-      const present = new Set(
-        summaries.filter((entry) => entry.summaryIndex === index).map((entry) => entry.columnId),
+      const known = rows.get(index);
+      if (known) return known;
+      const entries = new Map(
+        summaries
+          .filter((entry) => entry.summaryIndex === index)
+          .map((entry) => [entry.columnId, entry]),
       );
-      return {
-        written,
-        refs: {
-          row: 0,
-          column: (columnId: string) => {
-            const position = this.state.columns.findIndex((column) => column.id === columnId);
-            return position >= 0 && present.has(columnId) ? position : undefined;
-          },
-          value: (columnId: string) => written.get(columnId),
+      const refs = {
+        row: 0,
+        column: (columnId: string) => {
+          const position = this.state.columns.findIndex((column) => column.id === columnId);
+          return position >= 0 && entries.has(columnId) ? position : undefined;
         },
+        value: (columnId: string): CellData | undefined =>
+          valueOf(columnId) as CellData | undefined,
       };
+      const valueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+        const summary = entries.get(columnId);
+        const column = columnById.get(columnId);
+        const definition = summary && column?.summary?.[summary.summaryIndex];
+        if (!summary || !column || !definition) return undefined;
+        return resolveSummaryValue({
+          definition,
+          value: summary.value,
+          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+          rangeStats: this.state.summaryRangeStatsByColumnId.has(column.id)
+            ? () => this.state.summaryRangeStatsByColumnId.get(column.id)!
+            : undefined,
+          formulaContext: {
+            startRow: 1,
+            endRow: this.state.committedPhysicalRows,
+            column: 0,
+            logicalRows: [],
+            summaryRow: refs,
+            ...(this.crossTables ? { tables: this.crossTables } : {}),
+          },
+        });
+      });
+      rows.set(index, valueOf);
+      return valueOf;
     };
     for (const summary of summaries) {
       const column = columnById.get(summary.columnId);
       const definition = column?.summary?.[summary.summaryIndex];
       if (!column || !definition) continue;
-      const summaryRow = summaryRowOf(summary.summaryIndex);
-      const value = resolveSummaryValue({
-        definition,
-        value: summary.value,
-        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-        rangeStats: this.state.summaryRangeStatsByColumnId.has(column.id)
-          ? () => this.state.summaryRangeStatsByColumnId.get(column.id)!
-          : undefined,
-        formulaContext: {
-          startRow: 1,
-          endRow: this.state.committedPhysicalRows,
-          column: 0,
-          logicalRows: [],
-          summaryRow: summaryRow.refs,
-          ...(this.crossTables ? { tables: this.crossTables } : {}),
-        },
-      });
-      summaryRow.written.set(column.id, value as CellData);
+      const value = summaryRowOf(summary.summaryIndex)(column.id)!;
       const style = summary.unstyled
         ? undefined
         : withTableCellPadding(
@@ -3018,15 +3027,58 @@ function appendTableTrailerRows(
       summaryRowIndex +
       1;
     const values = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
-    const written = new Map<string, CellData>();
     const summaryRowRefs = {
       row: summaryRowNumber - 1,
       column: (columnId: string) => {
         const index = positioned.table.columns.findIndex((candidate) => candidate.id === columnId);
         return index >= 0 && values.has(columnId) ? positioned.columnOffset + index : undefined;
       },
-      value: (columnId: string) => written.get(columnId),
+      value: (columnId: string): CellData | undefined =>
+        summaryValueOf(columnId) as CellData | undefined,
     };
+    const summaryValueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+      const columnIndex = positioned.table.columns.findIndex(
+        (candidate) => candidate.id === columnId,
+      );
+      const column = positioned.table.columns[columnIndex];
+      const summary = values.get(columnId);
+      if (!column || !summary) return undefined;
+      return resolveSummaryValue({
+        definition: column.summary?.[summary.summaryIndex]!,
+        value: summary.value,
+        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+        rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
+          ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
+          : undefined,
+        formulaContext: {
+          startRow: positioned.rowOffset + chrome.bodyRowOffset,
+          endRow:
+            positioned.rowOffset +
+            chrome.bodyRowOffset +
+            positioned.table.committedPhysicalRows -
+            1,
+          column: positioned.columnOffset + columnIndex,
+          ...(positioned.table.rowGroups
+            ? {
+                subtotal: {
+                  rangeHasSubtotals: positioned.table.rowGroups.some((level) => level.subtotals),
+                },
+              }
+            : {}),
+          // Only row-aware summary formulas read this, once per table.
+          get logicalRows() {
+            return (logicalRows ??=
+              positioned.table.logicalRows?.toRanges(
+                positioned.rowOffset + chrome.bodyRowOffset,
+                positioned.table.committedLogicalRows,
+                positioned.table.committedPhysicalRows,
+              ) ?? []);
+          },
+          summaryRow: summaryRowRefs,
+          ...(positioned.table.crossTables ? { tables: positioned.table.crossTables } : {}),
+        },
+      });
+    });
 
     appendCells(
       rowMap,
@@ -3037,42 +3089,7 @@ function appendTableTrailerRows(
           return [];
         }
 
-        const summaryValue = resolveSummaryValue({
-          definition: column.summary?.[summary.summaryIndex]!,
-          value: summary.value,
-          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-          rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
-            ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
-            : undefined,
-          formulaContext: {
-            startRow: positioned.rowOffset + chrome.bodyRowOffset,
-            endRow:
-              positioned.rowOffset +
-              chrome.bodyRowOffset +
-              positioned.table.committedPhysicalRows -
-              1,
-            column: positioned.columnOffset + columnIndex,
-            ...(positioned.table.rowGroups
-              ? {
-                  subtotal: {
-                    rangeHasSubtotals: positioned.table.rowGroups.some((level) => level.subtotals),
-                  },
-                }
-              : {}),
-            // Only row-aware summary formulas read this, once per table.
-            get logicalRows() {
-              return (logicalRows ??=
-                positioned.table.logicalRows?.toRanges(
-                  positioned.rowOffset + chrome.bodyRowOffset,
-                  positioned.table.committedLogicalRows,
-                  positioned.table.committedPhysicalRows,
-                ) ?? []);
-            },
-            summaryRow: summaryRowRefs,
-            ...(positioned.table.crossTables ? { tables: positioned.table.crossTables } : {}),
-          },
-        });
-        written.set(column.id, summaryValue as CellData);
+        const summaryValue = summaryValueOf(column.id)!;
         const resolveTables = positioned.table.resolveTables;
 
         return [

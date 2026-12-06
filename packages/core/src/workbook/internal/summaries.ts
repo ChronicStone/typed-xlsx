@@ -155,6 +155,28 @@ function buildSummaryConditionalFormatting<T extends object>(
   ];
 }
 
+/**
+ * The cells of one summary row, each resolved once and on demand, so a summary that reads another
+ * with `refs.summary(id)` gets its value whatever the column order. A summary that reads itself,
+ * directly or through others, stores no value.
+ */
+export function lazySummaryRow<V>(resolve: (columnId: string) => V | undefined) {
+  const resolved = new Map<string, V | undefined>();
+  const pending = new Set<string>();
+  return (columnId: string): V | undefined => {
+    if (resolved.has(columnId)) return resolved.get(columnId);
+    if (pending.has(columnId)) return undefined;
+    pending.add(columnId);
+    try {
+      const value = resolve(columnId);
+      resolved.set(columnId, value);
+      return value;
+    } finally {
+      pending.delete(columnId);
+    }
+  };
+}
+
 export function resolveSummaryValue<T>(params: {
   definition: SummaryDefinition<T>;
   value: SummaryResolvedValue;

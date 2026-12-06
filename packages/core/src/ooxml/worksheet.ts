@@ -73,7 +73,8 @@ import {
   writeRowGroupHeaderCells,
   writeRowGroupSubtotalCells,
 } from "../row-groups/write";
-import { resolveSummaryValue } from "../workbook/internal/summaries";
+import type { SummaryResolvedValue } from "../summary/runtime";
+import { lazySummaryRow, resolveSummaryValue } from "../workbook/internal/summaries";
 import { renderSheetBlocks } from "../block/render";
 import {
   assertSubRowGroupsOwnTheirRows,
@@ -769,15 +770,56 @@ function writeTableIntoRowMap(
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     const summariesByColumn = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
-    const writtenSummaries = new Map<string, CellData>();
     const summaryRowRefs = {
       row: worksheetRowIndex,
       column: (columnId: string) => {
         const index = table.planner.columns.findIndex((candidate) => candidate.id === columnId);
         return index >= 0 && summariesByColumn.has(columnId) ? columnOffset + index : undefined;
       },
-      value: (columnId: string) => writtenSummaries.get(columnId),
+      value: (columnId: string): CellData | undefined =>
+        summaryValueOf(columnId) as CellData | undefined,
     };
+    const summaryValueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+      const columnIndex = table.planner.columns.findIndex((candidate) => candidate.id === columnId);
+      const column = table.planner.columns[columnIndex];
+      const summary = summariesByColumn.get(columnId);
+      if (!column || !summary) return undefined;
+      return resolveSummaryValue({
+        definition: column.summary?.[summary.summaryIndex]!,
+        value: summary.value,
+        owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+        rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
+        formulaContext: {
+          startRow: rowOffset + reportChrome.bodyRowOffset,
+          endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
+          column: columnOffset + columnIndex,
+          ...(table.rowGroups
+            ? {
+                subtotal: {
+                  rangeHasSubtotals: table.rowGroups.some((level) => level.subtotals),
+                },
+              }
+            : {}),
+          logicalRows: table.planner.rows
+            .filter(
+              (row, index, rows) =>
+                !row.group &&
+                (index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex),
+            )
+            .map((row) => ({
+              startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
+              endRow:
+                rowOffset +
+                reportChrome.bodyRowOffset +
+                row.logicalRowStartIndex +
+                row.logicalRowHeight -
+                1,
+            })),
+          summaryRow: summaryRowRefs,
+          ...(table.crossTables ? { tables: table.crossTables } : {}),
+        },
+      });
+    });
     writeCells(
       rowMap,
       worksheetRowIndex,
@@ -787,42 +829,7 @@ function writeTableIntoRowMap(
           return [];
         }
 
-        const value = resolveSummaryValue({
-          definition: column.summary?.[summary.summaryIndex]!,
-          value: summary.value,
-          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-          rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
-          formulaContext: {
-            startRow: rowOffset + reportChrome.bodyRowOffset,
-            endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
-            column: columnOffset + columnIndex,
-            ...(table.rowGroups
-              ? {
-                  subtotal: {
-                    rangeHasSubtotals: table.rowGroups.some((level) => level.subtotals),
-                  },
-                }
-              : {}),
-            logicalRows: table.planner.rows
-              .filter(
-                (row, index, rows) =>
-                  !row.group &&
-                  (index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex),
-              )
-              .map((row) => ({
-                startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
-                endRow:
-                  rowOffset +
-                  reportChrome.bodyRowOffset +
-                  row.logicalRowStartIndex +
-                  row.logicalRowHeight -
-                  1,
-              })),
-            summaryRow: summaryRowRefs,
-            ...(table.crossTables ? { tables: table.crossTables } : {}),
-          },
-        });
-        writtenSummaries.set(column.id, value as CellData);
+        const value = summaryValueOf(column.id)!;
         const style = summary.unstyled
           ? undefined
           : withTableCellPadding(

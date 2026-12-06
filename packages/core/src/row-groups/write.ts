@@ -7,14 +7,14 @@ import {
   withTableDefaultRowGroupHeaderStyle,
   withTableDefaultRowGroupSubtotalStyle,
 } from "../styles/defaults";
-import type { SummaryDefinition } from "../summary/runtime";
+import type { SummaryDefinition, SummaryResolvedValue } from "../summary/runtime";
 import type { FormulaRangeStats } from "../formula/evaluate";
 import type { CellData } from "../cell-data";
 import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import type { PlannedSummaryCell, TableStyleDefaults } from "../workbook/types";
 import type { WorksheetConditionalFormattingBlock } from "../styles/conditional-runtime";
-import { resolveSummaryValue } from "../workbook/internal/summaries";
+import { lazySummaryRow, resolveSummaryValue } from "../workbook/internal/summaries";
 import type { PlannedRowGroup, ResolvedRowGroupLevel } from "./plan";
 
 /** A grouped table's columns, as its label and subtotal rows read them. */
@@ -162,7 +162,6 @@ export function writeRowGroupSubtotalCells(params: {
   );
   let records: Array<{ startRow: number; endRow: number }> | undefined;
   // `refs.summary(id)` reads the same summary row of this group: its subtotal of `id`.
-  const written = new Map<string, CellData>();
   const summaryRow = {
     row: params.row,
     column: (columnId: string) => {
@@ -173,23 +172,17 @@ export function writeRowGroupSubtotalCells(params: {
         ? params.columnOffset + index
         : undefined;
     },
-    value: (columnId: string) => written.get(columnId),
+    value: (columnId: string): CellData | undefined => valueOf(columnId) as CellData | undefined,
   };
-  return params.columns.map((column, columnIndex) => {
+  const valueOf = lazySummaryRow((columnId): SummaryResolvedValue | undefined => {
+    const columnIndex = params.columns.findIndex((candidate) => candidate.id === columnId);
+    const column = params.columns[columnIndex];
+    const summary = summaries.get(columnId);
+    const definition = summary && column?.summary?.[params.summaryIndex];
+    if (!column || !summary || !definition) return undefined;
     const sheetColumn = params.columnOffset + columnIndex;
-    const summary = summaries.get(column.id);
-    const definition = summary && column.summary?.[params.summaryIndex];
-    if (!summary || !definition) {
-      return serializeCell(
-        params.row,
-        sheetColumn,
-        null,
-        params.sharedStrings,
-        params.styles.blankSubtotal(params.group.level),
-      );
-    }
     const rangeStats = params.rangeStats;
-    const value = resolveSummaryValue({
+    return resolveSummaryValue({
       definition,
       value: summary.value,
       owner: { columnId: column.id, summaryIndex: params.summaryIndex },
@@ -206,7 +199,21 @@ export function writeRowGroupSubtotalCells(params: {
         ...(params.tables ? { tables: params.tables } : {}),
       },
     });
-    written.set(column.id, value as CellData);
+  });
+  return params.columns.map((column, columnIndex) => {
+    const sheetColumn = params.columnOffset + columnIndex;
+    const summary = summaries.get(column.id);
+    const definition = summary && column.summary?.[params.summaryIndex];
+    if (!summary || !definition) {
+      return serializeCell(
+        params.row,
+        sheetColumn,
+        null,
+        params.sharedStrings,
+        params.styles.blankSubtotal(params.group.level),
+      );
+    }
+    const value = valueOf(column.id)!;
     if (summary.conditionalFormatting) {
       params.conditionalFormatting?.(summary.conditionalFormatting, params.row, sheetColumn);
     }

@@ -182,7 +182,27 @@ interface CriteriaTotals {
 
 /** Text Excel may read as a number, a date, a time or a boolean in a criteria. */
 const NUMBER_LIKE = /^\s*[+-]?(?:\d[\d\s,.]*|[\d\s,]*\.\d+)(?:e[+-]?\d+)?\s*%?\s*$/i;
-const DATE_LIKE = /\d.*[/\-:.]|[/\-:.].*\d/;
+/** A digit next to a date or time separator: `-`, `/`, `:`, `.` or a space. */
+const DATE_SEPARATOR_DIGIT = /\d[\s/\-:.]|[\s/\-:.]\d/;
+const MONTH_NAME =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+const TIME_SUFFIX = /^(?:am|pm|a|p)$/i;
+
+/**
+ * Text Excel may read as a date or a time: a digit next to a separator, and no letters other than
+ * English month names and, right after a digit, am/pm. "Jan-26", "5 Jan", "1-2" and "12:30 pm"
+ * are date-like; "P-2611" and "INV-2026-001" are plain text.
+ */
+export function textMayReadAsDate(text: string) {
+  if (!DATE_SEPARATOR_DIGIT.test(text)) return false;
+  for (const word of text.matchAll(/\p{L}+/gu)) {
+    if (MONTH_NAME.test(word[0])) continue;
+    const before = text.slice(0, word.index).trimEnd();
+    if (TIME_SUFFIX.test(word[0]) && /\d$/.test(before)) continue;
+    return false;
+  }
+  return true;
+}
 
 /**
  * Excel's MATCH, COUNTIF, SUMIF and AVERAGEIF give #VALUE! for a lookup value or criteria of text
@@ -199,7 +219,7 @@ function criteriaTextIsPlain(text: string) {
     WILDCARD.test(text) ||
     /^[<>=]/.test(text) ||
     NUMBER_LIKE.test(text) ||
-    DATE_LIKE.test(text) ||
+    textMayReadAsDate(text) ||
     /^(true|false)$/i.test(text.trim())
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createExcelSchema, createWorkbook, createWorkbookStream, defineColumns } from "../src";
 import { createWorkbook as createCoreWorkbook } from "../src/core";
+import { textMayReadAsDate } from "../src/formula/table-data";
 import { libreOfficeFormulaValues, SOFFICE } from "./support/libreoffice";
 import {
   expectWorkbookXmlToBeWellFormed,
@@ -520,6 +521,56 @@ describe("cross-table formulas: buffered", () => {
     expect(storedValues(streamed).get("S!C4")).toBe("0.2");
   }, 60_000);
 
+  it("refs.summary stores a value when the column it reads sits to its right", async () => {
+    type Line = { region: string; revenue: number; profit: number };
+    // margin is declared last but placed first, so its summary is written before the ones it reads.
+    const schema = createExcelSchema<Line>()
+      .column("region", { accessor: "region" })
+      .column("revenue", { accessor: "revenue", summary: (s) => [s.formula("sum")] })
+      .column("profit", { accessor: "profit", summary: (s) => [s.formula("sum")] })
+      .column("margin", {
+        place: { after: "region" },
+        formula: ({ refs, fx }) => fx.safeDiv(refs.column("profit"), refs.column("revenue")),
+        summary: (s) => [
+          s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("profit"), refs.summary("revenue"))),
+        ],
+      })
+      .build();
+    const rows = [
+      { region: "N", revenue: 100, profit: 10 },
+      { region: "N", revenue: 50, profit: 5 },
+      { region: "S", revenue: 50, profit: 20 },
+    ];
+    const bytes = await createWorkbook().sheet("S").table("t", { schema, rows }).toUint8Array();
+    expect(formulasOf(bytes).get("B5")).toBe("IF((C5<>0),(D5/C5),0)");
+    expect(storedValues(bytes).get("S!B5")).toBe("0.175");
+    expectLibreOfficeAgrees(bytes, 6);
+
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const table = await workbook.sheet("S").table("t", { schema });
+    await table.commit({ rows });
+    expect(storedValues(await readStream(workbook.toReadableStream())).get("S!B5")).toBe("0.175");
+
+    // Group subtotals too: header 1, N label 2, records 3-4, N subtotal 5, S label 6, record 7,
+    // S subtotal 8, grand total 9.
+    const groupBy = [{ column: "region" as const, subtotals: true }];
+    const grouped = await createWorkbook()
+      .sheet("S")
+      .table("t", { schema, rows, groupBy })
+      .toUint8Array();
+    const groupedStream = createWorkbookStream({ tempStorage: "memory" });
+    const groupedTable = await groupedStream.sheet("S").table("t", { schema, groupBy });
+    await groupedTable.commit({ rows });
+    for (const file of [grouped, await readStream(groupedStream.toReadableStream())]) {
+      const stored = storedValues(file);
+      expect(["S!B5", "S!B8", "S!B9"].map((ref) => stored.get(ref))).toEqual([
+        "0.1",
+        "0.4",
+        "0.175",
+      ]);
+    }
+  }, 60_000);
+
   it("orders tabs with place, and keeps formulas pointing at the right sheet", async () => {
     const bytes = await createWorkbook()
       .sheet("Data")
@@ -790,6 +841,82 @@ describe("cross-table criteria and lookup keys over 255 characters", () => {
       .toUint8Array();
     expect(storedValues(bytes).get("S!B2")).toBeUndefined();
   });
+});
+
+describe("criteria text that Excel may read as a date", () => {
+  it("treats codes with letters as plain text, and month names and am/pm as dates", () => {
+    for (const plain of [
+      "P-2611",
+      "INV-2026-001",
+      "Île-de-France",
+      "v1.2",
+      "Q1 2026",
+      "PO-12:30",
+    ]) {
+      expect(textMayReadAsDate(plain), plain).toBe(false);
+    }
+    for (const date of [
+      "Jan-26",
+      "5 Jan",
+      "1-2",
+      "12:30 pm",
+      "12:30pm",
+      "9 a",
+      "2026-11-05",
+      "5 SEPT 2026",
+      "december 31",
+      "3.14",
+    ]) {
+      expect(textMayReadAsDate(date), date).toBe(true);
+    }
+  });
+
+  const ref = createExcelSchema<{ key: string; val: number }>()
+    .column("key", { accessor: "key" })
+    .column("val", { accessor: "val" })
+    .build();
+  const reader = createExcelSchema<{ k: string }>()
+    .uses({ ref })
+    .column("k", { accessor: "k" })
+    .column("countIf", {
+      formula: ({ refs, tables }) => tables.ref.column("key").countIf(refs.column("k")),
+    })
+    .column("sumIf", {
+      formula: ({ refs, tables }) =>
+        tables.ref.column("val").sumIf({ where: "key", is: refs.column("k") }),
+    })
+    .column("averageIf", {
+      formula: ({ refs, tables }) =>
+        tables.ref.column("val").averageIf({ where: "key", is: refs.column("k") }),
+    })
+    .build();
+
+  it("stores COUNTIF, SUMIF and AVERAGEIF values for codes like P-2611, and none for Jan-26", async () => {
+    const bytes = await createWorkbook()
+      .sheet("Ref")
+      .table("ref", {
+        schema: ref,
+        rows: [
+          { key: "P-2611", val: 4 },
+          { key: "P-2611", val: 6 },
+          { key: "INV-2026-001", val: 7 },
+          { key: "Jan-26", val: 1 },
+        ],
+      })
+      .sheet("Read")
+      .table("read", {
+        schema: reader,
+        rows: [{ k: "P-2611" }, { k: "INV-2026-001" }, { k: "Jan-26" }],
+        tables: ({ refs }) => ({ ref: refs.sheet("Ref").table("ref") }),
+      })
+      .toUint8Array();
+    const stored = storedValues(bytes);
+    const row = (n: number) => ["B", "C", "D"].map((col) => stored.get(`Read!${col}${n}`));
+    expect(row(2)).toEqual(["2", "10", "5"]);
+    expect(row(3)).toEqual(["1", "7", "7"]);
+    expect(row(4)).toEqual([undefined, undefined, undefined]);
+    expectLibreOfficeAgrees(bytes, 6);
+  }, 60_000);
 });
 
 describe("cross-table formulas: streaming", () => {
