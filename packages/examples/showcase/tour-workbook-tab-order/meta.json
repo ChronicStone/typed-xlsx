@@ -1,0 +1,20 @@
+{
+  "id": "tour-workbook-tab-order",
+  "domain": "tour",
+  "title": "Tab Order",
+  "description": "Four sheets declared Data, Notes, Summary, Appendix; place puts Summary before Data and Appendix after it, so the tabs read Summary, Data, Appendix, Notes.",
+  "developerHook": "The Tab order example of the Sheet Options docs, each sheet noting where it was declared.",
+  "tags": ["workbook", "feature-tour", "docs"],
+  "features": ["sheet place"],
+  "covers": ["sheet-place"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-tab-order.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Workbook tour",
+    "playgroundSummary": "Declared Data, Notes, Summary, Appendix; tabs read Summary, Data, Appendix, Notes."
+  }
+}

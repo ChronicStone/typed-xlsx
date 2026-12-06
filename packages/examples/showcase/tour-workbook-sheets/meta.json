@@ -1,0 +1,20 @@
+{
+  "id": "tour-workbook-sheets",
+  "domain": "tour",
+  "title": "Workbook and Sheets Tour",
+  "description": "The Workbook guide's examples on sample rows: a first table, several sheets, table defaults on a protected sheet, freeze panes, and a sheet without gridlines with a colored tab.",
+  "developerHook": "Each tab is the code of one Workbook docs example: the docs draw these tabs under the examples.",
+  "tags": ["workbook", "feature-tour", "docs"],
+  "features": ["several sheets", "table defaults", "freeze panes", "gridlines, zoom and tab color"],
+  "covers": ["computed-excel", "hex-colors"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-sheets.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Workbook tour",
+    "playgroundSummary": "One tab per Workbook docs example: Users, Orders and Inventory, protected Renewals with table defaults, frozen Revenue, and a gridless Summary with a blue tab."
+  }
+}

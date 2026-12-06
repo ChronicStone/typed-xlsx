@@ -1,0 +1,20 @@
+{
+  "id": "tour-workbook-editable-template",
+  "domain": "tour",
+  "title": "Editable Template Recipe",
+  "description": "The Editable Workflows recipe on sample renewals: locked formulas, unlocked input cells, a table-backed stage dropdown and live uplift colors, shown before encryption.",
+  "developerHook": "The recipe's code as written in the docs, minus the final encryptWorkbook() call so the preview can read it.",
+  "tags": ["recipe", "feature-tour", "docs"],
+  "features": ["sheet protection", "unlocked input cells", "table-backed dropdowns", "conditional styles"],
+  "covers": ["validation", "list-from-table", "row-conditional", "computed-excel"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-editable-template.xlsx",
+  "primarySourceFile": "schema.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Recipe",
+    "playgroundSummary": "The Editable Workflows recipe: a protected renewal review where only Proposed ARR, Stage and notes are editable."
+  }
+}

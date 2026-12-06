@@ -1,0 +1,20 @@
+{
+  "id": "tour-workbook-printing",
+  "domain": "tour",
+  "title": "Printing Tour",
+  "description": "The Printing guide's examples: a landscape A4 invoice list with a header, page-numbered footer and repeated header rows, and a sheet whose print area skips a table and breaks the page between the two others.",
+  "developerHook": "Print setup, headers and footers, print titles, print area and page breaks by table id, as in the Printing docs.",
+  "tags": ["printing", "feature-tour", "docs"],
+  "features": ["page setup", "headers and footers", "repeated header rows", "print area and page breaks"],
+  "covers": ["print-area"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-printing.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "table",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Printing tour",
+    "playgroundSummary": "60 invoices set up for landscape A4 with a header, a page-numbered footer and repeated headers; a second sheet prints two of its three tables on separate pages."
+  }
+}

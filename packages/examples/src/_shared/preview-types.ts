@@ -141,6 +141,15 @@ export interface PreviewValidation {
   error?: string;
 }
 
+/** How a sheet is shown in Excel: tab color, hidden tab, gridlines, zoom, direction. */
+export interface PreviewSheetView {
+  tabColor?: string;
+  hidden?: "hidden" | "veryHidden";
+  noGrid?: 1;
+  rtl?: 1;
+  zoom?: number;
+}
+
 export interface PreviewSheet {
   name: string;
   /** worksheet part, e.g. "sheet3.xml" */
@@ -163,6 +172,7 @@ export interface PreviewSheet {
   images: PreviewImage[];
   charts?: PreviewChart[];
   protected: boolean;
+  view?: PreviewSheetView;
   /** rows elided from very long sheets: rows (after + 1 .. after + hidden) are not in `cells` */
   gap?: { after: number; hidden: number };
 }

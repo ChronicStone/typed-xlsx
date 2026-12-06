@@ -1,0 +1,28 @@
+{
+  "id": "tour-workbook-charts",
+  "domain": "tour",
+  "title": "Charts Tour",
+  "description": "Every chart mark and option from the Charts guide, one tab per example: bars, lines, areas, scatter, pies, several series, dynamic columns, a second axis, colors and data labels.",
+  "developerHook": "Each tab is the code of one Charts docs example run on real rows: the docs draw these tabs under the examples.",
+  "tags": ["charts", "feature-tour", "docs"],
+  "features": [
+    "bar, line and area marks",
+    "scatter marks",
+    "pie and doughnut marks",
+    "charts across sheets",
+    "dynamic column series",
+    "secondary value axis",
+    "chart colors and data labels"
+  ],
+  "covers": ["pivot-chart", "hex-colors"],
+  "datasetProfile": "small",
+  "artifactFile": "artifact/tour-workbook-charts.xlsx",
+  "primarySourceFile": "workbook.ts",
+  "supportsStreaming": false,
+  "preview": {
+    "kind": "board",
+    "accentClass": "artifact-accent-emerald",
+    "landingEyebrow": "Charts tour",
+    "playgroundSummary": "One tab per Charts docs example: grouped, stacked and horizontal bars, lines and areas, scatter, pie and doughnut, dynamic columns, a combo with a second axis, colors and data labels."
+  }
+}

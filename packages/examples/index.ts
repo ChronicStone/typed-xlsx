@@ -21,6 +21,7 @@ export type {
   PreviewChartSeries,
   PreviewImage,
   PreviewSheet,
+  PreviewSheetView,
   PreviewSparkline,
   PreviewStyle,
   PreviewTable,
