@@ -155,7 +155,7 @@ function groupedCallName(name: string) {
   return names[name] ?? `${name.replace(/^_xlfn\./, "")}()`;
 }
 
-/** Functions that read a grouped table's record ranges, with the `SUBTOTAL()` code of each. */
+/** Functions that read a grouped table's record ranges, with the `AGGREGATE()` code of each. */
 const GROUPED_AGGREGATES: Record<string, number | undefined> = {
   SUM: 9,
   AVERAGE: 1,
@@ -168,9 +168,10 @@ const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
 
 /**
  * A whole call over a grouped table's column, `SUM('S'!$C$4:$C$6,'S'!$C$9:$C$12)`: its record
- * ranges only, so its label and subtotal rows are not counted. Past 255 ranges, or Excel's 8,192
- * characters, it is `SUBTOTAL()` over the body, which skips the subtotal cells; `COUNTA` has no such
- * form and throws.
+ * ranges only, so its label and subtotal rows are not counted. Past 255 ranges the calls nest. Past
+ * Excel's 8,192 characters it is `AGGREGATE(code,0,body)`: option 0 skips the `SUBTOTAL()` cells of
+ * the subtotal rows but, unlike `SUBTOTAL()`, still counts rows an autoFilter hides, so the result
+ * does not change when the reader filters. `COUNTA` would count the group labels, so it throws.
  */
 function groupedAggregate(location: BoundTableLocation, col: number, name: string) {
   const sheet = quoteSheet(location.worksheetName);
@@ -208,7 +209,7 @@ function groupedAggregate(location: BoundTableLocation, col: number, name: strin
     );
   }
   const body = `${sheet}!${absolute(location.bodyRow, col)}:${absolute(location.bodyRow + location.bodyRowCount - 1, col)}`;
-  return `SUBTOTAL(${code},${body})`;
+  return `_xlfn.AGGREGATE(${code},0,${body})`;
 }
 
 /**

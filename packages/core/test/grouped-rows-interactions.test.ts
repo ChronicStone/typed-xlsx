@@ -208,7 +208,7 @@ describe("block KPIs over a grouped table with many groups", () => {
     price: 1,
   }));
 
-  it("nest past 255 ranges and fall back to SUBTOTAL() past 8,192 characters", () => {
+  it("nest past 255 ranges and fall back to AGGREGATE() past 8,192 characters", () => {
     const build = (rows: Line[], count: boolean) =>
       readSheet(
         unzipWorkbookEntries(
@@ -233,13 +233,29 @@ describe("block KPIs over a grouped table with many groups", () => {
     expect(nested.text("A2")).toMatch(/^=SUM\(SUM\('S'!\$E\$6,'S'!\$E\$9,.*\) → 300$/);
     expect(nested.text("B2")).toMatch(/^=SUM\(SUM\(.*\)\)\/SUM\(COUNT\(.*\) → 1$/);
     expect(nested.text("C2")).toMatch(/^=SUM\(COUNTA\(.*\) → 300$/);
-    // 1,000 groups: too long for one formula. SUBTOTAL() skips the subtotal cells.
+    // 1,000 groups: too long for one formula. AGGREGATE(…,0,…) skips the subtotal cells and, unlike
+    // SUBTOTAL(), keeps the rows an autoFilter hides.
     const fallback = build(many, false);
-    expect(fallback.text("A2")).toMatch(/^=SUBTOTAL\(9,'S'!\$E\$5:\$E\$3004\) → 1000$/);
-    expect(fallback.text("B2")).toMatch(/^=SUBTOTAL\(1,'S'!\$E\$5:\$E\$3004\) → 1$/);
+    expect(fallback.text("A2")).toMatch(/^=_xlfn\.AGGREGATE\(9,0,'S'!\$E\$5:\$E\$3004\) → 1000$/);
+    expect(fallback.text("B2")).toMatch(/^=_xlfn\.AGGREGATE\(1,0,'S'!\$E\$5:\$E\$3004\) → 1$/);
     expect(() => build(many, true)).toThrow(
       'Block "head": kpis[2]: it calls COUNTA() over a column of a table that groups its rows into 1,000 record ranges',
     );
+  });
+
+  it("declare AGGREGATE(), which LibreOffice computes", { timeout: 120_000 }, () => {
+    const bytes = createWorkbook()
+      .sheet("S")
+      .table("t", { schema, rows: many, groupBy: [...groupBy], autoFilter: true })
+      .block("head", ({ refs }) => ({
+        place: { above: "t" },
+        kpis: [{ label: "Qty", value: refs.table("t").column("qty").sum() }],
+      }))
+      .toUint8ArraySync();
+    expect(unzipWorkbookEntries(bytes).get("xl/workbook.xml")).toMatch(
+      /<definedName name="_xlfn\.AGGREGATE" hidden="1">#NAME\?<\/definedName>/,
+    );
+    expect(libreOfficeCsvRows(bytes)[1]![0]).toBe("1000");
   });
 });
 
