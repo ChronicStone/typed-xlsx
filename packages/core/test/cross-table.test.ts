@@ -714,6 +714,82 @@ describe("cross-table formulas: lookup keys", () => {
   }, 60_000);
 });
 
+describe("cross-table criteria and lookup keys over 255 characters", () => {
+  // Excel 16.115 computes #VALUE! for MATCH, COUNTIF, SUMIF and AVERAGEIF when the lookup value or
+  // the criteria is text over 255 characters: no value may be stored for them.
+  const ref = createExcelSchema<{ key: string; val: number }>()
+    .column("key", { accessor: "key" })
+    .column("val", { accessor: "val" })
+    .build();
+  const long = "x".repeat(300);
+  const reader = createExcelSchema<{ k: string }>()
+    .uses({ ref })
+    .column("k", { accessor: "k" })
+    .column("lookup", {
+      formula: ({ refs, tables }) =>
+        tables.ref.lookup({ where: "key", is: refs.column("k"), take: "val", fallback: 0 }),
+    })
+    .column("countIf", {
+      formula: ({ refs, tables }) => tables.ref.column("key").countIf(refs.column("k")),
+    })
+    .column("sumIf", {
+      formula: ({ refs, tables }) =>
+        tables.ref.column("val").sumIf({ where: "key", is: refs.column("k") }),
+    })
+    .column("averageIf", {
+      formula: ({ refs, tables }) =>
+        tables.ref.column("val").averageIf({ where: "key", is: refs.column("k") }),
+    })
+    .column("literal", { formula: ({ tables }) => tables.ref.column("key").countIf(long) })
+    .build();
+
+  it("stores no value for a long key, read from a cell or written in the formula", async () => {
+    const bytes = await createWorkbook()
+      .sheet("Ref")
+      .table("ref", {
+        schema: ref,
+        rows: [
+          { key: long, val: 22 },
+          { key: "short", val: 5 },
+        ],
+      })
+      .sheet("Read")
+      .table("read", {
+        schema: reader,
+        rows: [{ k: long }, { k: "short" }],
+        tables: ({ refs }) => ({ ref: refs.sheet("Ref").table("ref") }),
+      })
+      .toUint8Array();
+    const stored = storedValues(bytes);
+    // Row 2 reads the 300-character key, row 3 a short one that still matches normally.
+    expect(["B2", "C2", "D2", "E2", "F2"].map((ref) => stored.get(`Read!${ref}`))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(["B3", "C3", "D3", "E3"].map((ref) => stored.get(`Read!${ref}`))).toEqual([
+      "5",
+      "1",
+      "5",
+      "5",
+    ]);
+  });
+
+  it("stores no value for a same-table countIf with long criteria, as before", async () => {
+    const schema = createExcelSchema<{ a: number }>()
+      .column("a", { accessor: "a" })
+      .column("n", { formula: ({ row }) => row.series("a").countIf(long) })
+      .build();
+    const bytes = await createWorkbook()
+      .sheet("S")
+      .table("t", { schema, rows: [{ a: 1 }] })
+      .toUint8Array();
+    expect(storedValues(bytes).get("S!B2")).toBeUndefined();
+  });
+});
+
 describe("cross-table formulas: streaming", () => {
   it("reads a streamed table declared before its rows, and seals it on the first read", async () => {
     const workbook = createWorkbookStream({ tempStorage: "memory" });

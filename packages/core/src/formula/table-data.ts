@@ -152,8 +152,14 @@ export class LookupIndex {
     if (this.unknown || value === UNKNOWN_RESULT) return UNKNOWN_RESULT;
     if (value instanceof FormulaError) return value;
     const key = cellKeyOf(value);
-    // MATCH of an empty value, and wildcards in text, are not plain equality.
-    if (!key || (key.type === "text" && WILDCARD.test(key.value))) return UNKNOWN_RESULT;
+    // MATCH of an empty value, and wildcards in text, are not plain equality. Text over 255
+    // characters is #VALUE! in Excel's MATCH: no value is stored rather than a different one.
+    if (
+      !key ||
+      (key.type === "text" && (WILDCARD.test(key.value) || tooLongForCriteria(key.value)))
+    ) {
+      return UNKNOWN_RESULT;
+    }
     const matches = matchingVariants(this.groups.get(groupOf(key)), key);
     if (!matches) return UNKNOWN_RESULT;
     if (matches.length === 0) return NA;
@@ -177,6 +183,15 @@ interface CriteriaTotals {
 /** Text Excel may read as a number, a date, a time or a boolean in a criteria. */
 const NUMBER_LIKE = /^\s*[+-]?(?:\d[\d\s,.]*|[\d\s,]*\.\d+)(?:e[+-]?\d+)?\s*%?\s*$/i;
 const DATE_LIKE = /\d.*[/\-:.]|[/\-:.].*\d/;
+
+/**
+ * Excel's MATCH, COUNTIF, SUMIF and AVERAGEIF give #VALUE! for a lookup value or criteria of text
+ * longer than 255 characters (measured in Excel 16.115).
+ */
+const EXCEL_MAX_CRITERIA_TEXT = 255;
+function tooLongForCriteria(text: string) {
+  return text.length > EXCEL_MAX_CRITERIA_TEXT;
+}
 
 function criteriaTextIsPlain(text: string) {
   return !(
@@ -238,7 +253,10 @@ export class CriteriaIndex {
     if (criteria instanceof FormulaError) return criteria;
     const key = cellKeyOf(criteria);
     if (!key || key.type === "boolean") return UNKNOWN_RESULT;
-    if (key.type === "text" && !criteriaTextIsPlain(key.value)) return UNKNOWN_RESULT;
+    // A long cell in `where` can still match a short criteria; only the criteria side is limited.
+    if (key.type === "text" && (!criteriaTextIsPlain(key.value) || tooLongForCriteria(key.value))) {
+      return UNKNOWN_RESULT;
+    }
     if (key.type === "number" && this.numberLikeText) return UNKNOWN_RESULT;
     const matches = matchingVariants(this.groups.get(groupOf(key)), key);
     if (!matches) return UNKNOWN_RESULT;
