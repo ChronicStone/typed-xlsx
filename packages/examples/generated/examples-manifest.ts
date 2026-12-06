@@ -1,7 +1,7 @@
 import type { GeneratedExamplesManifest } from "../src/_shared/report-types";
 
 export const generatedExamplesManifest = {
-  "generatedAt": "2026-12-06T13:56:58.491Z",
+  "generatedAt": "2026-12-06T14:22:36.891Z",
   "artifacts": [
     {
       "id": "commission-statements",
