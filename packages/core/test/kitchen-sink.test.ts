@@ -59,6 +59,7 @@ describe("kitchen sink examples", () => {
       expect(charts).toMatch(/<cfRule type="dataBar" priority="\d+">/);
       expect(charts).toMatch(/<cfRule type="colorScale" priority="\d+">/);
       expect(charts).toContain("<x14:conditionalFormattings>");
+      expect(charts).toMatch(/<cfRule type="iconSet" priority="\d+"><iconSet iconSet="3Arrows">/);
     }
   });
 

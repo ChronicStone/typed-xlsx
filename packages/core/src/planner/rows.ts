@@ -525,7 +525,7 @@ export function resolveColumnCellValues<T extends object>(params: {
   }
 
   const values = toCellDataValues(params.transformed, params.column.wallClock);
-  if (params.column.dataBar || params.column.colorScale) {
+  if (params.column.dataBar || params.column.colorScale || params.column.iconSet) {
     for (const value of values) assertNumericVisualValue(params.column, value);
   }
   return values;
@@ -537,7 +537,7 @@ export function resolveColumnCellValues<T extends object>(params: {
  */
 function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
   if (value === null || value === undefined || typeof value === "number") return;
-  const option = column.dataBar ? "dataBar" : "colorScale";
+  const option = column.dataBar ? "dataBar" : column.colorScale ? "colorScale" : "iconSet";
   const kind =
     typeof value === "string"
       ? `the text ${JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}…` : value)}`

@@ -1,0 +1,16 @@
+line 27 at icons: "3-arrows", steps: [0, 0.1, 0.2] 
+Type '"3-arrows"' is not assignable to type '"'3-arrows' has 3 icons, so steps takes 2 values (where each icon after the first starts), not 3​"'.
+
+line 33 at icons: "5-quarters", steps: [1, 2] },
+Type '"5-quarters"' is not assignable to type '"'5-quarters' has 5 icons, so steps takes 4 values (where each icon after the first starts), not 2​"'.
+
+line 39 at iconSet: { icons: "3-flags" },
+Type '{ icons: "3-flags"; }' is not assignable to type '"'iconSet' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​" | (IconSetInput & "'iconSet' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​")'.
+  Type '{ icons: "3-flags"; }' is not assignable to type 'IconSetInput & "'iconSet' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​"'.
+    Type '{ icons: "3-flags"; }' is not assignable to type '"'iconSet' needs a numeric column, and this column's cells hold text. Use it on a number column, or convert the value in the accessor or transform​"'.
+
+line 45 at icons: "3-arrow" },
+Type '"3-arrow"' is not assignable to type '"'3-arrow' is not an Excel icon set. Sets: 3-arrows, 3-arrows-gray, 3-flags, 3-traffic-lights, 3-traffic-lights-rimmed, 3-signs, 3-symbols-circled, 3-symbols, 3-stars, 3-triangles, 4-arrows, 4-arrows-gray, 4-red-to-black, 4-ratings, 4-traffic-lights, 5-arrows, 5-arrows-gray, 5-ratings, 5-quarters, 5-boxes​"'.
+
+line 51 at unit: "number" },
+Type 'string' is not assignable to type '"unit \"number\" reads steps as cell values: give steps, or use \"percent\" or \"percentile\" for Excel's even split​"'.

@@ -21,6 +21,8 @@ import {
   assertVisualFormatOptions,
   type ColorScaleOptions,
   type DataBarOptions,
+  type IconSetInput,
+  type IconSetName,
 } from "../styles/visual-formats";
 import type { SpreadsheetTheme } from "../styles/theme";
 import type { CellStyle } from "../styles/types";
@@ -454,6 +456,11 @@ export interface ColumnDefinition<
    * scales). Numeric columns only. Summary and totals rows are not covered.
    */
   colorScale?: ColorScaleOptions;
+  /**
+   * An icon in each body cell, chosen by the cell's value (Excel's icon sets). Numeric columns only.
+   * Summary and totals rows are not covered.
+   */
+  iconSet?: IconSetInput;
   validation?: ValidationInput<TReference, TGroupId | TDynamicId, SchemaTextContext<TContext>>;
   sparkline?: SparklineInput<TPrevColumnId, TGroupId, TDynamicId>;
   headerStyle?: CellStyle;
@@ -588,6 +595,7 @@ type BaseImageColumnInput<
   | "colorScale"
   | "conditionalStyle"
   | "dataBar"
+  | "iconSet"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -610,6 +618,7 @@ type BaseImageColumnInput<
   colorScale?: never;
   conditionalStyle?: never;
   dataBar?: never;
+  iconSet?: never;
   defaultValue?: never;
   expansion?: never;
   formula?: never;
@@ -948,7 +957,9 @@ type ValidateColumnKeys<TDef, TKeys, TOptions, TAccessorChecks> = {
             TAccessorChecks[ColumnKindOf<TDef> & keyof TAccessorChecks]
           : K extends "style" | "headerStyle" | "dataBar" | "colorScale"
             ? CheckColors<TDef[K]>
-            : unknown
+            : K extends "iconSet"
+              ? CheckIconSetSteps<TDef[K]>
+              : unknown
         : ErrorMessage<`'${K & string}' is not an option of ${ColumnKindLabel<ColumnKindOf<TDef>>}columns. Options: ${JoinUnion<TOptions[ColumnKindOf<TDef> & keyof TOptions]>}`>
       : unknown;
 };
@@ -1018,7 +1029,7 @@ type ReportColumnInputs<
   };
   sparkline: Omit<
     SparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "transform" | "formula" | "dataBar" | "colorScale"
+    "accessor" | "transform" | "formula" | "dataBar" | "colorScale" | "iconSet"
   >;
   badge: Omit<
     AccessorColumnInput<
@@ -1033,7 +1044,7 @@ type ReportColumnInputs<
       CellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "transform" | "dataBar" | "colorScale"
+    "formula" | "transform" | "dataBar" | "colorScale" | "iconSet"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -1047,7 +1058,7 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
+    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1096,7 +1107,7 @@ type ReportColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink" | "dataBar" | "colorScale"
+    "transform" | "formula" | "hyperlink" | "dataBar" | "colorScale" | "iconSet"
   > & {
     // Typed from `TAccessor` itself, like the value shape's `transform`.
     transform?: (
@@ -1152,6 +1163,7 @@ type ImageColumnRejectedKeys =
   | "colorScale"
   | "conditionalStyle"
   | "dataBar"
+  | "iconSet"
   | "defaultValue"
   | "expansion"
   | "formula"
@@ -1227,7 +1239,14 @@ type ExcelTableColumnInputs<
   };
   sparkline: Omit<
     ExcelTableSparklineRendererColumnInput<T, TColumnId, TGroupId, TDynamicId, TContext>,
-    "accessor" | "defaultValue" | "formula" | "summary" | "transform" | "dataBar" | "colorScale"
+    | "accessor"
+    | "defaultValue"
+    | "formula"
+    | "summary"
+    | "transform"
+    | "dataBar"
+    | "colorScale"
+    | "iconSet"
   >;
   badge: Omit<
     ExcelTableAccessorColumnInput<
@@ -1242,7 +1261,7 @@ type ExcelTableColumnInputs<
       PrimitiveCellValue,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "summary" | "transform" | "dataBar" | "colorScale"
+    "formula" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
   > &
     BadgeColumnDefinition<AccessorValue<T, TAccessor>, T, TContext> & { type: "badge" };
   checkbox: Omit<
@@ -1256,7 +1275,7 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale"
+    "formula" | "format" | "summary" | "transform" | "dataBar" | "colorScale" | "iconSet"
   >;
   // Embedded and URL images are two kinds, so the key check knows a URL image takes no
   // \`padding\` or \`mediaType\`.
@@ -1305,7 +1324,7 @@ type ExcelTableColumnInputs<
       TContext,
       AccessorInputOf<T, TAccessor, TContext>
     >,
-    "transform" | "formula" | "hyperlink" | "summary" | "dataBar" | "colorScale"
+    "transform" | "formula" | "hyperlink" | "summary" | "dataBar" | "colorScale" | "iconSet"
   > & {
     transform?: (
       context: RowTransformContext<T, AccessorValue<T, TAccessor>, TContext>,
@@ -1486,15 +1505,49 @@ type NonNumericKind<TValue> = [TValue] extends [string]
  * `dataBar` and `colorScale` shade a cell by its number, so they are only offered on columns whose
  * cells hold numbers (`null` and `undefined` allowed). The error sits on the key at fault.
  */
-type NumericVisualCheck<TDef, TValue> = TDef extends { dataBar: unknown } | { colorScale: unknown }
+type NumericVisualCheck<TDef, TValue> = TDef extends
+  | { dataBar: unknown }
+  | { colorScale: unknown }
+  | { iconSet: unknown }
   ? [Exclude<TValue, null | undefined>] extends [never]
     ? unknown
     : [Exclude<TValue, null | undefined>] extends [number]
       ? unknown
       : {
           [
-            K in keyof TDef & ("dataBar" | "colorScale")
+            K in keyof TDef & ("dataBar" | "colorScale" | "iconSet")
           ]: ErrorMessage<`'${K & string}' needs a numeric column, and this column's cells hold ${NonNumericKind<Exclude<TValue, null | undefined>>}. Use it on a number column, or convert the value in the accessor or transform`>;
+        }
+  : unknown;
+
+/** Icons in a set, read from its name (`"3-arrows"` has 3). */
+type IconCount<TIcons> = TIcons extends `${infer TCount extends 3 | 4 | 5}-${string}`
+  ? TCount
+  : never;
+type StepCount<TCount> = TCount extends 3 ? 2 : TCount extends 4 ? 3 : TCount extends 5 ? 4 : never;
+
+/**
+ * Checks an `iconSet` on its keys: a set Excel has, `steps` with one entry fewer than the set has
+ * icons (reported on `icons`), and steps for `unit: "number"`.
+ */
+type CheckIconSetSteps<TIconSet> = TIconSet extends { readonly icons: infer TIcons extends string }
+  ? string extends TIcons
+    ? unknown
+    : TIcons extends IconSetName
+      ? TIconSet extends { readonly steps: infer TSteps extends readonly unknown[] }
+        ? TSteps["length"] extends StepCount<IconCount<TIcons>>
+          ? unknown
+          : // On \`icons\`: a message on an array key would be reported once per step.
+            {
+              icons: ErrorMessage<`'${TIcons}' has ${IconCount<TIcons>} icons, so steps takes ${StepCount<IconCount<TIcons>>} values (where each icon after the first starts), not ${TSteps["length"]}`>;
+            }
+        : TIconSet extends { readonly unit: "number" }
+          ? {
+              unit: ErrorMessage<`unit "number" reads steps as cell values: give steps, or use "percent" or "percentile" for Excel's even split`>;
+            }
+          : unknown
+      : {
+          icons: ErrorMessage<`'${TIcons}' is not an Excel icon set. Sets: ${JoinUnion<IconSetName>}`>;
         }
   : unknown;
 

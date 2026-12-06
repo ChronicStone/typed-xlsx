@@ -890,7 +890,11 @@ export type KitchenSinkRegionSummaryRow = {
 
 export const kitchenSinkRegionSummarySchema = createExcelSchema<KitchenSinkRegionSummaryRow>()
   .column("region", { header: "Region", accessor: "region" })
-  .column("orders", { header: "Orders", accessor: "orders" })
+  .column("orders", {
+    header: "Orders",
+    accessor: "orders",
+    iconSet: { icons: "3-arrows" },
+  })
   .column("revenue", {
     header: "Revenue",
     accessor: "revenue",

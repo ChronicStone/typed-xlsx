@@ -22,7 +22,7 @@
 | A look decided by the row's data at export time                  | `style: ({ row, ctx }) => CellStyle`                         |
 | The same look on every cell of a row (highlight, zebra stripes)  | `.rows({ style, conditionalStyle })` on the schema           |
 | A look that follows edits in Excel, or styles a formula's result | `conditionalStyle`                                           |
-| In-cell bars or a heat map on a number column                    | `dataBar`, `colorScale`                                      |
+| In-cell bars, a heat map or icons on a number column             | `dataBar`, `colorScale`, `iconSet`                           |
 | Input cells vs locked cells, row height, one table's header      | table `defaults`                                             |
 
 Layers stack from theme to cell; a higher layer overrides only the properties it sets.
@@ -233,7 +233,8 @@ export const sales = createExcelSchema<RegionSales>()
 - `colorScale`: `colors` (presets `"red-yellow-green"`, `"green-yellow-red"`, `"white-green"`, `"white-red"`, `"green-white"`, `"red-white"`, or two or three `{ rgb }`), `min`, `mid` (three colors only; default 50th percentile), `max`. `min` must be below `mid` and `max`; violations throw when the column is declared.
 - Order on one column: `conditionalStyle` rules first, then the color scale, then the data bar. A conditional fill wins over the scale; the bar draws over both.
 - Colors that are not set come from theme tokens `dataBar`, `dataBarNegative`, `dataBarAxis`, `colorScaleLow`, `colorScaleMid`, `colorScaleHigh` (Excel's own colors by default).
-- Each dynamic column gets its own rule (no shared scale across a block yet). No icon sets.
+- Each dynamic column gets its own rule (no shared scale across a block yet).
+- `iconSet: { icons, steps?, unit?, iconOnly?, reverse? }`: Excel's icon sets, number columns only. `icons`: `3-arrows`, `3-arrows-gray`, `3-flags`, `3-traffic-lights`, `3-traffic-lights-rimmed`, `3-signs`, `3-symbols-circled`, `3-symbols`, `3-stars`, `3-triangles`, `4-arrows`, `4-arrows-gray`, `4-red-to-black`, `4-ratings`, `4-traffic-lights`, `5-arrows`, `5-arrows-gray`, `5-ratings`, `5-quarters`, `5-boxes`. `steps` has one entry fewer than the icons (type error otherwise), lowest first: `{ icons: "3-arrows", steps: [0, 0.1] }`. `unit` is `"number"` with steps (cell values), `"percent"` without (Excel's even split); `"percentile"` also works. No colors, so no theme tokens.
 
 ## Table defaults
 
