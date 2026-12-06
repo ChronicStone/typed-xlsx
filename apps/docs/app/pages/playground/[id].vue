@@ -43,8 +43,13 @@ const { data: preview } = await useAsyncData(
 /* ---------- catalog navigation ---------- */
 const catalog = getArtifactCatalog();
 const index = computed(() => catalog.findIndex((a) => a.id === artifactId.value));
-const prevArtifact = computed(() => catalog[(index.value - 1 + catalog.length) % catalog.length]);
-const nextArtifact = computed(() => catalog[(index.value + 1) % catalog.length]);
+// Workbooks kept out of the gallery (the changelog ones) get no previous/next links.
+const prevArtifact = computed(() =>
+  index.value < 0 ? undefined : catalog[(index.value - 1 + catalog.length) % catalog.length],
+);
+const nextArtifact = computed(() =>
+  index.value < 0 ? undefined : catalog[(index.value + 1) % catalog.length],
+);
 
 /* ---------- title block ---------- */
 const sourcePanes = computed(() => getArtifactSourcePanes(artifact.value!));
