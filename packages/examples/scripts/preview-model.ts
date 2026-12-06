@@ -897,6 +897,49 @@ class Engine {
         const v = sc(0);
         return isErr(v) ? ev(1) : v;
       }
+      case "IFNA": {
+        const v = sc(0);
+        return isErr(v) && v.err === "#N/A" ? ev(1) : v;
+      }
+      case "COUNTIF":
+      case "SUMIF":
+      case "AVERAGEIF": {
+        const where = ev(0);
+        const test = criteria(sc(1));
+        const keys = isRange(where) ? where.range.flat() : [where as Scalar];
+        const valuesArg = name === "COUNTIF" ? where : args[2] ? ev(2) : where;
+        const values = isRange(valuesArg) ? valuesArg.range.flat() : [valuesArg as Scalar];
+        let total = 0;
+        let count = 0;
+        keys.forEach((k, i) => {
+          if (!test(k)) return;
+          count++;
+          const v = values[i];
+          if (typeof v === "number") total += v;
+        });
+        if (name === "COUNTIF") return count;
+        if (name === "SUMIF") return total;
+        return count ? total / count : err("#DIV/0!");
+      }
+      case "MATCH": {
+        const needle = sc(0);
+        const hay = ev(1);
+        const list = isRange(hay) ? hay.range.flat() : [hay as Scalar];
+        const i = list.findIndex((v) => v !== null && compare(v, needle) === 0);
+        return i === -1 ? err("#N/A") : i + 1;
+      }
+      case "INDEX": {
+        const src = ev(0);
+        const r = toNumber(sc(1));
+        const c = args[2] ? toNumber(sc(2)) : 1;
+        if (isErr(r)) return r;
+        if (isErr(c)) return c;
+        if (!isRange(src)) return r <= 1 && c <= 1 ? (src as Scalar) : err("#REF!");
+        const rows = src.range;
+        // A one-column or one-row range is indexed by its single position.
+        if (rows.length === 1 && !args[2]) return rows[0]?.[r - 1] ?? err("#REF!");
+        return rows[r - 1]?.[c - 1] ?? err("#REF!");
+      }
       case "AND":
       case "OR": {
         const vals = flatten(args.map((_, i) => ev(i))).filter(
@@ -1067,6 +1110,30 @@ function toText(v: Scalar): string {
   if (typeof v === "object") return "";
   return v;
 }
+/** A COUNTIF/SUMIF criterion: a value to match, or ">0", "<>x"… (no wildcards). */
+function criteria(c: Scalar): (v: Scalar) => boolean {
+  if (typeof c === "string") {
+    const m = c.match(/^(<=|>=|<>|<|>|=)(.*)$/);
+    if (m) {
+      const raw = m[2]!;
+      const target: Scalar = raw !== "" && !Number.isNaN(Number(raw)) ? Number(raw) : raw;
+      return (v) => {
+        if (v === null && m[1] !== "<>") return false;
+        const d = compare(v, target);
+        switch (m[1]) {
+          case "<": return d < 0;
+          case "<=": return d <= 0;
+          case ">": return d > 0;
+          case ">=": return d >= 0;
+          case "<>": return d !== 0;
+          default: return d === 0;
+        }
+      };
+    }
+  }
+  return (v) => v !== null && typeof v === typeof c && compare(v, c) === 0;
+}
+
 function compare(a: Scalar, b: Scalar): number {
   const rank = (v: Scalar) =>
     typeof v === "number" || v === null ? 0 : typeof v === "string" ? 1 : 2;
