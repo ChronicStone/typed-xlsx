@@ -262,6 +262,8 @@ interface StreamTableFinalization {
     headerNote?: HeaderNoteInput;
     sparkline?: ResolvedSparklineDefinition;
     style?: CellStyle;
+    /** The number format every cell of the column shares, for charts. */
+    numFmt?: string;
     totalsStyleIndex?: number;
     width: number;
     hidden?: boolean;
@@ -1074,6 +1076,7 @@ class StreamTableBuilder<
         headerNote: column.headerNote,
         sparkline: column.sparkline as ResolvedSparklineDefinition | undefined,
         style: typeof column.style === "function" ? undefined : column.style,
+        numFmt: staticColumnNumFmt(column) ?? undefined,
         totalsStyleIndex: this.styles.addStyle(
           withTableCellPadding(
             defaults,

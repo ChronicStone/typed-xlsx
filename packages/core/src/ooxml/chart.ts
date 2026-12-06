@@ -58,7 +58,7 @@ function plainText(value: PrimitiveCellValue) {
   return String(value);
 }
 
-function numberData(ref: ChartDataRef, formatCode = "General") {
+function numberData(ref: ChartDataRef, formatCode = ref.formatCode ?? "General") {
   const cache = ref.values
     ? xmlElement("c:numCache", undefined, [
         xmlElement("c:formatCode", undefined, xmlEscape(formatCode)),
@@ -439,10 +439,41 @@ function valueAxis(params: {
   ]);
 }
 
+/**
+ * The number format the source cells of an axis share, written as the axis format with
+ * `sourceLinked="0"`. A linked axis (`General`, `sourceLinked="1"`) can show `$250000,0` on a
+ * file's first open in Excel, until the workbook is opened again. A percent stack shows shares,
+ * not the source values, so it keeps Excel's default.
+ */
+function sharedFormat(refs: ChartDataRef[]) {
+  const formats = new Set(refs.map((ref) => ref.formatCode));
+  const [format] = formats;
+  return formats.size === 1 && format && format !== "General" ? format : undefined;
+}
+
+function withSourceFormat<T extends { format?: string }>(options: T, refs: ChartDataRef[]): T {
+  if (options.format !== undefined) return options;
+  const format = sharedFormat(refs);
+  return format ? { ...options, format } : options;
+}
+
+function axisValues(chart: ResolvedChart, axis: "y" | "y2") {
+  const groups = chart.groups.filter((group) => group.axis === axis);
+  if (groups.some((group) => group.stack === "percent")) return [];
+  return groups.flatMap((group) => group.series.map((series) => series.values));
+}
+
 function writeAxes(chart: ResolvedChart) {
   if (chart.kind === "pie") return [];
-  const x = chart.axes.x ?? {};
-  const y = chart.axes.y ?? {};
+  const allSeries = chart.groups.flatMap((group) => group.series);
+  const x =
+    chart.kind === "scatter"
+      ? withSourceFormat(
+          chart.axes.x ?? {},
+          allSeries.map((series) => series.categories),
+        )
+      : (chart.axes.x ?? {});
+  const y = withSourceFormat(chart.axes.y ?? {}, axisValues(chart, "y"));
 
   if (chart.kind === "scatter") {
     return [
@@ -490,7 +521,7 @@ function writeAxes(chart: ResolvedChart) {
       valueAxis({
         id: AXIS.y2,
         crossAxis: AXIS.x2,
-        options: chart.axes.y2 ?? {},
+        options: withSourceFormat(chart.axes.y2 ?? {}, axisValues(chart, "y2")),
         position: "r",
         gridlines: false,
         crosses: "max",

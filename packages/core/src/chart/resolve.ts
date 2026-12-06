@@ -24,6 +24,8 @@ export interface ChartTableColumnLocation {
   headerLabel: string;
   /** Group and dynamic block ids the column belongs to. */
   scopeIds?: readonly string[];
+  /** The column's number format when it is the same for every cell. */
+  numFmt?: string;
 }
 
 /** Where a laid-out table sits on its worksheet. Rows and columns are 0-based. */
@@ -47,6 +49,8 @@ export interface ChartPivotLocation {
   name: string;
   anchor: { row: number; col: number };
   layout: PivotLayout;
+  /** Number format of each pivot value, by value index. */
+  valueFormats?: ReadonlyArray<string | undefined>;
 }
 
 export interface ChartSheetInput {
@@ -117,6 +121,8 @@ export interface ChartDataRef {
   count: number;
   /** Cached values, when known. */
   values?: readonly PrimitiveCellValue[];
+  /** Number format of the source cells, when they share one. */
+  formatCode?: string;
   /**
    * Multi-level category labels, innermost level first. Each level has `count` entries; outer
    * levels name a group on its first entry only.
@@ -224,6 +230,10 @@ export function normalizeChartColor(chartId: string, color: string) {
   return match[1]!.toUpperCase();
 }
 
+function withFormat(ref: ChartDataRef, formatCode: string | undefined): ChartDataRef {
+  return formatCode ? { ...ref, formatCode } : ref;
+}
+
 function matchKey(value: PrimitiveCellValue) {
   if (value instanceof Date) return `date:${value.getTime()}`;
   if (value === null || value === undefined || value === "") return "empty";
@@ -328,6 +338,7 @@ class TableReader {
       ...(location.value
         ? { values: Array.from({ length: count }, (_, row) => location.value!(row, index)) }
         : {}),
+      ...(location.columns[index]?.numFmt ? { formatCode: location.columns[index]!.numFmt } : {}),
     };
   }
 
@@ -695,7 +706,10 @@ function resolvePivotChart(
       ),
     },
     categories,
-    values: nested ? leafRange(column.col) : columnRange(column.col),
+    values: withFormat(
+      nested ? leafRange(column.col) : columnRange(column.col),
+      pivot.valueFormats?.[column.valueIndex],
+    ),
     ...(options.smooth !== undefined ? { smooth: Boolean(options.smooth) } : {}),
     ...(options.markers !== undefined ? { markers: Boolean(options.markers) } : {}),
     ...(labels ? { labels } : {}),
