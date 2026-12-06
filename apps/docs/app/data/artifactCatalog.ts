@@ -1,4 +1,8 @@
-import { getGeneratedExampleArtifacts, type GeneratedExamplesArtifact } from "typed-xlsx-examples";
+import {
+  getGeneratedExampleArtifacts,
+  SHOWCASE_DOMAINS,
+  type GeneratedExamplesArtifact,
+} from "typed-xlsx-examples";
 
 type ArtifactKind = "buffered" | "streaming" | "table" | "dynamic" | "workflow";
 
@@ -44,25 +48,44 @@ function inferKindFromArtifact(artifact: GeneratedExamplesArtifact): ArtifactKin
 }
 
 /**
- * Real reports first, the way a team would use them; small feature demos after; the kitchen sink,
- * which shows every feature at once, last.
+ * Grouped by the team that would send the report, in SHOWCASE_DOMAINS order; inside a domain, the
+ * fullest report first. The feature tours close the list, the kitchen sink last.
  */
 const FEATURED = [
+  "monthly-pnl",
   "revenue-review",
-  "saas-metrics",
   "receivables-aging",
+  "customer-statement",
+  "expense-claims",
+  "multi-currency-invoices",
+  "executive-board-pack",
+  "report-header",
+  "pipeline-forecast-formulas",
+  "pipeline-forecast-typescript",
+  "quota-attainment",
   "commission-statements",
-  "inventory-reorder",
-  "streaming-fulfillment-export",
   "deal-desk-quote-review",
   "renewal-ops-workbook",
-  "executive-board-pack",
+  "territory-performance-matrix",
+  "streaming-fulfillment-export",
+  "inventory-reorder",
+  "cycle-count-sheet",
+  "project-budget-tracker",
+  "native-excel-forecast-table",
+  "headcount-report",
+  "payroll-register",
+  "saas-metrics",
   "product-media-catalog",
+  "logical-vs-physical-summary",
+  "kitchen-sink",
 ];
+const domainRank = (artifact: GeneratedExamplesArtifact) => {
+  const index = SHOWCASE_DOMAINS.findIndex((d) => d.key === artifact.domain);
+  return index === -1 ? SHOWCASE_DOMAINS.length : index;
+};
 const rank = (id: string) => {
-  if (id === "kitchen-sink") return FEATURED.length + 2;
   const index = FEATURED.indexOf(id);
-  return index === -1 ? FEATURED.length + 1 : index;
+  return index === -1 ? FEATURED.length : index;
 };
 
 export const artifactCatalog = getGeneratedExampleArtifacts()
@@ -72,7 +95,10 @@ export const artifactCatalog = getGeneratedExampleArtifacts()
     inspectSummary: inspectSummaryById[artifact.id],
   }))
   .sort(
-    (left, right) => rank(left.id) - rank(right.id) || left.title.localeCompare(right.title),
+    (left, right) =>
+      domainRank(left) - domainRank(right) ||
+      rank(left.id) - rank(right.id) ||
+      left.title.localeCompare(right.title),
   ) satisfies ArtifactCatalogEntry[];
 
 export function getArtifactPlaygroundSummary(artifact: ArtifactCatalogEntry) {
@@ -82,6 +108,7 @@ export function getArtifactPlaygroundSummary(artifact: ArtifactCatalogEntry) {
 function normalizeSourceModule(source: string) {
   return source
     .replaceAll("../../src/_shared/faker", "./_shared/faker")
+    .replaceAll("../../src/_shared/logo", "./_shared/logo")
     .replaceAll("../../src", "typed-xlsx");
 }
 
@@ -133,7 +160,13 @@ export const faker: any;
 // @filename: _shared/faker.ts
 export function createShowcaseFaker(_seed: number) {
   return {
-    helpers: { arrayElement: <T>(values: T[]) => values[0] as T },
+    helpers: {
+      arrayElement: <T>(values: T[]) => values[0] as T,
+      arrayElements: <T>(values: T[], _count?: unknown) => values.slice(0, 1),
+      weightedArrayElement: <T>(values: Array<{ weight: number; value: T }>) =>
+        values[0]!.value,
+    },
+    datatype: { boolean: (_options?: unknown) => false },
     number: {
       int: (_options?: unknown) => 0,
       float: (_options?: unknown) => 0,
@@ -141,10 +174,18 @@ export function createShowcaseFaker(_seed: number) {
     string: { alphanumeric: (_options?: unknown) => "SAMPLE" },
     commerce: { productName: () => "Sample Product" },
     company: { name: () => "Sample Company" },
-    person: { fullName: () => "Sample Person" },
-    internet: { email: () => "sample@example.com" },
+    person: {
+      fullName: () => "Sample Person",
+      firstName: () => "Sample",
+      lastName: () => "Person",
+    },
+    internet: { email: (_options?: unknown) => "sample@example.com" },
     location: { city: () => "Paris" },
   };
+}
+// @filename: _shared/logo.ts
+export function companyLogo(_brandHex: string, _width?: number, _height?: number) {
+  return new Uint8Array();
 }`;
   // Build context blocks (hidden) and the active block (visible).
   // The active file's `// @filename:` goes BEFORE `// ---cut---` so the

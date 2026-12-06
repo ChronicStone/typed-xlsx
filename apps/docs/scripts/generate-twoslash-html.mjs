@@ -43,6 +43,7 @@ function getSourcePaneKeys(sourceFiles) {
 function normalizeSourceModule(source) {
   return source
     .replaceAll("../../src/_shared/faker", "./_shared/faker")
+    .replaceAll("../../src/_shared/logo", "./_shared/logo")
     .replaceAll("../../src", "typed-xlsx");
 }
 
@@ -66,6 +67,7 @@ export function createShowcaseFaker(_seed: number) {
   return {
     helpers: {
       arrayElement: <T>(values: T[]) => values[0] as T,
+      arrayElements: <T>(values: T[], _count?: unknown) => values.slice(0, 1),
       weightedArrayElement: <T>(values: Array<{ weight: number; value: T }>) =>
         values[0]!.value,
     },
@@ -85,6 +87,10 @@ export function createShowcaseFaker(_seed: number) {
     internet: { email: (_options?: unknown) => "sample@example.com" },
     location: { city: () => "Paris" },
   };
+}
+// @filename: _shared/logo.ts
+export function companyLogo(_brandHex: string, _width?: number, _height?: number) {
+  return new Uint8Array();
 }`;
 
   const contextBlocks = [];
