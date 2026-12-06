@@ -70,13 +70,29 @@ function collectSourceFiles(reportDir: string) {
   );
 }
 
+/**
+ * The playground shows a sheet's XML and reads cells from it. A 10,000-row sheet is megabytes of
+ * XML, so its copy keeps the rows the preview draws (the first 120 and the last 6, as in
+ * build-previews) and says how many it left out; the downloadable file has them all.
+ */
+function trimSheetRows(xml: string, head = 120, tail = 6) {
+  const rows = [...xml.matchAll(/<row\b[^>]*\br="(\d+)"[^>]*(?:\/>|>[\s\S]*?<\/row>)/g)];
+  if (rows.length <= head + tail + 74) return xml;
+  const first = rows[head]!;
+  const last = rows[rows.length - tail - 1]!;
+  const left = rows.length - head - tail;
+  const start = first.index!;
+  const end = last.index! + last[0].length;
+  const note = `<!-- ${left.toLocaleString("en-US")} rows (${first[1]} to ${last[1]}) left out of this view. Download the .xlsx for every row. -->`;
+  return xml.slice(0, start) + note + xml.slice(end);
+}
+
 function writeInspectArtifacts(
   reportDir: string,
   meta: ShowcaseMeta,
   entries: Map<string, string>,
 ) {
   const inspectDir = path.join(reportDir, "artifact", "inspect");
-  ensureDir(inspectDir);
 
   const sheetEntries = listSheetEntries(entries);
   const worksheetRelationshipEntries = [...entries.keys()]
@@ -112,10 +128,13 @@ function writeInspectArtifacts(
     })),
   ].filter(({ source }) => entries.has(source));
 
+  fs.rmSync(inspectDir, { recursive: true, force: true });
+  ensureDir(inspectDir);
   for (const entry of inspectEntries) {
     const target = path.join(inspectDir, entry.file);
     ensureDir(path.dirname(target));
-    fs.writeFileSync(target, entries.get(entry.source) || "");
+    const xml = entries.get(entry.source) || "";
+    fs.writeFileSync(target, sheetEntries.includes(entry.source) ? trimSheetRows(xml) : xml);
   }
 
   const workbookXml = entries.get("xl/workbook.xml") || "";
