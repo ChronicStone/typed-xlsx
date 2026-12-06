@@ -76,6 +76,7 @@ export function buildPipelineForecastTypescript() {
               step: (seen, row) => seen.add(row.account),
               finalize: (seen) => seen.size,
             }),
+            format: "#,##0",
           },
           {
             label: "Largest open deal",
@@ -85,6 +86,8 @@ export function buildPipelineForecastTypescript() {
                 !row.stage.startsWith("Closed") && row.amount > best.amount ? row : best,
               finalize: (best) => best.id,
             }),
+            // A deal id: text, shown as written.
+            format: "@",
           },
         ],
       };

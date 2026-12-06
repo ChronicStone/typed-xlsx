@@ -67,7 +67,7 @@ export function buildHeadcountReport() {
                 step: (seen, row) => seen.add(row.location),
                 finalize: (seen) => seen.size,
               }),
-              format: "0",
+              format: "#,##0",
             },
             // Static: from the recruiting tool, not from this file.
             { label: "Open roles", value: OPEN_ROLES },

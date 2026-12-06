@@ -79,6 +79,7 @@ export function buildMonthlyPnl() {
               init: () => 0,
               step: (count, row) => count + (row.actual < row.budget ? 1 : 0),
             }),
+            format: "#,##0",
           },
           // Static: the rate used, for the reader's reference.
           { label: "EUR/USD used", value: eurToUsd, format: "0.0000" },

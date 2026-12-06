@@ -31,6 +31,7 @@ export function buildQuotaAttainment() {
             {
               label: "Reps at quota",
               value: board.reduce({ init: () => 0, step: (n, row) => n + (row.bookings >= row.quota ? 1 : 0) }),
+              format: "#,##0",
             },
             {
               label: "Top rep",
@@ -38,6 +39,7 @@ export function buildQuotaAttainment() {
                 init: () => "",
                 step: (top, row) => (row.rank === 1 ? row.rep : top),
               }),
+              format: "@",
             },
             { label: "Average CSAT", value: board.column("csat").average(), format: "0.0" },
           ],

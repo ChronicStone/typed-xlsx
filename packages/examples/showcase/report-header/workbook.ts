@@ -47,6 +47,7 @@ export function buildReportHeader() {
                 step: (seen, row) => seen.add(row.customer),
                 finalize: (seen) => seen.size,
               }),
+              format: "#,##0",
             },
             {
               label: "Over 90 days",

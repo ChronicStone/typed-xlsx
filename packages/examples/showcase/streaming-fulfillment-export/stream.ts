@@ -65,6 +65,7 @@ export async function buildStreamingFulfillmentExport() {
           step: (seen, row) => seen.add(row.customer),
           finalize: (seen) => seen.size,
         }),
+        format: "#,##0",
       },
     ],
   });
