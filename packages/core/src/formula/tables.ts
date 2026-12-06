@@ -54,14 +54,27 @@ type NumericThis<TValue, TId extends string, TMethod extends string> =
     ? unknown
     : IsNumber<TValue> extends true
       ? unknown
-      : ErrorMessage<`'${TId}' is not a number column, so ${TMethod}() can't add it up. Use count() or countIf() on it, or ${TMethod}() on a number column`>;
+      : ErrorMessage<`'${TId}' is not a number column, so ${TMethod}() can't add it up. Use countA() or countIf() on it, or ${TMethod}() on a number column`>;
 
 type OrderedThis<TValue, TId extends string, TMethod extends string> =
   true extends IsUnion<TId>
     ? unknown
     : IsNumberOrDate<TValue> extends true
       ? unknown
-      : ErrorMessage<`'${TId}' holds neither numbers nor dates, so ${TMethod}() has nothing to compare. Use count() or countIf() on it`>;
+      : ErrorMessage<`'${TId}' holds neither numbers nor dates, so ${TMethod}() has nothing to compare. Use countA() or countIf() on it`>;
+
+/**
+ * The `this` of `count()`: Excel's COUNT counts only numbers and dates, so on a column that holds
+ * neither (text, booleans, or a mix such as `string | number`) it shows 0, or a wrong figure.
+ */
+type CountThis<TValue, TId extends string> =
+  true extends IsUnion<TId>
+    ? unknown
+    : IsNumberOrDate<TValue> extends true
+      ? unknown
+      : [Extract<Present<TValue>, number | Date>] extends [never]
+        ? ErrorMessage<`'${TId}' holds no numbers or dates, so count() is always 0. Use countA() to count rows, or countIf()`>
+        : ErrorMessage<`'${TId}' can also hold text or booleans, which count() skips. Use countA() to count rows, or countIf()`>;
 
 /** `{ where, is }`: the rows of the table whose `where` column equals `is`. */
 export interface FormulaTableMatch<
@@ -102,8 +115,13 @@ export interface FormulaTableColumn<
   max(
     this: OrderedThis<TColumns[TId & keyof TColumns], TId, "max">,
   ): FormulaOperand<TColumnId, TScopeId, number>;
-  /** `COUNT(column)`: cells that hold a number or a date. */
-  count(): FormulaOperand<TColumnId, TScopeId, number>;
+  /**
+   * `COUNT(column)`: cells that hold a number or a date. Number and date columns only: on other
+   * columns COUNT is 0, so use `countA()` to count rows.
+   */
+  count(
+    this: CountThis<TColumns[TId & keyof TColumns], TId>,
+  ): FormulaOperand<TColumnId, TScopeId, number>;
   /** `COUNTA(column)`: cells that are not empty. */
   countA(): FormulaOperand<TColumnId, TScopeId, number>;
   /** `COUNTBLANK(column)`: empty cells, and cells holding empty text. */

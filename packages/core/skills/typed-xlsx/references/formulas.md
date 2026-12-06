@@ -284,7 +284,7 @@ createWorkbook()
   });
 ```
 
-- `tables.t.column(c)`: `.sum() .average() .min() .max()` (number columns), `.count() .countIf(x)`, `.sumIf(x | { where, is })`, `.averageIf(...)`; also a range for `fx.call`.
+- `tables.t.column(c)`: `.sum() .average()` (number columns), `.min() .max() .count()` (number and date columns; `count()` is COUNT, 0 on text, so it is a type error there), `.countA() .countBlank() .countIf(x)` (any column), `.sumIf(x | { where, is })`, `.averageIf(...)`; also a range for `fx.call`.
 - `tables.t.lookup({ where, is, take, fallback? })` writes `INDEX/MATCH` (every Excel version); `fallback` uses `IFNA`.
 - `tables.t.summary(c, i)`: a report table's summary row `i`, an Excel table's totals row.
 - `validation: (v, { tables }) => v.list(tables.t.column("name"))` for a dropdown fed by another table; `.error({ style: "warning" | "information" })` softens the alert.

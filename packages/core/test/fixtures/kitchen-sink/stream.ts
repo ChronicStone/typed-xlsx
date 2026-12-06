@@ -233,7 +233,7 @@ export async function buildKitchenSinkStreamExample() {
     place: { above: "filtered-orders" },
     title: "Order review",
     fields: [{ label: "Filters applied", value: "First twelve orders" }],
-    kpis: [{ label: "Orders", value: filteredTable.column("orderId").count() }],
+    kpis: [{ label: "Orders", value: filteredTable.column("orderId").countA() }],
   });
   await filteredTable.commit({ rows: allOrders.slice(0, 12) });
 

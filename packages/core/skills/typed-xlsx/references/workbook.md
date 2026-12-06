@@ -168,7 +168,7 @@ createWorkbook()
 ```
 
 - `place`: `{ above | below | leftOf | rightOf: id }` of a table or block declared earlier on the sheet. Without it, the block takes the next layout slot like a table.
-- KPI values: any formula over `refs.table(id)`, the same column object as `tables.x` in schema formulas (`sum`, `average`, `min`, `max`, `count` = COUNT, `countA` = COUNTA, `countBlank`, `countIf`, `sumIf`, `averageIf`, `lookup`, `summary`), combined with `fx` (`({ refs, fx }) => …`, such as `fx.safeDiv(a.sum(), b.sum())`). Count rows with `countA()` on an id column. They are live formulas with a stored value; over an Excel table they use structured references.
+- KPI values: any formula over `refs.table(id)`, the same column object as `tables.x` in schema formulas (`sum`, `average`, `min`, `max`, `count` = COUNT, `countA` = COUNTA, `countBlank`, `countIf`, `sumIf`, `averageIf`, `lookup`, `summary`), combined with `fx` (`({ refs, fx }) => …`, such as `fx.safeDiv(a.sum(), b.sum())`). Count rows with `countA()` on an id column: `count()` on a column with no numbers or dates is a type error (COUNT would show 0). They are live formulas with a stored value; over an Excel table they use structured references.
 - A block never widens a table column: KPI tiles span as many of the table's columns as they need and wrap.
 - Theme slots `blockTitle`, `blockSubtitle`, `blockFieldLabel`, `blockFieldValue`, `blockKpiLabel`, `blockKpiValue`; per block, `theme` and `style`.
 - `print.repeatHeaderRows: { includeBlocks: true }` repeats the blocks above the table on every page; by default only the header repeats.

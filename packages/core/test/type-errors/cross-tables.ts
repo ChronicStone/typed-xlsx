@@ -123,10 +123,16 @@ createExcelSchema<Order>()
   .column("currency", { accessor: "currency" })
   // @error "rat": '"rat"' is not assignable to parameter of type '"code" | "rate" | "updated"'
   .column("a", { formula: ({ tables }) => tables.rates.column("rat").count() })
-  // @error tables: 'code' is not a number column, so sum() can't add it up
+  // @error tables: 'code' is not a number column, so sum() can't add it up. Use countA() or countIf() on it
   .column("b", { formula: ({ tables }) => tables.rates.column("code").sum() })
-  // @error tables: 'code' holds neither numbers nor dates, so max() has nothing to compare
+  // @error tables: 'code' holds neither numbers nor dates, so max() has nothing to compare. Use countA() or countIf() on it
   .column("c", { formula: ({ tables }) => tables.rates.column("code").max() })
+  // COUNT counts numbers and dates, so count() on a text column would always be 0.
+  // @error tables: 'code' holds no numbers or dates, so count() is always 0. Use countA() to count rows, or countIf()
+  .column("f", { formula: ({ tables }) => tables.rates.column("code").count() })
+  .column("g", { formula: ({ tables }) => tables.rates.column("updated").count() })
+  .column("h", { formula: ({ tables }) => tables.rates.column("rate").count() })
+  .column("i", { formula: ({ tables }) => tables.rates.column("code").countA() })
   .column("d", {
     formula: ({ refs, tables }) =>
       // @error where: Type '"cod"' is not assignable to type '"code" | "rate" | "updated"'
@@ -134,6 +140,25 @@ createExcelSchema<Order>()
   })
   // @error other: Property 'other' does not exist
   .column("e", { formula: ({ tables }) => tables.other.column("x").sum() });
+
+// A column that mixes text and numbers: COUNT skips its text.
+type Ref = { ref: string | number; flag: boolean };
+const refsTable = createExcelSchema<Ref>()
+  .column("ref", { accessor: "ref" })
+  .column("flag", { accessor: "flag" })
+  .build();
+
+createExcelSchema<Order>()
+  .uses({ refsTable })
+  .column("amount", {
+    accessor: "amount",
+    summary: (s) => [
+      // @error tables: 'flag' holds no numbers or dates, so count() is always 0
+      s.formula(({ tables }) => tables.refsTable.column("flag").count()),
+    ],
+  })
+  // @error tables: 'ref' can also hold text or booleans, which count() skips. Use countA() to count rows, or countIf()
+  .column("a", { formula: ({ tables }) => tables.refsTable.column("ref").count() });
 
 createExcelSchema<Order>()
   .column("amount", { accessor: "amount" })

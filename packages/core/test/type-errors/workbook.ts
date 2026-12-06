@@ -205,8 +205,21 @@ book().block("b", () => ({
 book().block("b", () => ({ place: { above: "orders" }, title: "x" }));
 
 book().block("b", ({ refs }) => ({
-  // @error refs: 'region' is not a number column, so sum() can't add it up
+  // @error refs: 'region' is not a number column, so sum() can't add it up. Use countA() or countIf() on it
   kpis: [{ label: "x", value: refs.table("sales").column("region").sum() }],
+}));
+
+// COUNT counts numbers and dates only: on a text column it is always 0.
+book().block("b", ({ refs }) => ({
+  kpis: [
+    // @error refs: 'region' holds no numbers or dates, so count() is always 0. Use countA() to count rows, or countIf()
+    { label: "x", value: refs.table("sales").column("region").count() },
+    // @error refs: 'closed' holds no numbers or dates, so count() is always 0
+    { label: "y", value: refs.sheet("Sales").table("sales").column("closed").count() },
+    { label: "Orders", value: refs.table("sales").column("revenue").count() },
+    { label: "Shipped", value: refs.table("sales").column("shippedAt").count() },
+    { label: "Rows", value: refs.table("sales").column("region").countA() },
+  ],
 }));
 
 book().block("b", ({ refs }) => ({
@@ -249,6 +262,11 @@ export async function stream() {
   workbook.sheet("Sales").block("b", {
     // @error table: 'month' is not a number column, so sum() can't add it up
     kpis: [{ label: "x", value: table.column("month").sum() }],
+  });
+
+  workbook.sheet("Sales").block("c", {
+    // @error table: 'month' holds no numbers or dates, so count() is always 0
+    kpis: [{ label: "x", value: table.column("month").count() }],
   });
 }
 

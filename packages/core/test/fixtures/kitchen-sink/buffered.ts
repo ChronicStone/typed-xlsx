@@ -217,7 +217,7 @@ function buildKitchenSinkBufferedWorkbook() {
       place: { above: "filtered-orders" },
       title: "Order review",
       fields: [{ label: "Filters applied", value: "First five orders" }],
-      kpis: [{ label: "Orders", value: refs.table("filtered-orders").column("orderId").count() }],
+      kpis: [{ label: "Orders", value: refs.table("filtered-orders").column("orderId").countA() }],
     }));
 
   workbook

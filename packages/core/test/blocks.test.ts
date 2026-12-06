@@ -798,6 +798,7 @@ describe("sheet blocks: KPI values are formulas over the tables", () => {
         place: { above: "t" },
         kpis: [
           // COUNT counts numbers, COUNTA cells that are not empty, as in schema formulas.
+          // @ts-expect-error: count() on a text column is a type error; JavaScript gets COUNT, 0.
           { label: "Count", value: refs.table("t").column("product").count() },
           { label: "Lines", value: refs.table("t").column("product").countA() },
           {
@@ -820,6 +821,7 @@ describe("sheet blocks: KPI values are formulas over the tables", () => {
     sheet.block("head", {
       place: { above: "t" },
       kpis: [
+        // @ts-expect-error: count() on a text column is a type error; JavaScript gets COUNT, 0.
         { label: "Count", value: table.column("product").count() },
         { label: "Lines", value: table.column("product").countA() },
         {
