@@ -486,8 +486,19 @@ type OptionOf<TOptions, K extends string> = TOptions extends { readonly [P in K]
   ? TValue
   : undefined;
 
+/**
+ * A table the `tables` option of `.table()` can bind: `refs.sheet(name).table(id)` in a buffered
+ * workbook, a streamed table itself. `TColumns` is the value type of each column it renders.
+ */
+export interface TableSource<TColumns = unknown> {
+  readonly __tableColumns?: TColumns;
+}
+
 /** Mark factories of one table. Field names are checked against the table's rendered columns. */
-export interface ChartTable<TColumns = Record<string, unknown>, TDynamic extends string = string> {
+export interface ChartTable<
+  TColumns = Record<string, unknown>,
+  TDynamic extends string = string,
+> extends TableSource<TColumns> {
   bar<const TOptions extends object>(
     options: CheckMarkOptions<TOptions, ChartBarOptions<TColumns, TDynamic>, TColumns, TDynamic> &
       ChartSeriesOptionsGuard<TOptions>,
@@ -701,6 +712,36 @@ export interface ChartRefs<TBook, TSheet extends string> extends ChartSheetRefs<
   sheet<const TOtherSheet extends keyof TBook & string>(
     sheetName: TOtherSheet,
   ): ChartSheetRefs<TBook, TOtherSheet>;
+}
+
+type TableColumnsOf<
+  TBook,
+  TSheet extends string,
+  TTable extends string,
+> = TSheet extends keyof TBook
+  ? TTable extends keyof TBook[TSheet]
+    ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, any>
+      ? TColumns
+      : never
+    : never
+  : never;
+
+export interface TableSheetRefs<TBook, TSheet extends string> {
+  /** A table of this sheet, declared earlier in the chain. */
+  table<const TTable extends ChartTableIdsOf<TBook, TSheet>>(
+    tableId: TTable,
+  ): TableSource<TableColumnsOf<TBook, TSheet, TTable>>;
+}
+
+/**
+ * `refs` in the `tables` option of `.table()`: the tables declared earlier in the chain, as charts
+ * and pivots read them. `refs.table(id)` looks on the current sheet, `refs.sheet(name).table(id)`
+ * on another one.
+ */
+export interface TableRefs<TBook, TSheet extends string> extends TableSheetRefs<TBook, TSheet> {
+  sheet<const TOtherSheet extends keyof TBook & string>(
+    sheetName: TOtherSheet,
+  ): TableSheetRefs<TBook, TOtherSheet>;
 }
 
 type Simplify<T> = { [K in keyof T]: T[K] } & unknown;

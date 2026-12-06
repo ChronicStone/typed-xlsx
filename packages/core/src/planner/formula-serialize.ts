@@ -7,6 +7,8 @@ import {
 } from "../formula/structured-reference";
 import { toCellRef } from "../ooxml/cells";
 import type { ResolvedColumn } from "./rows";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
+import { CrossTableError } from "../workbook/internal/cross-table";
 
 export function resolveFormulaScopeColumns<T extends object>(
   columns: ResolvedColumn<T>[],
@@ -59,6 +61,7 @@ export function serializeFormulaExpr<T extends object>(
   tableName?: string,
   referenceRowsByColumnId?: Map<string, number>,
   rowSeriesBoundsByColumnId?: Map<string, { startRow: number; endRow: number }>,
+  tables?: FormulaTableResolver,
 ): string {
   if (expr.kind === "literal") {
     if (typeof expr.value === "string") {
@@ -114,7 +117,19 @@ export function serializeFormulaExpr<T extends object>(
     });
   }
 
+  if (expr.kind === "table-range") {
+    return requireTables(tables).range(expr);
+  }
+
+  if (expr.kind === "summary-ref") {
+    throw new Error(
+      `refs.summary("${expr.columnId}") reads a summary cell, so it only works in summary formulas.`,
+    );
+  }
+
   if (expr.kind === "function") {
+    const empty = tables?.emptyCall(expr.name, expr.args);
+    if (empty !== undefined) return empty;
     return `${expr.name}(${expr.args
       .map((arg) =>
         serializeFormulaExpr(
@@ -125,12 +140,23 @@ export function serializeFormulaExpr<T extends object>(
           tableName,
           referenceRowsByColumnId,
           rowSeriesBoundsByColumnId,
+          tables,
         ),
       )
       .join(",")})`;
   }
 
-  return `(${serializeFormulaExpr(expr.left, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId)}${expr.op}${serializeFormulaExpr(expr.right, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId)})`;
+  return `(${serializeFormulaExpr(expr.left, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId, tables)}${expr.op}${serializeFormulaExpr(expr.right, columns, rowIndex, mode, tableName, referenceRowsByColumnId, rowSeriesBoundsByColumnId, tables)})`;
+}
+
+/** The resolver of a table whose formulas read other tables; it has none when nothing is bound. */
+export function requireTables(tables: FormulaTableResolver | undefined) {
+  if (!tables) {
+    throw new CrossTableError(
+      "it reads another table (tables.<name>), but the table has no tables bound. Declare the tables with .uses() on the schema and bind them with the tables option of .table().",
+    );
+  }
+  return tables;
 }
 
 /** `row.series(columnId)` as an A1 range over the current logical row's physical rows. */

@@ -17,6 +17,8 @@ export interface SheetSetupInput extends SheetLayoutOptions, SheetViewOptions {
   protection?: SheetProtectionInput;
   visibility?: SheetVisibility;
   print?: SheetPrintOptions;
+  /** Shows this sheet's tab before the tab of the sheet with this name. */
+  before?: string;
 }
 
 export interface ResolvedSheetSetup {
@@ -25,14 +27,28 @@ export interface ResolvedSheetSetup {
   protection?: ResolvedSheetProtectionOptions;
   state?: SheetVisibility;
   print?: SheetPrintOptions;
+  before?: string;
 }
 
 const EXCEL_MAX_HEADER_FOOTER_LENGTH = 255;
 
 /** Splits `.sheet()` options into their parts and rejects values Excel cannot store. */
 export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = {}) {
-  const { tablesPerRow, tableColumnGap, tableRowGap, protection, visibility, print, ...view } =
-    options;
+  const {
+    tablesPerRow,
+    tableColumnGap,
+    tableRowGap,
+    protection,
+    visibility,
+    print,
+    before,
+    ...view
+  } = options;
+  if (before !== undefined && (typeof before !== "string" || before === sheetName)) {
+    throw new Error(
+      `Sheet '${sheetName}' has before: ${JSON.stringify(before)}. Give the name of another sheet of the workbook.`,
+    );
+  }
   assertSheetView(sheetName, view);
   if (print) assertSheetPrint(sheetName, print);
   if (visibility !== undefined && !["visible", "hidden", "veryHidden"].includes(visibility)) {
@@ -47,6 +63,7 @@ export function resolveSheetSetup(sheetName: string, options: SheetSetupInput = 
     protection: resolveSheetProtection(protection),
     ...(visibility && visibility !== "visible" ? { state: visibility } : {}),
     ...(print ? { print } : {}),
+    ...(before !== undefined ? { before } : {}),
   } satisfies ResolvedSheetSetup;
 }
 

@@ -4,6 +4,7 @@ import type { ResolvedColumn } from "../../planner/rows";
 import type { SchemaContext } from "../../schema/builder";
 import { withFormulaColumnId } from "../../formula/empty-scope";
 import type { ExcelTableStyle, ResolvedExcelTableOptions } from "../types";
+import type { FormulaTableResolver } from "./cross-table";
 
 import { EXCEL_MAX_CELL_TEXT, EXCEL_MAX_TABLE_NAME, type TextOverflowPolicy } from "./limits";
 
@@ -19,6 +20,8 @@ export function resolveExcelTableOptions(params: {
   columns: ResolvedColumn<any>[];
   context?: unknown;
   textOverflow?: TextOverflowPolicy;
+  /** The tables the formulas read (`.uses()`). */
+  tables?: FormulaTableResolver;
 }) {
   if (params.hasMerges) {
     throw new Error(
@@ -38,7 +41,13 @@ export function resolveExcelTableOptions(params: {
       id: column.id,
       headerLabel: column.headerLabel,
       formula: column.formula
-        ? serializeCalculatedColumnFormula(column, params.columns, name, params.context)
+        ? serializeCalculatedColumnFormula(
+            column,
+            params.columns,
+            name,
+            params.context,
+            params.tables,
+          )
         : undefined,
       totalsRow: column.totalsRow,
     })),
@@ -50,6 +59,7 @@ function serializeCalculatedColumnFormula(
   columns: ResolvedColumn<any>[],
   tableName: string,
   context: unknown,
+  tables: FormulaTableResolver | undefined,
 ) {
   if (!column.formula) {
     return undefined;
@@ -59,7 +69,7 @@ function serializeCalculatedColumnFormula(
   const expr = buildFormulaExpr(column.formula, context as SchemaContext | undefined);
 
   return withFormulaColumnId(column.id, () =>
-    serializeFormulaExpr(expr, columns, 0, "excel-table", tableName),
+    serializeFormulaExpr(expr, columns, 0, "excel-table", tableName, undefined, undefined, tables),
   );
 }
 

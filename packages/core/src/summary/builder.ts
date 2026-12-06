@@ -2,12 +2,19 @@ import type {
   SummaryDefinition,
   SummaryFormulaBuilderContext,
   SummaryFormulaFunction,
+  SummaryFormulaResolver,
   SummaryRowAggregateExpr,
 } from "./runtime";
+import type { NoFormulaTables } from "../formula/tables";
 import type { FormulaValue } from "../formula/expr";
 import { resolveLazyText, type LazyText } from "../text";
 
-export interface SummaryBuilder<T, TContext = unknown> {
+export interface SummaryBuilder<
+  T,
+  TContext = unknown,
+  TColumnId extends string = string,
+  TTables = NoFormulaTables,
+> {
   cell<TAcc>(
     definition: SummaryDefinition<T, TAcc, TContext>,
   ): SummaryDefinition<T, TAcc, TContext>;
@@ -15,7 +22,7 @@ export interface SummaryBuilder<T, TContext = unknown> {
     formula:
       | SummaryFormulaFunction
       | ((
-          context: SummaryFormulaBuilderContext,
+          context: SummaryFormulaBuilderContext<TColumnId, TTables>,
         ) => FormulaValue<string, never> | SummaryRowAggregateExpr),
     options?: Pick<
       SummaryDefinition<T, unknown, TContext>,
@@ -38,12 +45,24 @@ export interface SummaryBuilder<T, TContext = unknown> {
   ): SummaryDefinition<T, undefined, TContext>;
 }
 
-export type SummaryInput<T, TContext = unknown> =
+export type SummaryInput<
+  T,
+  TContext = unknown,
+  TColumnId extends string = string,
+  TTables = NoFormulaTables,
+> =
   | SummaryDefinition<T, any, TContext>
   | SummaryDefinition<T, any, TContext>[]
-  | ((summary: SummaryBuilder<T, TContext>) => SummaryDefinition<T, any, TContext>[]);
+  | ((
+      summary: SummaryBuilder<T, TContext, TColumnId, TTables>,
+    ) => SummaryDefinition<T, any, TContext>[]);
 
-export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<T, TContext> {
+export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<
+  T,
+  TContext,
+  string,
+  any
+> {
   return {
     cell<TAcc>(definition: SummaryDefinition<T, TAcc, TContext>) {
       return definition;
@@ -56,7 +75,9 @@ export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<T,
         formula: {
           kind: "formula",
           resolve:
-            typeof formula === "function" ? formula : ({ column }) => column.cells()[formula](),
+            typeof formula === "function"
+              ? (formula as SummaryFormulaResolver)
+              : ({ column }) => column.cells()[formula](),
         },
         ...options,
       };
@@ -91,7 +112,7 @@ export function createSummaryBuilder<T, TContext = unknown>(): SummaryBuilder<T,
 }
 
 export function normalizeSummaryInput<T, TContext = unknown>(
-  summary?: SummaryInput<T, TContext>,
+  summary?: SummaryInput<T, TContext, any, any>,
 ): SummaryDefinition<T, any, TContext>[] | undefined {
   if (!summary) {
     return undefined;

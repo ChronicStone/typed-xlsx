@@ -225,3 +225,16 @@ export type {
   TableStylePreset,
   TableSelection,
 } from "./workbook/types";
+// Cross-table formulas.
+export type { SchemaTablesOf, SchemaUsesInput, SchemaUsesShape } from "./schema/builder";
+export type {
+  FormulaNoTables,
+  FormulaTable,
+  FormulaTableColumn,
+  FormulaTableLookupOptions,
+  FormulaTableMatch,
+  FormulaTables,
+} from "./formula/tables";
+export type { TableRefs, TableSheetRefs, TableSource } from "./chart/types";
+export type { ValidationErrorAlert, ValidationErrorStyle } from "./validation/types";
+export type { SummaryFormulaRefs } from "./summary/runtime";

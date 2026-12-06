@@ -10,6 +10,7 @@ import {
 } from "../planner/rows";
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import { clipCellDataText } from "../workbook/internal/text-overflow";
 import { serializeCell } from "../ooxml/cells";
@@ -102,12 +103,13 @@ function getTableSingleRowFormula<T extends object>(
   ctx: SchemaContext | undefined,
   formulaMode: "report" | "excel-table",
   tableName: string | undefined,
+  tables?: FormulaTableResolver,
 ): SingleRowFormula {
   const entry = getTableFormulaEntry(columns, ctx);
   if (!entry.byColumnId.has(column.id)) {
     entry.byColumnId.set(
       column.id,
-      compileSingleRowFormula({ column, columns, expr, formulaMode, tableName }),
+      compileSingleRowFormula({ column, columns, expr, formulaMode, tableName, tables }),
     );
   }
   return entry.byColumnId.get(column.id);
@@ -118,6 +120,7 @@ function tableFormulasAllCompile<T extends object>(
   ctx: SchemaContext | undefined,
   formulaMode: "report" | "excel-table",
   tableName: string | undefined,
+  tables?: FormulaTableResolver,
 ) {
   const entry = getTableFormulaEntry(columns, ctx);
   entry.allSingleRow ??= columns.every(
@@ -130,6 +133,7 @@ function tableFormulasAllCompile<T extends object>(
         ctx,
         formulaMode,
         tableName,
+        tables,
       ) !== undefined,
   );
   return entry.allSingleRow;
@@ -164,6 +168,7 @@ export function expandCommittedRow<T extends object>(
   ctx?: SchemaContext,
   textOverflow?: TextOverflowPolicy,
   storeFormulaValues = formulaMode === "excel-table",
+  tables?: FormulaTableResolver,
 ) {
   let height = 1;
   const features = getColumnFeatures(columns);
@@ -220,7 +225,7 @@ export function expandCommittedRow<T extends object>(
   const tracksSeries =
     !singleRow ||
     storeFormulaValues ||
-    !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName);
+    !tableFormulasAllCompile(columns, ctx, formulaMode, excelTableName, tables);
   const seriesModeByColumnId = new Map<string, RowSeriesMode>();
   const valuesByColumnId = new Map<string, CellData[]>();
   const valuesByColumn = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
@@ -238,7 +243,7 @@ export function expandCommittedRow<T extends object>(
 
     const expr = getTableFormulaExpr(columns, column, column.formula, ctx);
     const singleRowFormula = singleRow
-      ? getTableSingleRowFormula(columns, column, expr, ctx, formulaMode, excelTableName)
+      ? getTableSingleRowFormula(columns, column, expr, ctx, formulaMode, excelTableName, tables)
       : undefined;
     if (singleRowFormula) {
       const values = clipCellDataText(
@@ -253,6 +258,7 @@ export function expandCommittedRow<T extends object>(
                     valuesByColumnId,
                     seriesModeByColumnId,
                     subRowIndex: 0,
+                    tables,
                   }),
                 )
               : undefined,
@@ -293,6 +299,7 @@ export function expandCommittedRow<T extends object>(
               expr,
               formulaMode,
               tableName: excelTableName,
+              tables,
               ctx,
               rowIndex: startingPhysicalRowIndex + subRowIndex,
               referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -309,6 +316,7 @@ export function expandCommittedRow<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex,
+                      tables,
                     }),
                   )
                 : undefined,
@@ -321,6 +329,7 @@ export function expandCommittedRow<T extends object>(
               expr,
               formulaMode,
               tableName: excelTableName,
+              tables,
               ctx,
               rowIndex: startingPhysicalRowIndex,
               referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -337,6 +346,7 @@ export function expandCommittedRow<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex: 0,
+                      tables,
                     }),
                   )
                 : undefined,

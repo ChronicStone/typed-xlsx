@@ -78,6 +78,7 @@ import {
   type RowGroupMarker,
 } from "../row-groups/plan";
 import { getDefaultRowHeight } from "./metrics";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
 
 export interface PlannedHyperlink {
   target: string;
@@ -166,6 +167,8 @@ interface ResolvedColumnsPlannerInput<T extends object> {
   storeFormulaValues?: boolean;
   /** Label and subtotal rows to insert around the records of a grouped table. */
   rowGroups?: RowGroupLayout;
+  /** The tables the formulas read (`.uses()`), bound by the workbook. */
+  tables?: FormulaTableResolver;
 }
 
 interface SummaryBinding<T extends object> {
@@ -853,6 +856,7 @@ export function planRows<T extends object>(
     paddingWidths?: Map<string, number>;
     storeFormulaValues?: boolean;
     rowGroups?: RowGroupLayout;
+    tables?: FormulaTableResolver;
   },
   rows: readonly T[],
 ): PlannerResult<T>;
@@ -865,6 +869,7 @@ export function planRows<T extends object>(
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
   const paddingWidths = isResolvedColumnsInput(schema) ? schema.paddingWidths : undefined;
+  const tables = isResolvedColumnsInput(schema) ? schema.tables : undefined;
   const storeFormulaValues =
     (isResolvedColumnsInput(schema) ? schema.storeFormulaValues : undefined) ??
     schema.kind === "excel-table";
@@ -883,6 +888,7 @@ export function planRows<T extends object>(
           expr,
           formulaMode: schema.kind,
           tableName: excelTableName,
+          tables,
         }),
       );
     }
@@ -1073,6 +1079,7 @@ export function planRows<T extends object>(
                       valuesByColumnId,
                       seriesModeByColumnId,
                       subRowIndex: 0,
+                      tables,
                     }),
                   )
                 : undefined,
@@ -1122,6 +1129,7 @@ export function planRows<T extends object>(
                 expr,
                 formulaMode: schema.kind,
                 tableName: excelTableName,
+                tables,
                 ctx: context,
                 rowIndex: rowStartIndex + subRowIndex,
                 referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -1138,6 +1146,7 @@ export function planRows<T extends object>(
                         valuesByColumnId,
                         seriesModeByColumnId,
                         subRowIndex,
+                        tables,
                       }),
                     )
                   : undefined,
@@ -1150,6 +1159,7 @@ export function planRows<T extends object>(
                 expr,
                 formulaMode: schema.kind,
                 tableName: excelTableName,
+                tables,
                 ctx: context,
                 rowIndex: rowStartIndex,
                 referenceRowsByColumnId: createReferenceRowsByColumnId(
@@ -1166,6 +1176,7 @@ export function planRows<T extends object>(
                         valuesByColumnId,
                         seriesModeByColumnId,
                         subRowIndex: 0,
+                        tables,
                       }),
                     )
                   : undefined,

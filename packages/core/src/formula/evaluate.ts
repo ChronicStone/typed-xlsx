@@ -8,6 +8,8 @@ import {
 import { toExcelSerial } from "../excel-date";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { FormulaExpr, FormulaFunctionExpr, FormulaScopeAggregateName } from "./expr";
+import type { FormulaTableEvaluator } from "../workbook/internal/cross-table";
+import { UNKNOWN_RESULT, type TableResult } from "./table-data";
 
 /**
  * Cell values a formula reads. A formula cell is passed as is: its cached value is used, and one
@@ -19,6 +21,10 @@ export interface FormulaEvaluationContext {
   getScopeValues(scopeId: string): CellData[];
   /** A column range already folded into stats (summary formulas); read instead of the series. */
   getColumnRangeStats?(columnId: string): FormulaRangeStats;
+  /** Data of the tables read with `.uses()`. Without it, formulas that read them are unknown. */
+  tables?: FormulaTableEvaluator;
+  /** The cell `refs.summary(columnId)` reads, in a summary formula. */
+  getSummaryValue?(columnId: string): CellData | undefined;
 }
 
 /**
@@ -102,12 +108,14 @@ const UNKNOWN_CELL = formulaCell("");
 export function evaluateSummaryFormulaExpr(
   expr: FormulaExpr<string, string>,
   stats: FormulaRangeStats,
+  reads: Pick<FormulaEvaluationContext, "tables" | "getSummaryValue"> = {},
 ): PrimitiveCellValue | FormulaError {
   return evaluateFormulaExpr(expr, {
     getColumnValue: () => UNKNOWN_CELL,
     getColumnSeries: () => [UNKNOWN_CELL],
     getScopeValues: () => [UNKNOWN_CELL],
     getColumnRangeStats: () => stats,
+    ...reads,
   });
 }
 
@@ -136,7 +144,67 @@ function evaluate(expr: FormulaExpr<string, string>, context: FormulaEvaluationC
     return evaluateFunction(expr, context);
   }
 
+  if (expr.kind === "table-range") {
+    // A whole column as a value is a spill; one summary cell is a value.
+    if (expr.summary === undefined) return UNKNOWN;
+    const cell = context.tables?.summaryCell(expr);
+    return cell === undefined ? UNKNOWN : cellValue(cell);
+  }
+
+  if (expr.kind === "summary-ref") {
+    const cell = context.getSummaryValue?.(expr.columnId);
+    return cell === undefined ? UNKNOWN : cellValue(cell);
+  }
+
   return evaluateBinary(expr.op, evaluate(expr.left, context), evaluate(expr.right, context));
+}
+
+function fromTableResult(value: TableResult): Evaluated {
+  return value === UNKNOWN_RESULT ? UNKNOWN : value;
+}
+
+function toTableResult(value: Evaluated): TableResult {
+  return value === UNKNOWN ? UNKNOWN_RESULT : value;
+}
+
+/**
+ * `INDEX(take, MATCH(is, where, 0))` and the criteria functions over a bound table, or `undefined`
+ * when `expr` is not one of them.
+ */
+function evaluateTableFunction(
+  expr: FormulaFunctionExpr<string, string>,
+  context: FormulaEvaluationContext,
+): Evaluated | undefined {
+  const [first, second, third] = expr.args;
+  if (first?.kind !== "table-range" || first.summary !== undefined) return undefined;
+  const tables = context.tables;
+
+  if (expr.name === "INDEX" && expr.args.length === 2 && second?.kind === "function") {
+    const [value, where, mode] = second.args;
+    if (
+      second.name !== "MATCH" ||
+      second.args.length !== 3 ||
+      !value ||
+      where?.kind !== "table-range" ||
+      mode?.kind !== "literal" ||
+      mode.value !== 0
+    ) {
+      return UNKNOWN;
+    }
+    if (!tables) return UNKNOWN;
+    return fromTableResult(tables.lookup(first, where, toTableResult(evaluate(value, context))));
+  }
+
+  if (expr.name === "COUNTIF" || expr.name === "SUMIF" || expr.name === "AVERAGEIF") {
+    const values = third?.kind === "table-range" ? third : undefined;
+    if (!second || (third && !values) || values?.summary !== undefined || !tables) return UNKNOWN;
+    if (expr.name === "COUNTIF" && third) return UNKNOWN;
+    return fromTableResult(
+      tables.criteria(expr.name, first, toTableResult(evaluate(second, context)), values),
+    );
+  }
+
+  return undefined;
 }
 
 function evaluateFunction(
@@ -163,9 +231,11 @@ function evaluateFunction(
       return UNKNOWN;
     }
 
-    // The only error modelled is #DIV/0!, which IFNA lets through.
+    // IFNA catches only #N/A; IFERROR catches every error.
     const value = evaluate(valueExpr, context);
-    return expr.name === "IFERROR" && isError(value) ? evaluate(fallbackExpr, context) : value;
+    const caught =
+      isError(value) && (expr.name === "IFERROR" || (value as FormulaError).code === "#N/A");
+    return caught ? evaluate(fallbackExpr, context) : value;
   }
 
   if (expr.name === "ROUND") {
@@ -211,6 +281,9 @@ function evaluateFunction(
     const condition = valueExpr ? toCondition(evaluate(valueExpr, context)) : UNKNOWN;
     return condition === UNKNOWN || isError(condition) ? condition : !condition;
   }
+
+  const table = evaluateTableFunction(expr, context);
+  if (table !== undefined) return table;
 
   if (isAggregateName(expr.name)) {
     return aggregateArguments(expr.name, expr.args, context);
@@ -660,9 +733,13 @@ function aggregateArguments(
 ): Evaluated {
   const stats = createFormulaRangeStats();
   for (const arg of args) {
-    if (arg.kind === "series") {
+    if (arg.kind === "series" || (arg.kind === "table-range" && arg.summary === undefined)) {
       // A range argument (`A2:A9`): range rules, folded with the other arguments.
-      const range = columnRangeStats(context, arg.columnId);
+      const range =
+        arg.kind === "series"
+          ? columnRangeStats(context, arg.columnId)
+          : context.tables?.rangeStats(arg);
+      if (!range) return UNKNOWN;
       if (range.unknown) return UNKNOWN;
       if (range.error && aggregate !== "COUNT" && aggregate !== "COUNTA") return range.error;
       stats.emptyText ||= range.emptyText;

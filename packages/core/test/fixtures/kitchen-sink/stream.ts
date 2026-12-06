@@ -86,6 +86,30 @@ const kitchenSinkNativeExcelTableSchema = createExcelSchema<{
   })
   .build();
 
+/** Totals per customer, read from the native Excel table with COUNTIF and SUMIF. */
+const kitchenSinkCustomerTotalsSchema = createExcelSchema<{ customerName: string }>()
+  .uses({
+    orders: {
+      schema: kitchenSinkNativeExcelTableSchema,
+      select: { include: ["customerName", "lineTotal"] },
+    },
+  })
+  .column("customerName", { header: "Customer", accessor: "customerName", minWidth: 18 })
+  .column("orders", {
+    header: "Orders",
+    formula: ({ refs, tables }) =>
+      tables.orders.column("customerName").countIf(refs.column("customerName")),
+  })
+  .column("revenue", {
+    header: "Revenue",
+    style: { numFmt: '"$"#,##0.00' },
+    formula: ({ refs, tables }) =>
+      tables.orders
+        .column("lineTotal")
+        .sumIf({ where: "customerName", is: refs.column("customerName") }),
+  })
+  .build();
+
 function repeatOrders(multiplier: number) {
   const orders = createKitchenSinkOrders();
 
@@ -359,20 +383,29 @@ export async function buildKitchenSinkStreamExample() {
     });
   await productImageTable.commit({ rows: createKitchenSinkProductImageRows() });
 
-  const nativeTable = await workbook
-    .sheet("Native Excel Table", {
-      freezePane: { rows: 1 },
-    })
-    .table("native-orders", {
-      autoFilter: true,
-      name: "KitchenSinkOrders",
-      schema: kitchenSinkNativeExcelTableSchema,
-      style: "TableStyleMedium2",
-      totalsRow: true,
-    });
+  const nativeSheet = workbook.sheet("Native Excel Table", {
+    freezePane: { rows: 1 },
+  });
+  const nativeTable = await nativeSheet.table("native-orders", {
+    autoFilter: true,
+    name: "KitchenSinkOrders",
+    schema: kitchenSinkNativeExcelTableSchema,
+    style: "TableStyleMedium2",
+    totalsRow: true,
+  });
+  // Declared before the orders are committed: a streamed table keeps only what its readers need.
+  const customerTotals = await nativeSheet.table("customer-totals", {
+    schema: kitchenSinkCustomerTotalsSchema,
+    tables: { orders: nativeTable },
+  });
   for (const rows of allOrderBatches) {
     await nativeTable.commit({ rows: toNativeExcelTableRows(rows) });
   }
+  await customerTotals.commit({
+    rows: [...new Set(allOrderBatches.flat().map((order) => order.customer.name))].map(
+      (customerName) => ({ customerName }),
+    ),
+  });
 
   const groupedFormulaTable = await workbook
     .sheet("Grouped Formula Scope", {

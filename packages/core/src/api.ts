@@ -1,6 +1,6 @@
 import { resolveSyncDeflate } from "./archive/zip";
 import type { WorkbookFormulaValues } from "./workbook/internal/formula-values";
-import type { ValidateKeys } from "./core/type-errors";
+import type { JoinUnion, ValidateKeys } from "./core/type-errors";
 import type {
   ExcelTableSchemaDefinition,
   ReportSchemaDefinition,
@@ -10,6 +10,7 @@ import type {
   SchemaDynamicId,
   SchemaGroupId,
   SchemaKind,
+  SchemaTablesOf,
 } from "./schema/builder";
 import { ExcelTableSchemaBuilder, SchemaBuilder } from "./schema/builder";
 import { BufferedWorkbookBuilder } from "./workbook/buffered";
@@ -59,7 +60,10 @@ import type {
   ChartTableShapeOf,
   EmptyChartBook,
   GroupedChartTableShape,
+  TableRefs,
+  TableSource,
 } from "./chart/types";
+import { withTableSource } from "./workbook/internal/table-source";
 import type { StreamTableGroupBy, TableGroupBy } from "./row-groups/types";
 import { createChartTable } from "./chart/table";
 import type {
@@ -172,6 +176,85 @@ type WorkbookTableContextField<TSchema extends AnySchemaDefinition> =
       : { context: SchemaResolvedContext<TSchema> })
   | { context: SchemaFieldContext<TSchema> };
 
+type Present<T> = Exclude<T, null | undefined>;
+type BoundColumns<TSource> =
+  TSource extends TableSource<infer TColumns> ? Present<TColumns> : never;
+
+/** What is wrong with the table bound to `TName`, against the columns the schema reads. */
+type BoundTableProblems<TName extends string, TNeeded, TGiven> = unknown extends TGiven
+  ? never
+  : // A table that is not in the chain is already reported where it is named.
+    [keyof TGiven] extends [never]
+    ? never
+    : {
+        [K in keyof TNeeded & string]: K extends keyof TGiven
+          ? unknown extends TNeeded[K]
+            ? never
+            : [Present<TGiven[K]>] extends [Present<TNeeded[K]>]
+              ? never
+              : `the table bound to '${TName}' holds another type in column '${K}' than the schema '${TName}' was declared with`
+          : `the table bound to '${TName}' has no column '${K}'. Its columns: ${JoinUnion<keyof TGiven & string>}`;
+      }[keyof TNeeded & string];
+
+type TableBindingProblems<TUses, TBound> =
+  | {
+      [
+        K in Exclude<keyof TBound, keyof TUses> & string
+      ]: `tables binds '${K}', which the schema does not read. It reads: ${JoinUnion<keyof TUses & string>}`;
+    }[Exclude<keyof TBound, keyof TUses> & string]
+  | {
+      [K in keyof TUses & keyof TBound & string]: BoundTableProblems<
+        K,
+        TUses[K],
+        BoundColumns<TBound[K]>
+      >;
+    }[keyof TUses & keyof TBound & string];
+
+/** Readable `✗ …` requirements when a bound table does not have what the schema reads. */
+type TableBindingGuard<TUses, TBound> = [TableBindingProblems<TUses, TBound>] extends [never]
+  ? unknown
+  : { readonly [P in TableBindingProblems<TUses, TBound> as `✗ ${P}`]: true };
+
+/**
+ * `tables` is required when the schema reads other tables (`.uses()`), with one table per name,
+ * from tables declared earlier in the chain. A schema that reads none takes no `tables`.
+ */
+type WorkbookTableTablesField<
+  TSchema extends AnySchemaDefinition,
+  TBook,
+  TSheet extends string,
+  TBound,
+> = [keyof SchemaTablesOf<TSchema>] extends [never]
+  ? unknown
+  : {
+      /**
+       * The table of the workbook behind each name the schema reads with `.uses()`, from tables
+       * declared earlier in the chain: `({ refs }) => ({ rates: refs.sheet("Rates").table("fx") })`.
+       */
+      tables: (args: {
+        refs: TableRefs<TBook, TSheet>;
+      }) => TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
+    } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
+
+/** `tables` of a streamed table: the streamed tables themselves, by name. */
+type WorkbookStreamTablesField<TSchema extends AnySchemaDefinition, TBound> = [
+  keyof SchemaTablesOf<TSchema>,
+] extends [never]
+  ? unknown
+  : {
+      /** The streamed table behind each name the schema reads with `.uses()`. */
+      tables: TBound & { [K in keyof SchemaTablesOf<TSchema>]: TableSource };
+    } & TableBindingGuard<SchemaTablesOf<TSchema>, TBound>;
+
+/** `before` takes a sheet declared earlier in the chain. */
+type SheetBeforeOption<TBook> = {
+  /**
+   * Shows this sheet's tab before the tab of an earlier sheet, such as a summary that reads the
+   * data of sheets declared before it: `.sheet("Summary", { before: "Data" })`.
+   */
+  before?: keyof TBook & string;
+};
+
 /**
  * Reports unknown chart options. A spec returned from a callback skips TypeScript's own check for
  * unknown keys, so a typo such as `titel` would otherwise pass silently.
@@ -191,7 +274,9 @@ type TableOptionKeys<
   TInput,
   // Picked from the schema's kind, which resolves even when the schema's row or context is a
   // type parameter, so helpers generic over them still get the check instead of an error.
-  (TSchema["kind"] extends "excel-table" ? TExcelKeys : TReportKeys) & PropertyKey,
+  | ((TSchema["kind"] extends "excel-table" ? TExcelKeys : TReportKeys) & PropertyKey)
+  // Offered only to schemas that read other tables, so other schemas' messages stay the same.
+  | ([keyof SchemaTablesOf<TSchema>] extends [never] ? never : "tables"),
   "a table option"
 >;
 type BufferedTableKeys = keyof WorkbookReportTableInput<AnyReportSchemaDefinition, any> | "context";
@@ -337,7 +422,8 @@ export interface CoreWorkbook {
 
 /**
  * A sheet of a {@link CoreWorkbook}: {@link WorkbookSheet} without `chart()` and `pivot()`. It keeps
- * the same registry of declared tables, which blocks read through `refs`.
+ * the same registry of declared tables, which blocks read through `refs` and the `tables` option
+ * binds.
  */
 export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string = string> {
   table<
@@ -345,9 +431,11 @@ export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string
     const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
     const TTableId extends string = string,
     const TInput = unknown,
+    const TBound = unknown,
   >(
     id: TTableId,
-    input: WorkbookTableOptions<TSchema, TSelection> &
+    input: WorkbookTableTablesField<TSchema, TBook, TSheet, TBound> &
+      WorkbookTableOptions<TSchema, TSelection> &
       ChartTableIdGuard<TTableId, TBook, TSheet> &
       TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {
         schema: TSchema;
@@ -369,7 +457,7 @@ export interface CoreWorkbookSheet<TBook = EmptyChartBook, TSheet extends string
   /** Starts the next sheet of the same workbook. */
   sheet<const TName extends string>(
     name: TName & ChartSheetNameGuard<TName, TBook>,
-    options?: WorkbookSheetOptions,
+    options?: WorkbookSheetOptions & SheetBeforeOption<TBook>,
   ): CoreWorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   toUint8Array(): Promise<Uint8Array>;
   toUint8ArraySync(): Uint8Array;
@@ -392,9 +480,11 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
     const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
     const TTableId extends string = string,
     const TInput = unknown,
+    const TBound = unknown,
   >(
     id: TTableId,
-    input: WorkbookTableOptions<TSchema, TSelection> &
+    input: WorkbookTableTablesField<TSchema, TBook, TSheet, TBound> &
+      WorkbookTableOptions<TSchema, TSelection> &
       ChartTableIdGuard<TTableId, TBook, TSheet> &
       TableOptionKeys<TInput, TSchema, BufferedTableKeys, BufferedExcelTableKeys> & {
         // Infers the schema directly, so a wrapper forwarding `WorkbookTableOptions<S>` compiles.
@@ -464,7 +554,7 @@ export interface WorkbookSheet<TBook = EmptyChartBook, TSheet extends string = s
   /** Starts the next sheet of the same workbook, keeping the tables declared so far. */
   sheet<const TName extends string>(
     name: TName & ChartSheetNameGuard<TName, TBook>,
-    options?: WorkbookSheetOptions,
+    options?: WorkbookSheetOptions & SheetBeforeOption<TBook>,
   ): WorkbookSheet<ChartBookAddSheet<TBook, TName>, TName>;
   /**
    * Builds the file and resolves with its bytes, compressed with `node:zlib` when the runtime has
@@ -577,6 +667,11 @@ export interface WorkbookStreamOptions {
 export type WorkbookStreamStringMode = "auto" | "inline" | "shared";
 
 export interface WorkbookStreamSheetOptions extends SheetLayoutOptions, SheetViewOptions {
+  /**
+   * Shows this sheet's tab before the tab of the sheet with this name, such as a summary that reads
+   * tables streamed before it: `.sheet("Summary", { before: "Data" })`.
+   */
+  before?: string;
   protection?: SheetProtectionInput;
   /**
    * `"hidden"` hides the sheet's tab; readers can unhide it from Excel. `"veryHidden"` hides it so
@@ -738,9 +833,11 @@ export interface WorkbookSheetStream {
     TSchema extends AnySchemaDefinition,
     const TSelection extends TableSelection<SchemaSelectableIds<TSchema>> | undefined = undefined,
     const TInput = unknown,
+    const TBound = unknown,
   >(
     id: string,
-    options: WorkbookStreamResolvedTableOptions<TSchema, TSelection> &
+    options: WorkbookStreamTablesField<TSchema, TBound> &
+      WorkbookStreamResolvedTableOptions<TSchema, TSelection> &
       TableOptionKeys<TInput, TSchema, StreamTableKeys, StreamExcelTableKeys> & {
         schema: TSchema;
       },
@@ -1149,7 +1246,8 @@ function createWorkbookTableStream<TRow extends object>(
       return commitPages<TRow>((rows) => handle.commit({ rows }), source, options);
     },
   };
-  return handle;
+  // A streamed table binds itself in the `tables` option of the tables that read it.
+  return withTableSource(handle, table);
 }
 
 class WorkbookSheetStreamAdapter implements WorkbookSheetStream {

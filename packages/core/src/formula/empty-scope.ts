@@ -1,4 +1,5 @@
 import type { FormulaScopeAggregateName } from "./expr";
+import { CrossTableError } from "../workbook/internal/cross-table";
 
 /** Thrown while serializing a scope aggregate whose group or dynamic block has no columns. */
 export class EmptyFormulaScopeError extends Error {
@@ -27,6 +28,9 @@ export function withFormulaColumnId<R>(columnId: string, serialize: () => R): R 
   try {
     return serialize();
   } catch (error) {
+    if (error instanceof CrossTableError) {
+      throw new Error(`Formula column '${columnId}': ${error.message}`, { cause: error });
+    }
     if (error instanceof EmptyFormulaScopeError) {
       throw new Error(
         `Formula column '${columnId}' aggregates dynamic block '${error.scopeId}', which generated no columns for this export.`,

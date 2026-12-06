@@ -239,3 +239,55 @@ export const converted = createExcelSchema<{ amountEur: number }, { usdRate: num
 ```
 
 The rate is written into every formula. If readers should be able to change it, make it a column (`accessor: () => rate`, unlocked) and reference it with `refs.column`. Formulas can't reference cells outside their own table.
+
+## Cross-table formulas
+
+A schema names the tables it reads with `.uses()`, by their schemas; the workbook binds each name to a table declared earlier with `tables`. Column names on both sides are checked.
+
+```ts
+import { createExcelSchema, createWorkbook } from "typed-xlsx";
+
+const rates = createExcelSchema<{ currency: string; toEur: number }>()
+  .column("currency", { accessor: "currency" })
+  .column("toEur", { accessor: "toEur" })
+  .build();
+
+const invoices = createExcelSchema<{ currency: string; amount: number }>()
+  .uses({ rates })
+  .column("currency", { accessor: "currency" })
+  .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+  .column("amountEur", {
+    formula: ({ refs, tables }) =>
+      refs.column("amount").mul(
+        tables.rates.lookup({
+          where: "currency",
+          is: refs.column("currency"),
+          take: "toEur",
+          fallback: 0,
+        }),
+      ),
+  })
+  .column("share", {
+    formula: ({ refs, fx }) => fx.safeDiv(refs.column("amount"), 100),
+    summary: (s) => [s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("amount"), 100))],
+  })
+  .build();
+
+createWorkbook()
+  .sheet("Rates")
+  .table("rates", { schema: rates, rows: [{ currency: "USD", toEur: 0.92 }] })
+  .sheet("Invoices", { before: "Rates" })
+  .table("invoices", {
+    schema: invoices,
+    rows: [{ currency: "USD", amount: 10 }],
+    tables: ({ refs }) => ({ rates: refs.sheet("Rates").table("rates") }),
+  });
+```
+
+- `tables.t.column(c)`: `.sum() .average() .min() .max()` (number columns), `.count() .countIf(x)`, `.sumIf(x | { where, is })`, `.averageIf(...)`; also a range for `fx.call`.
+- `tables.t.lookup({ where, is, take, fallback? })` writes `INDEX/MATCH` (every Excel version); `fallback` uses `IFNA`.
+- `tables.t.summary(c, i)`: a report table's summary row `i`, an Excel table's totals row.
+- `validation: (v, { tables }) => v.list(tables.t.column("name"))` for a dropdown fed by another table; `.error({ style: "warning" | "information" })` softens the alert.
+- `refs.summary(id)` in a summary formula reads an earlier column's summary in the same row.
+- `.sheet(name, { before: "Data" })` shows a sheet declared later as an earlier tab.
+- Streaming: `tables: { rates: ratesTable }` with the streamed tables; declare the reader before committing rows to the table it reads, commit all of that table, then the reader.
