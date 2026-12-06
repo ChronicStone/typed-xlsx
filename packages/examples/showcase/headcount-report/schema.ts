@@ -21,7 +21,12 @@ export const employeesSchema = createExcelSchema<Employee>()
 
 /** The same people grouped division › department › team, with a subtotal per group. */
 export const orgSchema = createExcelSchema<Employee>()
-  .column("name", { header: "Name", accessor: "name", width: 26, summary: (s) => [s.label("Total")] })
+  .column("name", {
+    header: "Name",
+    accessor: "name",
+    width: 26,
+    summary: (s) => [s.label("Total")],
+  })
   .column("employeeNo", { header: "Employee no.", accessor: "employeeNo", width: 13 })
   .column("location", { header: "Location", accessor: "location", width: 10 })
   .column("headcount", {
@@ -31,7 +36,13 @@ export const orgSchema = createExcelSchema<Employee>()
     width: 11,
     summary: (s) => [s.formula("sum")],
   })
-  .column("fte", { header: "FTE", accessor: "fte", format: "0.0", width: 7, summary: (s) => [s.formula("sum")] })
+  .column("fte", {
+    header: "FTE",
+    accessor: "fte",
+    format: "0.0",
+    width: 7,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("tenure", {
     header: "Avg tenure",
     accessor: tenureOf,
@@ -58,7 +69,8 @@ export const summarySchema = createExcelSchema<Department>()
   })
   .column("headcount", {
     header: "Headcount",
-    formula: ({ refs, tables }) => tables.employees.column("department").countIf(refs.column("department")),
+    formula: ({ refs, tables }) =>
+      tables.employees.column("department").countIf(refs.column("department")),
     width: 11,
     summary: (s) => [s.formula("sum")],
   })
@@ -83,12 +95,16 @@ export const summarySchema = createExcelSchema<Department>()
     format: "0%",
     width: 13,
     iconSet: { icons: "3-traffic-lights", steps: [0.85, 0.95] },
-    summary: (s) => [s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("fte"), refs.summary("budgetedFte")))],
+    summary: (s) => [
+      s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("fte"), refs.summary("budgetedFte"))),
+    ],
   })
   .column("tenure", {
     header: "Avg tenure (yrs)",
     formula: ({ refs, tables }) =>
-      tables.employees.column("tenure").averageIf({ where: "department", is: refs.column("department") }),
+      tables.employees
+        .column("tenure")
+        .averageIf({ where: "department", is: refs.column("department") }),
     format: "0.0",
     width: 15,
   })

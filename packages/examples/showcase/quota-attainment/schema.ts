@@ -9,7 +9,13 @@ export const repsSchema = createExcelSchema<Rep, CommissionPlan>()
   .column("rep", { header: "Rep", accessor: "rep", width: 22 })
   .column("region", { header: "Region", accessor: "region", width: 14 })
   .column("segment", { header: "Segment", accessor: "segment", width: 12 })
-  .column("quota", { header: "Quota", accessor: "quota", format: eur, width: 11, summary: (s) => [s.formula("sum")] })
+  .column("quota", {
+    header: "Quota",
+    accessor: "quota",
+    format: eur,
+    width: 11,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("bookings", {
     header: "Bookings",
     accessor: "bookings",
@@ -25,10 +31,22 @@ export const repsSchema = createExcelSchema<Rep, CommissionPlan>()
     width: 12,
     // Red under 70% of quota, amber to 100%, green above.
     iconSet: { icons: "3-traffic-lights-rimmed", steps: [0.7, 1] },
-    summary: (s) => [s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("bookings"), refs.summary("quota")))],
+    summary: (s) => [
+      s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("bookings"), refs.summary("quota"))),
+    ],
   })
-  .column("dealsWon", { header: "Won", accessor: "dealsWon", width: 7, summary: (s) => [s.formula("sum")] })
-  .column("dealsLost", { header: "Lost", accessor: "dealsLost", width: 7, summary: (s) => [s.formula("sum")] })
+  .column("dealsWon", {
+    header: "Won",
+    accessor: "dealsWon",
+    width: 7,
+    summary: (s) => [s.formula("sum")],
+  })
+  .column("dealsLost", {
+    header: "Lost",
+    accessor: "dealsLost",
+    width: 7,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("winRate", {
     header: "Win rate",
     formula: ({ refs, fx }) =>
@@ -37,7 +55,13 @@ export const repsSchema = createExcelSchema<Rep, CommissionPlan>()
     width: 10,
     iconSet: { icons: "5-ratings", steps: [0.2, 0.3, 0.4, 0.5] },
   })
-  .column("lastYear", { header: "Last year", accessor: "lastYear", format: eur, width: 11, hidden: true })
+  .column("lastYear", {
+    header: "Last year",
+    accessor: "lastYear",
+    format: eur,
+    width: 11,
+    hidden: true,
+  })
   .column("growth", {
     header: "vs last year",
     formula: ({ refs, fx }) => fx.safeDiv(refs.column("bookings"), refs.column("lastYear")).sub(1),

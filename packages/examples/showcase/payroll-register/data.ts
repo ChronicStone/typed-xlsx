@@ -35,8 +35,18 @@ export const PAY_DATE = new Date(Date.UTC(2026, 10, 27));
 export const PASSWORD = "Payroll-Nov-2026";
 
 const DEPARTMENTS: Array<[string, string[], [number, number], number]> = [
-  ["Customer Success", ["Customer Success Manager", "Support Engineer", "Team Lead"], [3_100, 4_900], 22],
-  ["Engineering", ["Software Engineer", "Senior Engineer", "Staff Engineer", "Engineering Manager"], [4_200, 7_600], 48],
+  [
+    "Customer Success",
+    ["Customer Success Manager", "Support Engineer", "Team Lead"],
+    [3_100, 4_900],
+    22,
+  ],
+  [
+    "Engineering",
+    ["Software Engineer", "Senior Engineer", "Staff Engineer", "Engineering Manager"],
+    [4_200, 7_600],
+    48,
+  ],
   ["Finance", ["Accountant", "Payroll Specialist", "Financial Controller"], [3_300, 6_200], 9],
   ["Marketing", ["Content Lead", "Growth Marketer", "Designer"], [3_200, 5_400], 14],
   ["People", ["HR Business Partner", "Recruiter"], [3_400, 5_200], 6],

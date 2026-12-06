@@ -5,8 +5,7 @@ const eur = "#,##0.00";
 
 const gross = (row: Employee, ctx: PayrollContext) => {
   const base = row.baseSalary * row.fte;
-  const overtime =
-    (row.baseSalary / ctx.hoursPerMonth) * ctx.overtimePremium * row.overtimeHours;
+  const overtime = (row.baseSalary / ctx.hoursPerMonth) * ctx.overtimePremium * row.overtimeHours;
   return Math.round((base + overtime + row.bonus) * 100) / 100;
 };
 const contributions = (row: Employee, ctx: PayrollContext) =>
@@ -38,12 +37,20 @@ export const payrollSchema = createExcelSchema<Employee, PayrollContext>()
   .column("overtime", {
     header: "Overtime",
     accessor: (row, ctx) =>
-      Math.round((row.baseSalary / ctx.hoursPerMonth) * ctx.overtimePremium * row.overtimeHours * 100) / 100,
+      Math.round(
+        (row.baseSalary / ctx.hoursPerMonth) * ctx.overtimePremium * row.overtimeHours * 100,
+      ) / 100,
     format: eur,
     width: 10,
     summary: (s) => [s.formula("sum")],
   })
-  .column("bonus", { header: "Bonus", accessor: "bonus", format: eur, width: 10, summary: (s) => [s.formula("sum")] })
+  .column("bonus", {
+    header: "Bonus",
+    accessor: "bonus",
+    format: eur,
+    width: 10,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("gross", {
     header: "Gross pay",
     accessor: gross,
@@ -52,8 +59,20 @@ export const payrollSchema = createExcelSchema<Employee, PayrollContext>()
     style: { font: { bold: true } },
     summary: (s) => [s.formula("sum")],
   })
-  .column("contributions", { header: "Social contrib.", accessor: contributions, format: eur, width: 13, summary: (s) => [s.formula("sum")] })
-  .column("withholding", { header: "Income tax", accessor: withholding, format: eur, width: 11, summary: (s) => [s.formula("sum")] })
+  .column("contributions", {
+    header: "Social contrib.",
+    accessor: contributions,
+    format: eur,
+    width: 13,
+    summary: (s) => [s.formula("sum")],
+  })
+  .column("withholding", {
+    header: "Income tax",
+    accessor: withholding,
+    format: eur,
+    width: 11,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("net", {
     header: "Net pay",
     accessor: (row, ctx) =>
@@ -65,7 +84,8 @@ export const payrollSchema = createExcelSchema<Employee, PayrollContext>()
   })
   .column("employerCost", {
     header: "Employer cost",
-    accessor: (row, ctx) => Math.round(gross(row, ctx) * (1 + ctx.employerContributions) * 100) / 100,
+    accessor: (row, ctx) =>
+      Math.round(gross(row, ctx) * (1 + ctx.employerContributions) * 100) / 100,
     format: eur,
     width: 13,
     summary: (s) => [s.formula("sum")],

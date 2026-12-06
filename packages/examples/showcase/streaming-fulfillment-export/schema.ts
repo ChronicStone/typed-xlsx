@@ -22,7 +22,12 @@ export const shipmentsSchema = createExcelSchema<Shipment>()
   .column("customer", { header: "Customer", accessor: "customer", width: 28 })
   .column("service", { header: "Service", accessor: "service", width: 10 })
   .column("shippedOn", { header: "Shipped", accessor: "shippedOn", format: "dd mmm", width: 9 })
-  .column("units", { header: "Units", accessor: "units", width: 7, summary: (s) => [s.formula("sum")] })
+  .column("units", {
+    header: "Units",
+    accessor: "units",
+    width: 7,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("weightKg", {
     header: "Weight (kg)",
     accessor: "weightKg",
@@ -37,7 +42,12 @@ export const shipmentsSchema = createExcelSchema<Shipment>()
     width: 10,
     summary: (s) => [s.formula("sum")],
   })
-  .column("transitDays", { header: "Transit", accessor: "transitDays", width: 8, summary: (s) => [s.formula("average")] })
+  .column("transitDays", {
+    header: "Transit",
+    accessor: "transitDays",
+    width: 8,
+    summary: (s) => [s.formula("average")],
+  })
   .column("slaDays", {
     header: "SLA",
     formula: ({ refs, tables }) =>

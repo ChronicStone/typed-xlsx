@@ -80,7 +80,12 @@ export function createPipeline(): Opportunity[] {
       account: faker.company.name(),
       owner: owner.owner,
       stage,
-      product: faker.helpers.arrayElement(["Platform", "Platform", "Analytics add-on", "Services"] as const),
+      product: faker.helpers.arrayElement([
+        "Platform",
+        "Platform",
+        "Analytics add-on",
+        "Services",
+      ] as const),
       amount,
       // Closed deals closed in Q4 before the export; open ones are due between the export and 31 Dec.
       closeOn: stage.startsWith("Closed")

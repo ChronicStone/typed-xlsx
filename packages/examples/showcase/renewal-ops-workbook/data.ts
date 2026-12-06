@@ -41,7 +41,10 @@ export function createRenewalOpportunities(): RenewalOpportunity[] {
     const first = faker.person.firstName();
     const last = faker.person.lastName();
     // The sponsor's work address at the customer's own domain.
-    const domain = company.split(/[\s,-]+/)[0]!.toLowerCase().replace(/[^a-z]/g, "");
+    const domain = company
+      .split(/[\s,-]+/)[0]!
+      .toLowerCase()
+      .replace(/[^a-z]/g, "");
     const email = `${first}.${last}@${domain}.com`.toLowerCase().replace(/[^a-z.@]/g, "");
 
     return {

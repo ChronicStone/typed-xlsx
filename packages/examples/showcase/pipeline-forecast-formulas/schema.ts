@@ -6,7 +6,12 @@ const eur = "#,##0";
 /** Sales ops' table: the probability of each stage. Change one and the forecast follows. */
 export const stagesSchema = createExcelSchema<StageRule>()
   .column("stage", { header: "Stage", accessor: "stage", width: 16 })
-  .column("probability", { header: "Probability", accessor: "probability", format: "0%", width: 12 })
+  .column("probability", {
+    header: "Probability",
+    accessor: "probability",
+    format: "0%",
+    width: 12,
+  })
   .build();
 
 /** One line per opportunity. Probability and weighted amount are formulas over the stages table. */
@@ -21,14 +26,32 @@ export const pipelineSchema = createExcelSchema<Opportunity>()
     accessor: "stage",
     width: 14,
     validation: (v, { tables }) =>
-      v.list(tables.stages.column("stage")).error({ title: "Unknown stage", message: "Pick a stage from the list." }),
+      v
+        .list(tables.stages.column("stage"))
+        .error({ title: "Unknown stage", message: "Pick a stage from the list." }),
   })
-  .column("closeOn", { header: "Close date", accessor: "closeOn", format: "dd mmm yyyy", width: 12 })
-  .column("amount", { header: "Amount", accessor: "amount", format: eur, width: 12, summary: (s) => [s.formula("sum")] })
+  .column("closeOn", {
+    header: "Close date",
+    accessor: "closeOn",
+    format: "dd mmm yyyy",
+    width: 12,
+  })
+  .column("amount", {
+    header: "Amount",
+    accessor: "amount",
+    format: eur,
+    width: 12,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("probability", {
     header: "Probability",
     formula: ({ refs, tables }) =>
-      tables.stages.lookup({ where: "stage", is: refs.column("stage"), take: "probability", fallback: 0 }),
+      tables.stages.lookup({
+        where: "stage",
+        is: refs.column("stage"),
+        take: "probability",
+        fallback: 0,
+      }),
     format: "0%",
     width: 12,
     iconSet: { icons: "3-traffic-lights", steps: [0.25, 0.6] },
@@ -61,7 +84,12 @@ export const pipelineSchema = createExcelSchema<Opportunity>()
 /** One line per rep, read from the pipeline sheet with SUMIF and COUNTIF. */
 export const ownersSchema = createExcelSchema<Owner>()
   .uses({ pipeline: pipelineSchema })
-  .column("owner", { header: "Owner", accessor: "owner", width: 18, summary: (s) => [s.label("Team")] })
+  .column("owner", {
+    header: "Owner",
+    accessor: "owner",
+    width: 18,
+    summary: (s) => [s.label("Team")],
+  })
   .column("team", { header: "Team", accessor: "team", width: 12 })
   .column("deals", {
     header: "Deals",
@@ -86,7 +114,13 @@ export const ownersSchema = createExcelSchema<Owner>()
     style: { font: { bold: true } },
     summary: (s) => [s.formula("sum")],
   })
-  .column("quota", { header: "Q4 quota", accessor: "quota", format: eur, width: 12, summary: (s) => [s.formula("sum")] })
+  .column("quota", {
+    header: "Q4 quota",
+    accessor: "quota",
+    format: eur,
+    width: 12,
+    summary: (s) => [s.formula("sum")],
+  })
   .column("coverage", {
     header: "Forecast / quota",
     formula: ({ refs, fx }) => fx.safeDiv(refs.column("weighted"), refs.column("quota")),
@@ -94,11 +128,14 @@ export const ownersSchema = createExcelSchema<Owner>()
     width: 15,
     iconSet: { icons: "3-symbols-circled", steps: [0.7, 1] },
     // The team's ratio is total over total, not the sum of the reps' ratios.
-    summary: (s) => [s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("weighted"), refs.summary("quota")))],
+    summary: (s) => [
+      s.formula(({ refs, fx }) => fx.safeDiv(refs.summary("weighted"), refs.summary("quota"))),
+    ],
   })
   .column("share", {
     header: "Share of forecast",
-    formula: ({ refs, tables, fx }) => fx.safeDiv(refs.column("weighted"), tables.pipeline.summary("weighted")),
+    formula: ({ refs, tables, fx }) =>
+      fx.safeDiv(refs.column("weighted"), tables.pipeline.summary("weighted")),
     format: "0.0%",
     width: 15,
     dataBar: { color: "#0EA5E9" },

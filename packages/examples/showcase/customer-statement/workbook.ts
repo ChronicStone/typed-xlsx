@@ -46,13 +46,18 @@ export function buildCustomerStatement() {
           place: { below: "lines" },
           fields: [
             { label: "Pay to", value: "IBAN FR76 3000 4000 0312 3456 7890 143 · BIC BNPAFRPP" },
-            { label: "Terms", value: "30 days from invoice date. Late payments bear interest at 3x the legal rate." },
+            {
+              label: "Terms",
+              value: "30 days from invoice date. Late payments bear interest at 3x the legal rate.",
+            },
           ],
           kpis: [
             {
               label: "Balance due",
               value: fx.round(
-                fx.sum(OPENING_BALANCE, statement.summary("debit")).sub(statement.summary("credit")),
+                fx
+                  .sum(OPENING_BALANCE, statement.summary("debit"))
+                  .sub(statement.summary("credit")),
                 2,
               ),
               format: "#,##0.00 €",

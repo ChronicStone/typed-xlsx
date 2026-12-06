@@ -5,7 +5,12 @@ import type { CountLine } from "./data";
 const input = { protection: { locked: false }, fill: { color: "#FEF9C3" } } as const;
 
 export const countSchema = createExcelSchema<CountLine>()
-  .column("bin", { header: "Bin", accessor: "bin", width: 9, summary: (s) => [s.label("Zone total")] })
+  .column("bin", {
+    header: "Bin",
+    accessor: "bin",
+    width: 9,
+    summary: (s) => [s.label("Zone total")],
+  })
   .column("sku", { header: "SKU", accessor: "sku", width: 9 })
   .column("ean", { header: "EAN", accessor: "ean", width: 16 })
   .column("description", { header: "Description", accessor: "description", width: 28 })
@@ -30,7 +35,11 @@ export const countSchema = createExcelSchema<CountLine>()
     header: "Variance",
     // Empty until the bin is counted.
     formula: ({ refs, fx }) =>
-      fx.if(fx.isBlank(refs.column("counted")), "", refs.column("counted").sub(refs.column("expected"))),
+      fx.if(
+        fx.isBlank(refs.column("counted")),
+        "",
+        refs.column("counted").sub(refs.column("expected")),
+      ),
     format: "+#,##0;[Red]-#,##0;0",
     width: 10,
   })
@@ -43,7 +52,7 @@ export const countSchema = createExcelSchema<CountLine>()
         0,
         refs.column("counted").sub(refs.column("expected")).mul(refs.column("unitCost")),
       ),
-    format: "+#,##0.00;[Red]-#,##0.00;\"\"",
+    format: '+#,##0.00;[Red]-#,##0.00;""',
     width: 14,
     summary: (s) => [s.formula("sum")],
   })

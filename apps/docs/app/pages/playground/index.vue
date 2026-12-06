@@ -137,9 +137,7 @@ const featureGroups = computed(() => {
   }
   return [...groups].map(([label, options]) => ({ label, options }));
 });
-const featureLabel = computed(() =>
-  feature.value ? SHOWCASE_FEATURES[feature.value].label : "",
-);
+const featureLabel = computed(() => (feature.value ? SHOWCASE_FEATURES[feature.value].label : ""));
 const domainLabel = (key: string) => SHOWCASE_DOMAINS.find((d) => d.key === key)?.label ?? key;
 
 type Card = { a: ArtifactCatalogEntry; thumb: ReturnType<typeof getWorkbookThumb> };
@@ -278,9 +276,7 @@ const tourThumb = getWorkbookThumb("kitchen-sink");
           </NuxtLink>
         </div>
         <div v-else class="empty">
-          <p>
-            No {{ domainLabel(domain) }} example shows {{ featureLabel.toLowerCase() }} yet.
-          </p>
+          <p>No {{ domainLabel(domain) }} example shows {{ featureLabel.toLowerCase() }} yet.</p>
           <button type="button" class="btn btn-ghost sm" @click="setFilter({ domain: 'all' })">
             Look in every team
           </button>
@@ -288,46 +284,51 @@ const tourThumb = getWorkbookThumb("kitchen-sink");
       </template>
 
       <template v-else>
-        <section v-for="sec in sections" :key="sec.key" class="dom" :aria-labelledby="`d-${sec.key}`">
+        <section
+          v-for="sec in sections"
+          :key="sec.key"
+          class="dom"
+          :aria-labelledby="`d-${sec.key}`"
+        >
           <h3 :id="`d-${sec.key}`" class="dom-h">
             {{ sec.label }} <span>{{ sec.cards.length }}</span>
           </h3>
           <div class="agrid">
             <NuxtLink
-            v-for="{ a, thumb } in sec.cards"
-            :key="a.id"
-            :to="`/playground/${a.id}`"
-            class="acard"
-          >
-            <div class="thumb">
-              <span class="corner tl" /><span class="corner br" />
-              <span v-if="a.encryption" class="lock" title="The download asks for a password"
-                ><UIcon name="i-lucide-lock" /> Password</span
-              >
-              <div class="mini">
-                <XlsxSheet
-                  v-if="thumb && thumb.sheets[0]"
-                  :sheet="thumb.sheets[0]"
-                  :styles="thumb.styles"
-                  :dxfs="thumb.dxfs"
-                  compact
-                  :zoom="0.62"
-                  :clip-width="470"
-                />
+              v-for="{ a, thumb } in sec.cards"
+              :key="a.id"
+              :to="`/playground/${a.id}`"
+              class="acard"
+            >
+              <div class="thumb">
+                <span class="corner tl" /><span class="corner br" />
+                <span v-if="a.encryption" class="lock" title="The download asks for a password"
+                  ><UIcon name="i-lucide-lock" /> Password</span
+                >
+                <div class="mini">
+                  <XlsxSheet
+                    v-if="thumb && thumb.sheets[0]"
+                    :sheet="thumb.sheets[0]"
+                    :styles="thumb.styles"
+                    :dxfs="thumb.dxfs"
+                    compact
+                    :zoom="0.62"
+                    :clip-width="470"
+                  />
+                </div>
               </div>
-            </div>
-            <div class="ameta">
-              <div class="kind">{{ kindLabel(a) }}</div>
-              <h3>{{ a.title }}</h3>
-              <p>{{ a.description }}</p>
-              <div class="af">
-                <span
-                  >{{ sheetCount(a) }} sheet{{ sheetCount(a) > 1 ? "s" : "" }},
-                  {{ kb(thumb?.fileSize) }}</span
-                ><UIcon name="i-lucide-arrow-right" class="ic" />
+              <div class="ameta">
+                <div class="kind">{{ kindLabel(a) }}</div>
+                <h3>{{ a.title }}</h3>
+                <p>{{ a.description }}</p>
+                <div class="af">
+                  <span
+                    >{{ sheetCount(a) }} sheet{{ sheetCount(a) > 1 ? "s" : "" }},
+                    {{ kb(thumb?.fileSize) }}</span
+                  ><UIcon name="i-lucide-arrow-right" class="ic" />
+                </div>
               </div>
-            </div>
-          </NuxtLink>
+            </NuxtLink>
           </div>
         </section>
       </template>

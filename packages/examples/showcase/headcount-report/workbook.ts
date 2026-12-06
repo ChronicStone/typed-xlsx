@@ -20,8 +20,18 @@ export function buildHeadcountReport() {
         theme,
         groupBy: [
           // Each subtotal row names its group; the grand total keeps the schema's "Total".
-          { column: "division", sort: "asc", subtotals: true, subtotalLabel: ({ key }) => `${key} total` },
-          { column: "department", sort: "asc", subtotals: true, subtotalLabel: ({ key }) => `${key} total` },
+          {
+            column: "division",
+            sort: "asc",
+            subtotals: true,
+            subtotalLabel: ({ key }) => `${key} total`,
+          },
+          {
+            column: "department",
+            sort: "asc",
+            subtotals: true,
+            subtotalLabel: ({ key }) => `${key} total`,
+          },
           // Teams open folded: a reader sees each department's teams with their totals.
           {
             column: "team",

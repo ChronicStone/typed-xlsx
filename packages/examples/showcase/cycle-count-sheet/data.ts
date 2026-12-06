@@ -17,8 +17,25 @@ export type CountLine = {
 export const COUNT_DATE = new Date(Date.UTC(2026, 11, 3));
 
 const ZONES: Array<[string, string[]]> = [
-  ["A · Fast movers", ["Shipping carton 40x30x20", "Packing tape 50 mm", "Bubble wrap roll 1 m", "Thermal labels 100x150"]],
-  ["B · Electrical", ["LED panel 60x60 40W", "Cable gland M20", "DIN rail 1 m", "Circuit breaker 16 A", "Junction box IP65"]],
+  [
+    "A · Fast movers",
+    [
+      "Shipping carton 40x30x20",
+      "Packing tape 50 mm",
+      "Bubble wrap roll 1 m",
+      "Thermal labels 100x150",
+    ],
+  ],
+  [
+    "B · Electrical",
+    [
+      "LED panel 60x60 40W",
+      "Cable gland M20",
+      "DIN rail 1 m",
+      "Circuit breaker 16 A",
+      "Junction box IP65",
+    ],
+  ],
   ["C · Bulk", ["Pallet wrap 23 µm", "Euro pallet", "Cable drum 3x2.5 mm²"]],
   ["D · Cage (high value)", ["Barcode scanner", "Label printer", "Rugged tablet 10 in"]],
 ];
@@ -41,7 +58,9 @@ export function createCountLines(): CountLine[] {
       sku += faker.number.int({ min: 3, max: 40 });
       const description = items[i % items.length]!;
       const highValue = z === 3;
-      const expected = highValue ? faker.number.int({ min: 2, max: 18 }) : faker.number.int({ min: 12, max: 640 });
+      const expected = highValue
+        ? faker.number.int({ min: 2, max: 18 })
+        : faker.number.int({ min: 12, max: 640 });
       const counted = faker.datatype.boolean({ probability: 0.7 })
         ? expected + faker.helpers.arrayElement([0, 0, 0, 0, 0, -1, -2, 1, -6, 3])
         : null;
@@ -53,7 +72,9 @@ export function createCountLines(): CountLine[] {
         description,
         unit: highValue ? "each" : faker.helpers.arrayElement(["each", "box", "roll"] as const),
         expected,
-        unitCost: highValue ? faker.number.int({ min: 180, max: 1_400 }) : faker.number.float({ min: 0.4, max: 38, fractionDigits: 2 }),
+        unitCost: highValue
+          ? faker.number.int({ min: 180, max: 1_400 })
+          : faker.number.float({ min: 0.4, max: 38, fractionDigits: 2 }),
         counted,
       });
     }

@@ -4,11 +4,7 @@
   "title": "Monthly SaaS Metrics",
   "description": "The monthly pack a finance team sends on the 1st: an MRR bridge with live formulas, MRR by plan with trend sparklines, and the top accounts with health and renewal dates.",
   "developerHook": "The MRR bridge is formulas over the table's own columns, so a reader can change a number and see the bridge move. Health is a badge column computed in TypeScript. The charts read the bridge and the plan tables.",
-  "tags": [
-    "saas",
-    "finance",
-    "board-report"
-  ],
+  "tags": ["saas", "finance", "board-report"],
   "features": [
     "formula columns",
     "column groups",
@@ -21,11 +17,7 @@
     "checkboxes",
     "conditional styles"
   ],
-  "covers": [
-    "computed-excel",
-    "renderers",
-    "pivot-chart"
-  ],
+  "covers": ["computed-excel", "renderers", "pivot-chart"],
   "datasetProfile": "small",
   "artifactFile": "artifact/saas-metrics.xlsx",
   "primarySourceFile": "workbook.ts",

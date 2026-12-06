@@ -30,7 +30,10 @@ export function buildQuotaAttainment() {
             { label: "Bookings", value: board.column("bookings").sum(), format: "#,##0" },
             {
               label: "Reps at quota",
-              value: board.reduce({ init: () => 0, step: (n, row) => n + (row.bookings >= row.quota ? 1 : 0) }),
+              value: board.reduce({
+                init: () => 0,
+                step: (n, row) => n + (row.bookings >= row.quota ? 1 : 0),
+              }),
               format: "#,##0",
             },
             {

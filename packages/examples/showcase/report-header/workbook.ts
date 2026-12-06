@@ -37,7 +37,11 @@ export function buildReportHeader() {
           kpis: [
             // Formulas: Excel recomputes them when someone edits a line.
             { label: "Open amount", value: table.column("open").sum(), format: "#,##0" },
-            { label: "Average days late", value: table.column("daysOverdue").average(), format: "0" },
+            {
+              label: "Average days late",
+              value: table.column("daysOverdue").average(),
+              format: "0",
+            },
             { label: "Oldest (days)", value: table.column("daysOverdue").max() },
             // TypeScript, over the records: what Excel has no plain function for.
             {

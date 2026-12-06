@@ -511,8 +511,8 @@ useSeo({
             {{ copied ? "Copied" : "Copy" }}
           </button>
           <span class="why"
-            >The sheet and the OOXML parts below show the same workbook before encryption, since
-            an encrypted file can't be read without the password.</span
+            >The sheet and the OOXML parts below show the same workbook before encryption, since an
+            encrypted file can't be read without the password.</span
           >
         </p>
       </div>

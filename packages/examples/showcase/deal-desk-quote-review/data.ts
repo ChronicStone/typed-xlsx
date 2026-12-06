@@ -27,12 +27,48 @@ export type QuoteReview = {
 
 /** The price book the quotes draw from: a seat licence on every quote, then add-ons and services. */
 const PRICE_BOOK = [
-  { sku: "PLT-ENT-12", description: "Platform licence, Enterprise, per seat, 12 months", unitCost: 38, unitPrice: 240, qty: [50, 400] },
-  { sku: "PLT-SSO-12", description: "SSO and SCIM add-on, per seat, 12 months", unitCost: 4, unitPrice: 36, qty: [50, 400] },
-  { sku: "SUP-PRM-12", description: "Premium support, 24/7, 12 months", unitCost: 9000, unitPrice: 18000, qty: [1, 1] },
-  { sku: "SVC-IMP-D", description: "Implementation services, per consultant day", unitCost: 820, unitPrice: 1450, qty: [5, 40] },
-  { sku: "SVC-TRN-S", description: "Admin training, per session", unitCost: 600, unitPrice: 1200, qty: [1, 6] },
-  { sku: "DAT-ARC-1T", description: "Archive storage, per TB, 12 months", unitCost: 1100, unitPrice: 2900, qty: [1, 10] },
+  {
+    sku: "PLT-ENT-12",
+    description: "Platform licence, Enterprise, per seat, 12 months",
+    unitCost: 38,
+    unitPrice: 240,
+    qty: [50, 400],
+  },
+  {
+    sku: "PLT-SSO-12",
+    description: "SSO and SCIM add-on, per seat, 12 months",
+    unitCost: 4,
+    unitPrice: 36,
+    qty: [50, 400],
+  },
+  {
+    sku: "SUP-PRM-12",
+    description: "Premium support, 24/7, 12 months",
+    unitCost: 9000,
+    unitPrice: 18000,
+    qty: [1, 1],
+  },
+  {
+    sku: "SVC-IMP-D",
+    description: "Implementation services, per consultant day",
+    unitCost: 820,
+    unitPrice: 1450,
+    qty: [5, 40],
+  },
+  {
+    sku: "SVC-TRN-S",
+    description: "Admin training, per session",
+    unitCost: 600,
+    unitPrice: 1200,
+    qty: [1, 6],
+  },
+  {
+    sku: "DAT-ARC-1T",
+    description: "Archive storage, per TB, 12 months",
+    unitCost: 1100,
+    unitPrice: 2900,
+    qty: [1, 10],
+  },
 ] as const;
 
 export function createQuoteReviews(): QuoteReview[] {

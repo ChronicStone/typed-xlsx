@@ -4,11 +4,7 @@
   "title": "Receivables Aging",
   "description": "Open invoices bucketed by days late, the same invoices grouped by collector and customer with subtotals, an aging pivot by customer that collectors can filter, and a doughnut of what is overdue.",
   "developerHook": "Days late and the aging bucket are computed in TypeScript. A pivot groups the invoices by bucket and customer, and a doughnut chart reads that pivot.",
-  "tags": [
-    "finance",
-    "collections",
-    "pivot-tables"
-  ],
+  "tags": ["finance", "collections", "pivot-tables"],
   "features": [
     "pivot tables",
     "pivot filters",

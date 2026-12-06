@@ -4,11 +4,7 @@
   "title": "Native Excel Forecast Table",
   "description": "A sales forecast written as a native Excel table: filter buttons, banded rows, structured references in the average-price formula, and a totals row that follows the filter.",
   "developerHook": "The table is written as a native Excel table, so the average-price formula uses structured references and the totals row (sum, max) follows the filter.",
-  "tags": [
-    "excel-table",
-    "forecast",
-    "operations"
-  ],
+  "tags": ["excel-table", "forecast", "operations"],
   "features": [
     "excel-table mode",
     "autoFilter",
@@ -16,10 +12,7 @@
     "structured references",
     "table styles"
   ],
-  "covers": [
-    "excel-table",
-    "computed-excel"
-  ],
+  "covers": ["excel-table", "computed-excel"],
   "datasetProfile": "medium",
   "artifactFile": "artifact/native-excel-forecast-table.xlsx",
   "primarySourceFile": "workbook.ts",

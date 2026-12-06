@@ -4,11 +4,7 @@
   "title": "Logical vs Physical Summary",
   "description": "A small tour of sub-rows: each customer spans several monthly rows, and four summary rows show the difference between totals over every row and totals per customer.",
   "developerHook": "A customer with sub-rows covers several sheet rows. The summary rows compare a total over every sheet row with a total that counts each customer once.",
-  "tags": [
-    "sub-rows",
-    "summary-formulas",
-    "formula-dsl"
-  ],
+  "tags": ["sub-rows", "summary-formulas", "formula-dsl"],
   "features": [
     "sub-row expansion",
     "row.series aggregates",
@@ -16,10 +12,7 @@
     "physical cell summaries",
     "formula DSL"
   ],
-  "covers": [
-    "computed-excel",
-    "sub-rows"
-  ],
+  "covers": ["computed-excel", "sub-rows"],
   "datasetProfile": "small",
   "artifactFile": "artifact/logical-vs-physical-summary.xlsx",
   "primarySourceFile": "workbook.ts",

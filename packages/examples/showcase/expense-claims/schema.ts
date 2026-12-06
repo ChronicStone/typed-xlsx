@@ -54,13 +54,11 @@ export const claimsSchema = createExcelSchema<Claim, ClaimContext>()
     width: 20,
     // The dropdown offers the policy's categories; another value gets a warning, not a block.
     validation: (v, { tables }) =>
-      v
-        .list(tables.policy.column("category"))
-        .error({
-          style: "warning",
-          title: "Not in the policy",
-          message: "Pick a policy category.",
-        }),
+      v.list(tables.policy.column("category")).error({
+        style: "warning",
+        title: "Not in the policy",
+        message: "Pick a policy category.",
+      }),
   })
   .column("merchant", { header: "Merchant", accessor: "merchant", width: 24 })
   .column("currency", { header: "Cur.", accessor: "currency", width: 6 })

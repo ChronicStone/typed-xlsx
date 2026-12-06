@@ -3,7 +3,12 @@ import { createShowcaseFaker } from "../../src/_shared/faker";
 export type Warehouse = "Chicago" | "Rotterdam" | "Singapore";
 export type ServiceCode = "DHL-EXP" | "DHL-ECO" | "FDX-PRI" | "FDX-GND" | "UPS-SAV" | "UPS-STD";
 
-export type CarrierService = { service: ServiceCode; carrier: string; name: string; slaDays: number };
+export type CarrierService = {
+  service: ServiceCode;
+  carrier: string;
+  name: string;
+  slaDays: number;
+};
 
 export type Shipment = {
   shipmentId: string;

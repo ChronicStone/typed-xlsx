@@ -71,7 +71,11 @@ export const pnlSchema = createExcelSchema<LedgerLine, ConsolidationContext>()
   .column("variancePctYtd", {
     header: "YTD var. %",
     formula: ({ refs, fx }) =>
-      fx.safeDiv(refs.column("actualYtd").sub(refs.column("budgetYtd")), fx.abs(refs.column("budgetYtd")), 0),
+      fx.safeDiv(
+        refs.column("actualYtd").sub(refs.column("budgetYtd")),
+        fx.abs(refs.column("budgetYtd")),
+        0,
+      ),
     format: pct,
     width: 11,
     iconSet: { icons: "3-arrows", steps: [-0.05, 0.05] },

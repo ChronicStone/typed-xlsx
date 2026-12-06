@@ -4,11 +4,7 @@
   "title": "Deal Desk Quote Review",
   "description": "Seven SaaS quotes from one price book: seat licences, add-ons and services, each line's margin as a formula, and an Approvals sheet that lists the quotes discounted 15% or more.",
   "developerHook": "Accessors that return arrays (one value per quote line) spread each quote over several rows. Line totals and margin are formulas over the line's own cells, and the Approvals sheet is the same schema with only the quotes discounted 15% or more.",
-  "tags": [
-    "quote-review",
-    "sub-rows",
-    "pricing"
-  ],
+  "tags": ["quote-review", "sub-rows", "pricing"],
   "features": [
     "sub-row expansion",
     "formula DSL",
@@ -17,10 +13,7 @@
     "summary rows",
     "wrapped text"
   ],
-  "covers": [
-    "computed-excel",
-    "sub-rows"
-  ],
+  "covers": ["computed-excel", "sub-rows"],
   "datasetProfile": "medium",
   "artifactFile": "artifact/deal-desk-quote-review.xlsx",
   "primarySourceFile": "workbook.ts",

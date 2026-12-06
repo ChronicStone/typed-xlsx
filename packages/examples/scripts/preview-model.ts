@@ -1121,12 +1121,18 @@ function criteria(c: Scalar): (v: Scalar) => boolean {
         if (v === null && m[1] !== "<>") return false;
         const d = compare(v, target);
         switch (m[1]) {
-          case "<": return d < 0;
-          case "<=": return d <= 0;
-          case ">": return d > 0;
-          case ">=": return d >= 0;
-          case "<>": return d !== 0;
-          default: return d === 0;
+          case "<":
+            return d < 0;
+          case "<=":
+            return d <= 0;
+          case ">":
+            return d > 0;
+          case ">=":
+            return d >= 0;
+          case "<>":
+            return d !== 0;
+          default:
+            return d === 0;
         }
       };
     }

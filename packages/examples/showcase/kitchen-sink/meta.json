@@ -4,11 +4,7 @@
   "title": "Kitchen Sink Feature Tour",
   "description": "A feature-by-feature workbook that gives every major typed-xlsx primitive its own clearly named tab.",
   "developerHook": "One tab per feature: accessors, sub-rows, formulas, summaries, dynamic columns, renderers, images, validation, protection and native Excel tables, each in isolation.",
-  "tags": [
-    "kitchen-sink",
-    "feature-tour",
-    "playground"
-  ],
+  "tags": ["kitchen-sink", "feature-tour", "playground"],
   "features": [
     "typed accessors",
     "sub-row expansion",

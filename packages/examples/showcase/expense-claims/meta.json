@@ -4,11 +4,7 @@
   "title": "Expense Claims vs Policy",
   "description": "November expense claims checked against the company policy: each line looks up its category's limit, pays nothing without a required receipt, caps the rest at the limit, and leaves claims after the 25 Nov cutoff for the next run.",
   "developerHook": "The claims schema reads the policy table with .uses(): a lookup with a fallback, a dropdown fed by the policy, and status and reimbursed columns placed where a reader expects them, though they are declared after the columns they read.",
-  "tags": [
-    "finance",
-    "expenses",
-    "cross-table formulas"
-  ],
+  "tags": ["finance", "expenses", "cross-table formulas"],
   "features": [
     "lookups into another table",
     "dropdown fed by another table",

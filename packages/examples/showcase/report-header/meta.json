@@ -4,11 +4,7 @@
   "title": "Report Header",
   "description": "Open invoices under a header block: a logo, a title, the filters the export used, and KPIs computed three ways: Excel formulas, TypeScript reduce, and a static count.",
   "developerHook": "Declare the table, then a block that reads it and sits above it. Each KPI is a formula over a column, a reduce over the records, or a plain value; the header stays frozen with the table's columns.",
-  "tags": [
-    "finance",
-    "reporting",
-    "blocks"
-  ],
+  "tags": ["finance", "reporting", "blocks"],
   "features": [
     "sheet blocks",
     "logo",

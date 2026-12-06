@@ -4,11 +4,7 @@
   "title": "Streaming Fulfillment Export, 10,000 Rows",
   "description": "November's 10,000 parcels from three warehouses, streamed in pages of 500: each parcel's SLA looked up from the carrier contracts, warehouses folded on their subtotals, and KPIs on top.",
   "developerHook": "createWorkbookStream() with a cross-table lookup between two streamed tables, a streamed groupBy, and a header whose formulas and reduce values are declared before the first commit.",
-  "tags": [
-    "operations",
-    "streaming",
-    "large export"
-  ],
+  "tags": ["operations", "streaming", "large export"],
   "features": [
     "createWorkbookStream",
     "10,000 rows in pages of 500",

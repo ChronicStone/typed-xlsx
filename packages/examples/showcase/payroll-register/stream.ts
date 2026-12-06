@@ -43,7 +43,10 @@ async function streamPayroll() {
       },
       {
         label: "With overtime",
-        value: payroll.reduce({ init: () => 0, step: (n, row) => n + (row.overtimeHours > 0 ? 1 : 0) }),
+        value: payroll.reduce({
+          init: () => 0,
+          step: (n, row) => n + (row.overtimeHours > 0 ? 1 : 0),
+        }),
         format: "#,##0",
       },
     ],

@@ -33,18 +33,34 @@ export function buildPipelineForecastFormulas() {
         return {
           place: { above: "owners" },
           title: "Q4 2026 sales forecast",
-          subtitle: "Computed by Excel: every figure is a formula over the Pipeline and Stages tabs.",
+          subtitle:
+            "Computed by Excel: every figure is a formula over the Pipeline and Stages tabs.",
           fields: [
             { label: "CRM export", value: EXPORTED_ON, format: "dd mmm yyyy" },
-            { label: "Quarter ends", value: new Date(Date.UTC(2026, 11, 31)), format: "dd mmm yyyy" },
+            {
+              label: "Quarter ends",
+              value: new Date(Date.UTC(2026, 11, 31)),
+              format: "dd mmm yyyy",
+            },
           ],
           kpis: [
-            { label: "Weighted forecast", value: pipeline.column("weighted").sum(), format: "#,##0" },
+            {
+              label: "Weighted forecast",
+              value: pipeline.column("weighted").sum(),
+              format: "#,##0",
+            },
             { label: "Pipeline", value: pipeline.column("amount").sum(), format: "#,##0" },
-            { label: "Closed won", value: pipeline.column("amount").sumIf({ where: "stage", is: "Closed won" }), format: "#,##0" },
+            {
+              label: "Closed won",
+              value: pipeline.column("amount").sumIf({ where: "stage", is: "Closed won" }),
+              format: "#,##0",
+            },
             {
               label: "Forecast / quota",
-              value: fx.safeDiv(pipeline.column("weighted").sum(), refs.table("owners").summary("quota")),
+              value: fx.safeDiv(
+                pipeline.column("weighted").sum(),
+                refs.table("owners").summary("quota"),
+              ),
               format: "0%",
             },
           ],

@@ -4,11 +4,7 @@
   "title": "Renewal Ops Workbook",
   "description": "The renewals a CS team works through next quarter, on a protected sheet: the CSM can edit target ARR, confidence, category and notes, through dropdowns and limits; everything else is locked.",
   "developerHook": "The sheet is protected; only the CSM's columns are unlocked, each with a dropdown (v.list) or a range limit (v.integer). Uplift % is a formula over current and target ARR.",
-  "tags": [
-    "renewals",
-    "editable",
-    "workflow"
-  ],
+  "tags": ["renewals", "editable", "workflow"],
   "features": [
     "validation DSL",
     "sheet protection",
@@ -17,10 +13,7 @@
     "hyperlinks",
     "conditional styles"
   ],
-  "covers": [
-    "validation",
-    "computed-excel"
-  ],
+  "covers": ["validation", "computed-excel"],
   "datasetProfile": "medium",
   "artifactFile": "artifact/renewal-ops-workbook.xlsx",
   "primarySourceFile": "workbook.ts",

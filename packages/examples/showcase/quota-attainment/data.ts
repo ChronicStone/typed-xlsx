@@ -26,7 +26,10 @@ export function createReps(): Rep[] {
     const quota = segment === "Enterprise" ? 450_000 : 210_000;
     const attainment = faker.number.float({ min: 0.48, max: 1.42 });
     const bookings = Math.round((quota * attainment) / 500) * 500;
-    const dealsWon = faker.number.int({ min: segment === "Enterprise" ? 3 : 7, max: segment === "Enterprise" ? 9 : 18 });
+    const dealsWon = faker.number.int({
+      min: segment === "Enterprise" ? 3 : 7,
+      max: segment === "Enterprise" ? 9 : 18,
+    });
     return {
       rank: 0,
       rep: `${faker.person.firstName()} ${faker.person.lastName()}`,
