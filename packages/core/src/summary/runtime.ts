@@ -10,6 +10,7 @@ import type {
 } from "../formula/expr";
 import { createFormulaFunctionsContext, toExpr } from "../formula/expr";
 import type { CellStyle } from "../styles/types";
+import type { FormulaTables, NoFormulaTables } from "../formula/tables";
 
 export type SummaryCellValue = string | number | boolean | Date | null | undefined;
 export type SummaryFormulaFunction = "sum" | "average" | "count" | "min" | "max";
@@ -61,13 +62,30 @@ export interface SummaryColumnRowsContext {
   ): SummaryRowAggregateExpr;
 }
 
-export interface SummaryFormulaBuilderContext {
+/** `refs` in a summary formula. */
+export interface SummaryFormulaRefs<TColumnId extends string = string> {
+  /**
+   * The summary cell of another column in the same summary row, such as the totals of `profit`
+   * and `revenue` for a margin: `fx.safeDiv(refs.summary("profit"), refs.summary("revenue"))`.
+   * Only columns declared before this one. That column must have a summary at this row, or
+   * building the file throws.
+   */
+  summary(columnId: TColumnId): FormulaOperand<string, never>;
+}
+
+export interface SummaryFormulaBuilderContext<
+  TColumnId extends string = string,
+  TTables = NoFormulaTables,
+> {
   column: SummaryColumnRangeContext;
   fx: FormulaFunctions<string, never>;
+  refs: SummaryFormulaRefs<TColumnId>;
+  /** The tables the schema declared with `.uses()`. */
+  tables: FormulaTables<TTables, string, never>;
 }
 
 export type SummaryFormulaResolver = (
-  context: SummaryFormulaBuilderContext,
+  context: SummaryFormulaBuilderContext<string, any>,
 ) => FormulaValue<string, never> | SummaryRowAggregateExpr;
 
 export interface SummaryFormulaDefinition {
@@ -84,6 +102,16 @@ export interface SummaryFormulaContext {
   endRow: number;
   column: number;
   logicalRows?: Array<{ startRow: number; endRow: number }>;
+  /** The other summary cells of this summary row, for `refs.summary(id)`. */
+  summaryRow?: {
+    row: number;
+    /** Worksheet column of a column's summary cell in this row, or `undefined` when it has none. */
+    column(columnId: string): number | undefined;
+    /** The value written in that cell, when it is already known. */
+    value(columnId: string): import("../cell-data").CellData | undefined;
+  };
+  /** The tables the schema reads (`.uses()`). */
+  tables?: import("../workbook/internal/cross-table").FormulaTableResolver;
 }
 
 export interface SummaryRowAggregateExpr {

@@ -280,8 +280,8 @@ export function writeWorksheetDataValidations(validations: WorksheetDataValidati
           prompt: validation.prompt?.message,
           showErrorMessage: 1,
           errorTitle: validation.error?.title,
-          error: validation.error?.message,
-          errorStyle: "stop",
+          error: validation.error?.message || undefined,
+          errorStyle: validation.errorStyle ?? "stop",
         },
         [
           validation.formula1

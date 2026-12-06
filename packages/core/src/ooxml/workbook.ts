@@ -10,6 +10,11 @@ import {
   type WorkbookDefinedName,
 } from "../workbook/internal/sheet-setup";
 import { layoutTables } from "../workbook/internal/layout";
+import {
+  createCrossTableFormulaResolver,
+  locateTables,
+  resolveCrossTableXml,
+} from "../workbook/internal/cross-table";
 import { createLookupListRegistry, LOOKUP_LIST_SHEET_NAME } from "../validation/lookup-lists";
 import { buildWorksheetNames } from "./sheet-names";
 import { writeWorksheetRelationshipsXml } from "./table";
@@ -176,6 +181,18 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
   let pictureIndex = 0;
   const noteAuthors = createNoteAuthors();
   const sheetNotes: WorksheetNote[][] = [];
+  const crossTables = plan.crossTables;
+  // Formulas that read report tables hold placeholders until the tables are placed.
+  const tableRefs = crossTables
+    ? (() => {
+        const locations = locateTables(plan.sheets, sheetNames);
+        const locate = (key: number) => locations.get(crossTables.tables.get(key)!)!;
+        return {
+          formula: createCrossTableFormulaResolver(crossTables.nonce, locate),
+          xml: (xml: string) => resolveCrossTableXml(xml, crossTables.nonce, locate),
+        };
+      })()
+    : undefined;
 
   plan.sheets.forEach((sheet, sheetIndex) => {
     const serialized = serializeWorksheet(
@@ -188,6 +205,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       plan.textOverflow,
       noteAuthors,
       plan.features?.sparklines,
+      tableRefs?.formula,
     );
     const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
@@ -243,7 +261,12 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
           noteIndex,
         }),
       });
-      tableParts.push(...serialized.tableParts.map((part) => ({ path: part.path, xml: part.xml })));
+      tableParts.push(
+        ...serialized.tableParts.map((part) => ({
+          path: part.path,
+          xml: tableRefs ? tableRefs.xml(part.xml) : part.xml,
+        })),
+      );
     }
     if (drawing) {
       drawingIndex += 1;

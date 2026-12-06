@@ -420,6 +420,8 @@ export interface BufferedTablePlan<T extends object> {
   excelTable?: ResolvedExcelTableOptions;
   subRowGroups?: SubRowGroups;
   notes?: TableNote[];
+  /** The tables this table's formulas read, when its schema declares any with `.uses()`. */
+  crossTables?: import("./internal/cross-table").FormulaTableResolver;
 }
 
 export interface BufferedExcelTablePart {
@@ -449,6 +451,8 @@ export interface BufferedWorkbookPlan {
   properties?: import("../ooxml/doc-props").WorkbookProperties;
   /** Optional features the workbook was created with; see `BufferedFeatures`. */
   features?: import("./internal/features").BufferedFeatures;
+  /** Report tables other tables read, by placeholder key, when any formula reads one. */
+  crossTables?: { nonce: string; tables: ReadonlyMap<number, BufferedTablePlan<any>> };
 }
 
 export interface StreamWorkbookSink {

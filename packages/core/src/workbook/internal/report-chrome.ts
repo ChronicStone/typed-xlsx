@@ -255,14 +255,16 @@ export function shiftFormulaCellsInWorksheetXml(
   xml: string,
   rowOffset: number,
   columnOffset: number,
+  /** Applied to each formula once shifted: fills the placeholders of cross-table formulas. */
+  mapFormula?: (formula: string) => string,
 ) {
-  if (rowOffset === 0 && columnOffset === 0) {
+  if (rowOffset === 0 && columnOffset === 0 && !mapFormula) {
     return xml;
   }
 
   return xml.replace(/<f>([\s\S]*?)<\/f>/g, (_match, formula: string) => {
     const shifted = shiftFormulaA1Refs(unescapeXmlText(formula), rowOffset, columnOffset);
-    return `<f>${xmlEscape(shifted)}</f>`;
+    return `<f>${xmlEscape(mapFormula ? mapFormula(shifted) : shifted)}</f>`;
   });
 }
 

@@ -30,6 +30,24 @@ export interface FormulaScopeAggregateExpr<TScopeId extends string = string> {
   scopeId: TScopeId;
 }
 
+/**
+ * A column of a table the schema reads with `.uses()`: its data rows, or one cell of its summary
+ * row `summary` (a report table) or of its totals row (a native Excel table). `table` is the name
+ * given in `.uses()`; it is bound to a table of the workbook when the table is declared.
+ */
+export interface FormulaTableRangeExpr {
+  kind: "table-range";
+  table: string;
+  columnId: string;
+  summary?: number;
+}
+
+/** The summary cell of column `columnId` in the same summary row (summary formulas only). */
+export interface FormulaSummaryRefExpr {
+  kind: "summary-ref";
+  columnId: string;
+}
+
 export interface FormulaBinaryExpr<
   TColumnId extends string = string,
   TScopeId extends string = string,
@@ -103,7 +121,9 @@ export type FormulaExpr<TColumnId extends string = string, TScopeId extends stri
   | FormulaCollectionAggregateExpr<TColumnId>
   | FormulaScopeAggregateExpr<TScopeId>
   | FormulaBinaryExpr<TColumnId, TScopeId>
-  | FormulaFunctionExpr<TColumnId, TScopeId>;
+  | FormulaFunctionExpr<TColumnId, TScopeId>
+  | FormulaTableRangeExpr
+  | FormulaSummaryRefExpr;
 
 const FORMULA_RANGE = Symbol("typed-xlsx.formula-range");
 
@@ -112,7 +132,7 @@ const FORMULA_RANGE = Symbol("typed-xlsx.formula-range");
  * to `fx.call(...)` for a function that takes a range, such as `STDEV.S` or `SUMIFS`.
  */
 export interface FormulaRange<TColumnId extends string = string> {
-  readonly [FORMULA_RANGE]: FormulaSeriesExpr<TColumnId>;
+  readonly [FORMULA_RANGE]: FormulaSeriesExpr<TColumnId> | FormulaTableRangeExpr;
 }
 
 /**
@@ -462,7 +482,7 @@ export type FormulaConditionValue<
   TScopeId extends string = string,
 > = FormulaExpr<TColumnId, TScopeId> | FormulaCondition<TColumnId, TScopeId>;
 
-function wrapExpr<TColumnId extends string, TScopeId extends string>(
+export function wrapExpr<TColumnId extends string, TScopeId extends string>(
   expr: FormulaExpr<TColumnId, TScopeId>,
 ): FormulaOperand<TColumnId, TScopeId> {
   return {
@@ -561,7 +581,7 @@ function wrapSeries<TColumnId extends string, TScopeId extends string>(
  * `wrap` turns the built expression into what the context returns.
  */
 export function createRangeFunctions<TResult, TColumnId extends string, TScopeId extends string>(
-  target: FormulaSeriesExpr<TColumnId>,
+  target: FormulaSeriesExpr<TColumnId> | FormulaTableRangeExpr,
   wrap: (expr: FormulaExpr<TColumnId, TScopeId>) => TResult,
 ): FormulaRangeFunctions<TResult, FormulaValue<TColumnId, TScopeId>> {
   return {
@@ -586,7 +606,7 @@ export function createRangeFunctions<TResult, TColumnId extends string, TScopeId
 /** Marks `target` as a range that `fx.call` accepts. */
 export function withFormulaRange<TContext extends object, TColumnId extends string>(
   context: TContext,
-  target: FormulaSeriesExpr<TColumnId>,
+  target: FormulaSeriesExpr<TColumnId> | FormulaTableRangeExpr,
 ): TContext & FormulaRange<TColumnId> {
   return Object.assign(context, { [FORMULA_RANGE]: target });
 }
@@ -911,7 +931,7 @@ export function func<TColumnId extends string, TScopeId extends string>(
   };
 }
 
-function literal(value: string | number | boolean): FormulaLiteralExpr {
+export function literal(value: string | number | boolean): FormulaLiteralExpr {
   return {
     kind: "literal",
     value,

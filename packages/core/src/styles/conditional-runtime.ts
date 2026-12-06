@@ -129,6 +129,12 @@ function serializeConditionalFormulaExpr<T extends object>(
     throw new Error(`Unsupported conditional formula expression kind '${expr.kind}'.`);
   }
 
+  if (expr.kind === "table-range" || expr.kind === "summary-ref") {
+    throw new Error(
+      "Conditional styles can't read other tables or summary cells. Compute the value in a formula column and style on it.",
+    );
+  }
+
   if (expr.kind === "function") {
     return `${expr.name}(${expr.args
       .map((arg) =>

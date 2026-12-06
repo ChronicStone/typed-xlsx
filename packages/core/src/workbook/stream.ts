@@ -144,6 +144,23 @@ import { buildWorksheetNames } from "../ooxml/sheet-names";
 import { groupSummaryRows } from "./internal/summaries";
 import { resolveAutoFilter } from "./internal/auto-filter";
 import { buildPlannedSummaries, resolveSummaryValue } from "./internal/summaries";
+import {
+  checkTableBindingNames,
+  collectTableNeeds,
+  createCrossTableNonce,
+  createFormulaTableResolver,
+  FoldedTableData,
+  locateTables,
+  orderSheetTabs,
+  resolveCrossTableXml,
+  createCrossTableFormulaResolver,
+  type BoundTable,
+  type BoundTableData,
+  type FormulaTableResolver,
+} from "./internal/cross-table";
+import { tableSourceOf } from "./internal/table-source";
+import { getTableFormulaExpr } from "../planner/cells";
+import { formulaCellResult, isFormulaCell as isPlannedFormulaCell } from "../cell-data";
 import { resolveExcelTableOptions } from "./internal/excel-table";
 import {
   assertSubRowGroupsOwnTheirRows,
@@ -249,6 +266,12 @@ interface StreamTableState<
 
 interface StreamTableFinalization {
   tableId: string;
+  /** The tables this table's formulas read (`.uses()`). */
+  crossTables?: FormulaTableResolver;
+  /** Key of this table in the placeholders of the tables that read it. */
+  boundKey?: number;
+  /** Fills the placeholders of this table's formulas; set when the workbook is written. */
+  resolveTables?: (formula: string, limit?: "validation") => string;
   title?: string | RichText;
   render?: import("./types").ReportTableRenderOptions;
   titleStyleIndex?: number;
@@ -355,6 +378,8 @@ interface StreamSheetFinalization {
   view?: SheetViewOptions;
   state?: SheetVisibility;
   print?: SheetPrintOptions;
+  /** Name of the sheet this one's tab comes before. */
+  before?: string;
 }
 
 function buildPositionedConditionalFormatting(
@@ -436,6 +461,20 @@ class StreamTableBuilder<
   private readonly notes:
     | { authors: NoteAuthors; createSpool: () => Promise<StreamSheetSpool> }
     | undefined;
+  /** The tables this table's formulas read, bound with the `tables` option. */
+  private readonly crossTables: FormulaTableResolver | undefined = undefined;
+  private readonly readsFrom: StreamTableBuilder<any, string, any>[] = [];
+  /** Set when another table reads this one: what its formulas keep of this table's rows. */
+  private bound: { table: BoundTable; data: FoldedTableData } | undefined;
+  /** The table that read this one and started committing: no row may be added after that. */
+  private readBy: string | undefined;
+  /**
+   * Writes the calculated column formulas of an Excel table that reads other tables again, once
+   * they are complete: the formula of a column over an empty report table is a constant.
+   */
+  private readonly resolveExcelTableAgain:
+    | (() => ReturnType<typeof resolveExcelTableOptions>)
+    | undefined;
 
   /** Starts tallying a pivot over this table. Rows are not kept, so it must happen before any commit. */
   attachPivot(id: string, spec: PivotSpec) {
@@ -486,6 +525,12 @@ class StreamTableBuilder<
       formulaValues?: WorkbookFormulaValues;
       /** The workbook's zone for Date values. */
       timeZone?: TimeZone;
+      /** The tables the schema reads, bound with the `tables` option. */
+      tables?: {
+        sources: ReadonlyMap<string, StreamTableBuilder<any, string, any>>;
+        nonce: string;
+        nextKey: () => number;
+      };
     },
   ) {
     this.notes = options?.notes;
@@ -506,6 +551,37 @@ class StreamTableBuilder<
       rightToLeft: options?.rightToLeft,
     });
     const cellPadding = resolveTableCellPadding(defaults, columns, context);
+    // The tables this one reads, and what its stored values keep of each: every column's totals,
+    // and the lookups and conditional totals of its formula columns. Registered before the
+    // tables it reads take rows; checked against their state once this table is set up.
+    const tableReads = new Map<
+      StreamTableBuilder<any, string, any>,
+      ReturnType<typeof collectTableNeeds> extends Map<any, infer N> ? N | undefined : never
+    >();
+    if (options?.tables) {
+      const uses = schema.uses ?? [];
+      const bindings = new Map(
+        [...options.tables.sources].map(([name, source]) => [
+          name,
+          source.asBoundTable(options.tables!.nextKey),
+        ]),
+      );
+      this.crossTables = createFormulaTableResolver({
+        bindings,
+        uses,
+        nonce: options.tables.nonce,
+      });
+      const needs = collectTableNeeds(
+        columns.flatMap((column) =>
+          column.formula ? [getTableFormulaExpr(columns, column, column.formula, context)] : [],
+        ),
+        bindings,
+        uses,
+      );
+      for (const source of new Set(options.tables.sources.values())) {
+        tableReads.set(source, needs.get(source.asBoundTable(options.tables.nextKey)));
+      }
+    }
     this.bodyStyles = new TableBodyStyles(
       styles,
       defaults,
@@ -524,6 +600,7 @@ class StreamTableBuilder<
             style: options?.style,
             totalsRow: options?.totalsRow,
             textOverflow,
+            ...(this.crossTables ? { tables: this.crossTables } : {}),
           })
         : undefined;
     if (resolvedExcelTable) {
@@ -586,6 +663,27 @@ class StreamTableBuilder<
       ),
     };
 
+    for (const [source, needs] of tableReads) {
+      source.prepareRead(tableId, needs, storesFormulaValues(options?.formulaValues, schema.kind));
+      this.readsFrom.push(source);
+    }
+    this.resolveExcelTableAgain =
+      resolvedExcelTable && this.crossTables
+        ? () =>
+            resolveExcelTableOptions({
+              autoFilter: options?.autoFilter,
+              columns,
+              context,
+              hasMerges: false,
+              id: tableId,
+              name: options?.name,
+              style: options?.style,
+              totalsRow: options?.totalsRow,
+              textOverflow,
+              tables: this.crossTables,
+            })
+        : undefined;
+
     this.state.autoFilter = resolveAutoFilter({
       autoFilter: resolvedExcelTable ? false : options?.reportAutoFilter,
       merges: this.state.merges,
@@ -602,6 +700,126 @@ class StreamTableBuilder<
     assertColumnCount(sheetName, this.state.columns.length);
   }
 
+  /** Whether this table belongs to the workbook of `styles`: a workbook has one collector. */
+  belongsTo(styles: StylesCollector) {
+    return this.styles === styles;
+  }
+
+  get id() {
+    return this.state.tableId;
+  }
+
+  /** This table as other tables read it. */
+  asBoundTable(nextKey: () => number): BoundTable {
+    if (!this.bound) {
+      const data = new FoldedTableData();
+      // Column totals cost a few numbers each: every column keeps them.
+      data.register({
+        stats: new Set(this.state.columns.map((_, index) => index)),
+        lookups: new Set(),
+        criteria: new Set(),
+      });
+      const excelTable = this.state.excelTable;
+      const table: BoundTable = {
+        key: nextKey(),
+        label: `table '${this.state.tableId}' on sheet '${this.sheetName}'`,
+        kind: excelTable ? "excel-table" : "report",
+        ...(excelTable ? { excelTableName: excelTable.name } : {}),
+        columns: this.state.columns.map((column, columnIndex) => {
+          const totalsRow = excelTable?.totalsRow
+            ? excelTable.totalsRowColumns[columnIndex]?.totalsRow
+            : undefined;
+          return {
+            id: column.id,
+            headerLabel: column.headerLabel,
+            summaryCount: excelTable ? 0 : (column.summary?.length ?? 0),
+            hasTotals: Boolean(totalsRow && !("label" in totalsRow)),
+          };
+        }),
+        rowCount: () => this.state.committedPhysicalRows,
+        data: this.boundTableData(data),
+      };
+      this.bound = { table, data };
+    }
+    return this.bound.table;
+  }
+
+  private boundTableData(folded: FoldedTableData): BoundTableData {
+    return {
+      stats: (column) => folded.stats(column),
+      lookup: (where, take) => folded.lookup(where, take),
+      criteria: (where, value) => folded.criteria(where, value),
+      summary: (column, index) => this.boundSummary(column, index),
+    };
+  }
+
+  /** A summary or totals cell, as a table that reads this one stores it. */
+  private boundSummary(columnIndex: number, index: number) {
+    const column = this.state.columns[columnIndex];
+    if (!column) return undefined;
+    if (this.state.excelTable) {
+      if (index > 0) return undefined;
+      const value = finalizeExcelTotalsRowValuesByColumnId(
+        this.state.excelTable,
+        this.state.totalsRowStatsByColumnId,
+      ).get(column.id);
+      return value ?? undefined;
+    }
+    const binding = this.state.summaryBindings.find(
+      (candidate) => candidate.columnId === column.id && candidate.summaryIndex === index,
+    );
+    if (!binding) return undefined;
+    const planned = buildPlannedSummaries([binding], this.state.columns, this.state.context)[0]!;
+    if (!binding.definition.formula) return planned.value;
+    const stats = this.state.summaryRangeStatsByColumnId.get(column.id);
+    if (!stats) return undefined;
+    try {
+      const value = resolveSummaryValue({
+        definition: binding.definition,
+        value: planned.value,
+        formulaContext: {
+          startRow: 1,
+          endRow: this.state.committedPhysicalRows,
+          column: 0,
+          ...(this.crossTables ? { tables: this.crossTables } : {}),
+        },
+        rangeStats: () => stats,
+      });
+      if (!isPlannedFormulaCell(value)) return value;
+      return formulaCellResult(value) === undefined ? undefined : value;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Registers what table `readerId` reads of this one. Streamed rows are not kept, so this must
+   * happen before any row of this table is committed.
+   */
+  prepareRead(
+    readerId: string,
+    needs: { stats: Set<number>; lookups: Set<string>; criteria: Set<string> } | undefined,
+    storesValues: boolean,
+  ) {
+    if (storesValues && this.state.committedLogicalRows > 0) {
+      throw new Error(
+        `Table '${readerId}' reads table '${this.state.tableId}', which already has rows. Streamed rows are not kept, so the values its formulas store would miss them: declare '${readerId}' before committing rows to '${this.state.tableId}'.`,
+      );
+    }
+    if (this.readBy) {
+      throw new Error(
+        `Table '${readerId}' reads table '${this.state.tableId}', which table '${this.readBy}' has already read. Declare every table that reads '${this.state.tableId}' before committing rows to any of them.`,
+      );
+    }
+    if (needs) this.bound!.data.register(needs);
+  }
+
+  /** Called on the first commit of a table that reads this one: this table is complete. */
+  sealForReader(readerId: string) {
+    if (this.failure) this.assertWritable();
+    this.readBy ??= readerId;
+  }
+
   /**
    * Commits one batch atomically. Every row is expanded and serialized before anything reaches the
    * spool, so a batch that throws (a bad value, a limit, a callback) leaves the table as it was and
@@ -610,6 +828,12 @@ class StreamTableBuilder<
    */
   async commit(batch: StreamTableCommit<T>) {
     this.assertWritable();
+    if (this.readBy) {
+      throw new Error(
+        `Cannot commit rows to table '${this.state.tableId}': table '${this.readBy}' reads it and has started committing rows, so its formulas and stored values are already written. Commit every row of '${this.state.tableId}' before the first row of '${this.readBy}'.`,
+      );
+    }
+    for (const source of this.readsFrom) source.sealForReader(this.state.tableId);
 
     // The title and group header rows are known now, so body rows are spooled at their final row
     // numbers within the table and need no renumbering when the sheet is written.
@@ -622,6 +846,8 @@ class StreamTableBuilder<
         }).headerHeight);
     const chunks: Uint8Array[] = [];
     const pivotRows: Array<(column: number) => ReturnType<typeof pivotValueOf>> = [];
+    // Rows of a table other tables read, folded once the batch is planned.
+    const foldedRows: CellData[][] | undefined = this.bound?.data.hasFolds ? [] : undefined;
     let pendingXml = "";
     let pendingNotes = "";
     const noteChunks: Uint8Array[] = [];
@@ -641,7 +867,17 @@ class StreamTableBuilder<
           this.state.context,
           this.textOverflow,
           this.state.storeFormulaValues,
+          this.crossTables,
         );
+        if (foldedRows) {
+          for (let subRow = 0; subRow < expanded.height; subRow += 1) {
+            foldedRows.push(
+              expanded.valuesByColumn.map((values) =>
+                values.length === 1 ? (subRow === 0 ? values[0]! : null) : (values[subRow] ?? null),
+              ),
+            );
+          }
+        }
         assertRowCount(
           this.sheetName,
           headerRows + this.state.committedPhysicalRows + expanded.height,
@@ -779,6 +1015,7 @@ class StreamTableBuilder<
     }
 
     this.stepSummaries(batch.rows, checkpoint);
+    if (foldedRows) for (const cells of foldedRows) this.bound!.data.feed(cells);
 
     const write = this.writes.then(async () => {
       // A batch planned before the workbook was sealed still lands; only a failed write stops it.
@@ -968,6 +1205,9 @@ class StreamTableBuilder<
 
   getFinalization(): StreamTableFinalization {
     if (this.failure) this.assertWritable();
+    if (this.resolveExcelTableAgain && this.state.excelTable) {
+      this.state.excelTable.totalsRowColumns = this.resolveExcelTableAgain().totalsRowColumns;
+    }
     const summaries = this.finalizeSummaries();
     const defaults = this.state.defaults;
     const totalsRowValuesByColumnId = finalizeExcelTotalsRowValuesByColumnId(
@@ -984,6 +1224,8 @@ class StreamTableBuilder<
     };
     return {
       tableId: this.state.tableId,
+      ...(this.crossTables ? { crossTables: this.crossTables } : {}),
+      ...(this.bound ? { boundKey: this.bound.table.key } : {}),
       title: this.state.title,
       render: this.state.render,
       titleStyleIndex: this.state.title
@@ -1074,6 +1316,7 @@ class StreamTableBuilder<
         rowEnd: this.state.committedPhysicalRows,
         columnOffset: 0,
         mode: this.state.schema.kind,
+        ...(this.crossTables ? { tables: this.crossTables } : {}),
       }),
       planner: {
         columns: this.state.columns.map((column) => ({
@@ -1172,6 +1415,14 @@ class StreamSheetBuilder {
     private readonly noteAuthors: NoteAuthors = createNoteAuthors(),
     private readonly formulaValues?: WorkbookFormulaValues,
     private readonly timeZone?: TimeZone,
+    private readonly crossTables: { nonce: string; nextKey: () => number } = {
+      nonce: createCrossTableNonce(),
+      nextKey: (() => {
+        let key = 0;
+        return () => key++;
+      })(),
+    },
+    readonly before?: string,
   ) {}
 
   async table<
@@ -1181,6 +1432,22 @@ class StreamSheetBuilder {
   >(id: string, params: AnyStreamTableInput<T, TColumnId, TSchemaContext>) {
     if (this.disposed) {
       throw new Error("Stream sheet has been disposed.");
+    }
+
+    const bound = (params as { tables?: Record<string, unknown> }).tables;
+    checkTableBindingNames(id, params.schema.uses, bound);
+    const sources = new Map<string, StreamTableBuilder<any, string, any>>();
+    for (const [name, handle] of Object.entries(bound ?? {})) {
+      const source = tableSourceOf(handle);
+      if (!(source instanceof StreamTableBuilder)) {
+        throw new Error(
+          `Table '${id}': tables.${name} must be a table of this workbook, as returned by await sheet.table(...).`,
+        );
+      }
+      if (!source.belongsTo(this.styles)) {
+        throw new Error(`Table '${id}': tables.${name} is a table of another workbook.`);
+      }
+      sources.set(name, source);
     }
 
     if (isStreamExcelTableInput(params)) {
@@ -1227,6 +1494,7 @@ class StreamSheetBuilder {
         },
         formulaValues: this.formulaValues,
         timeZone: this.timeZone,
+        ...(bound ? { tables: { sources, ...this.crossTables } } : {}),
       },
     );
     builder.bindToSheet(this.name, this.hyperlinkBudget);
@@ -1285,6 +1553,7 @@ class StreamSheetBuilder {
       tables,
       charts: [...this.charts],
       pivots: [...this.pivots],
+      ...(this.before !== undefined ? { before: this.before } : {}),
     };
   }
 
@@ -1317,6 +1586,14 @@ export class StreamWorkbookBuilder {
   private readonly textOverflow: TextOverflowPolicy | undefined;
   private readonly timeZone: TimeZone | undefined;
   private readonly properties: WorkbookProperties | undefined;
+  /** Placeholder nonce and keys of the tables other tables read. */
+  private readonly crossTables = {
+    nonce: createCrossTableNonce(),
+    nextKey: (() => {
+      let key = 0;
+      return () => key++;
+    })(),
+  };
 
   constructor(
     private readonly spoolFactory: StreamSpoolFactory,
@@ -1382,6 +1659,8 @@ export class StreamWorkbookBuilder {
       this.noteAuthors,
       this.formulaValues,
       this.timeZone,
+      this.crossTables,
+      setup.before,
     );
     this.sheets.push(builder);
     return builder;
@@ -1414,9 +1693,11 @@ export class StreamWorkbookBuilder {
   }
 
   private async writeWorkbook(targetSink: StreamWorkbookSink) {
-    const finalizedSheets = (await Promise.all(
-      this.sheets.map((sheet) => sheet.finalize()),
-    )) as StreamSheetFinalization[];
+    const finalizedSheets = orderSheetTabs(
+      (await Promise.all(
+        this.sheets.map((sheet) => sheet.finalize()),
+      )) as StreamSheetFinalization[],
+    );
     const workbookSheetDefs: WorkbookSheetEntry[] = [];
     const definedNames: WorkbookDefinedName[] = [];
     const worksheetParts: StreamWorksheetPart[] = [];
@@ -1444,6 +1725,30 @@ export class StreamWorkbookBuilder {
       ...(lookupLists.hasLists() ? [LOOKUP_LIST_SHEET_NAME] : []),
     ]);
     const objects = resolveStreamWorkbookObjects(finalizedSheets, worksheetNames, this.styles);
+    // Tables read by other tables, placed, for the placeholders of the tables that read them.
+    const readsTables = finalizedSheets.some((sheet) =>
+      sheet.tables.some((table) => table.crossTables),
+    );
+    const resolveTables = (() => {
+      if (!readsTables) return (xml: string) => xml;
+      const locations = locateTables(finalizedSheets, worksheetNames);
+      const byKey = new Map<number, StreamTableFinalization>();
+      for (const sheet of finalizedSheets) {
+        for (const table of sheet.tables) {
+          if (table.boundKey !== undefined) byKey.set(table.boundKey, table);
+        }
+      }
+      const nonce = this.crossTables.nonce;
+      const locate = (key: number) => locations.get(byKey.get(key)!)!;
+      // Each table that reads others fills its formulas as its rows are written.
+      const resolveFormula = createCrossTableFormulaResolver(nonce, locate);
+      for (const sheet of finalizedSheets) {
+        for (const table of sheet.tables) {
+          if (table.crossTables) table.resolveTables = resolveFormula;
+        }
+      }
+      return (xml: string) => resolveCrossTableXml(xml, nonce, locate);
+    })();
     const chartsBySheet = objects.charts;
     const pivotParts: StreamWorksheetPart[] = [];
     let pivotCount = 0;
@@ -1580,20 +1885,21 @@ export class StreamWorkbookBuilder {
         positionedTables,
       });
       if (printTitles) definedNames.push(printTitles);
+      const worksheetXml = streamWorksheetXml(
+        sheet,
+        worksheetName,
+        positionedTables,
+        worksheetTableParts,
+        conditionalFormatting,
+        this.styles,
+        drawing?.relId,
+        mergePivotExtras(renderedPivots),
+        this.textOverflow,
+        noteIndex !== undefined,
+      );
       worksheetParts.push({
         path: `xl/worksheets/sheet${worksheetIndex}.xml`,
-        source: streamWorksheetXml(
-          sheet,
-          worksheetName,
-          positionedTables,
-          worksheetTableParts,
-          conditionalFormatting,
-          this.styles,
-          drawing?.relId,
-          mergePivotExtras(renderedPivots),
-          this.textOverflow,
-          noteIndex !== undefined,
-        ),
+        source: worksheetXml,
       });
 
       if (
@@ -1617,7 +1923,7 @@ export class StreamWorkbookBuilder {
       tableParts.push(
         ...worksheetTableParts.map((part) => ({
           path: part.path,
-          source: part.xml,
+          source: resolveTables(part.xml),
         })),
       );
       if (drawing) {
@@ -1864,11 +2170,15 @@ async function* streamWorksheetXml(
         positioned.rowOffset + getStreamReportChrome(positioned.table).bodyRowOffset - 1,
         positioned.columnOffset,
       );
+      const fill = (formula: string | undefined) =>
+        formula !== undefined && positioned.table.resolveTables
+          ? positioned.table.resolveTables(formula, "validation")
+          : formula;
       return {
         ...block,
         ref,
-        formula1: resolveRelativeRefs(block.formula1, ref, positioned.columnOffset),
-        formula2: resolveRelativeRefs(block.formula2, ref, positioned.columnOffset),
+        formula1: fill(resolveRelativeRefs(block.formula1, ref, positioned.columnOffset)),
+        formula2: fill(resolveRelativeRefs(block.formula2, ref, positioned.columnOffset)),
       };
     }),
   );
@@ -2046,6 +2356,15 @@ function appendTableTrailerRows(
       summaryRowIndex +
       1;
     const values = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
+    const written = new Map<string, CellData>();
+    const summaryRowRefs = {
+      row: summaryRowNumber - 1,
+      column: (columnId: string) => {
+        const index = positioned.table.columns.findIndex((candidate) => candidate.id === columnId);
+        return index >= 0 && values.has(columnId) ? positioned.columnOffset + index : undefined;
+      },
+      value: (columnId: string) => written.get(columnId),
+    };
 
     appendCells(
       rowMap,
@@ -2056,36 +2375,44 @@ function appendTableTrailerRows(
           return [];
         }
 
+        const summaryValue = resolveSummaryValue({
+          definition: column.summary?.[summary.summaryIndex]!,
+          value: summary.value,
+          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+          rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
+            ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
+            : undefined,
+          formulaContext: {
+            startRow: positioned.rowOffset + chrome.bodyRowOffset,
+            endRow:
+              positioned.rowOffset +
+              chrome.bodyRowOffset +
+              positioned.table.committedPhysicalRows -
+              1,
+            column: positioned.columnOffset + columnIndex,
+            // Only row-aware summary formulas read this, once per table.
+            get logicalRows() {
+              return (logicalRows ??=
+                positioned.table.logicalRows?.toRanges(
+                  positioned.rowOffset + chrome.bodyRowOffset,
+                  positioned.table.committedLogicalRows,
+                  positioned.table.committedPhysicalRows,
+                ) ?? []);
+            },
+            summaryRow: summaryRowRefs,
+            ...(positioned.table.crossTables ? { tables: positioned.table.crossTables } : {}),
+          },
+        });
+        written.set(column.id, summaryValue as CellData);
+        const resolveTables = positioned.table.resolveTables;
+
         return [
           serializeSummaryCell(
             summaryRowNumber,
             positioned.columnOffset + columnIndex,
-            resolveSummaryValue({
-              definition: column.summary?.[summary.summaryIndex]!,
-              value: summary.value,
-              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-              rangeStats: positioned.table.summaryRangeStatsByColumnId.has(column.id)
-                ? () => positioned.table.summaryRangeStatsByColumnId.get(column.id)!
-                : undefined,
-              formulaContext: {
-                startRow: positioned.rowOffset + chrome.bodyRowOffset,
-                endRow:
-                  positioned.rowOffset +
-                  chrome.bodyRowOffset +
-                  positioned.table.committedPhysicalRows -
-                  1,
-                column: positioned.columnOffset + columnIndex,
-                // Only row-aware summary formulas read this, once per table.
-                get logicalRows() {
-                  return (logicalRows ??=
-                    positioned.table.logicalRows?.toRanges(
-                      positioned.rowOffset + chrome.bodyRowOffset,
-                      positioned.table.committedLogicalRows,
-                      positioned.table.committedPhysicalRows,
-                    ) ?? []);
-                },
-              },
-            }),
+            resolveTables && isPlannedFormulaCell(summaryValue)
+              ? formulaCell(resolveTables(summaryValue.formula), formulaCellResult(summaryValue))
+              : summaryValue,
             getSummaryStyleIndex(positioned.table, summary),
             textOverflow,
           ),
@@ -2454,12 +2781,17 @@ const WORKSHEET_ROW_OR_CELL_REF = /<(row|c) r="([A-Z]*)(\d+)"/g;
  * attribute order and their cells stay in column order, so only the references change. Grouped
  * sub-rows keep their outline attributes.
  */
-function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset: number) {
+function shiftWorksheetRowsXml(
+  content: string,
+  rowOffset: number,
+  columnOffset: number,
+  mapFormula?: (formula: string) => string,
+) {
   if (rowOffset === 0 && columnOffset === 0) {
-    return content;
+    return mapFormula ? shiftFormulaCellsInWorksheetXml(content, 0, 0, mapFormula) : content;
   }
 
-  return shiftFormulaCellsInWorksheetXml(content, rowOffset, columnOffset).replace(
+  return shiftFormulaCellsInWorksheetXml(content, rowOffset, columnOffset, mapFormula).replace(
     WORKSHEET_ROW_OR_CELL_REF,
     (_match, tag: string, column: string, row: string) =>
       tag === "row"
@@ -2469,7 +2801,10 @@ function shiftWorksheetRowsXml(content: string, rowOffset: number, columnOffset:
 }
 
 /** Reads a table's spool as complete rows of XML, already moved to the table's sheet position. */
-async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGenerator<string> {
+async function* readShiftedTableRows(
+  positioned: PositionedStreamTable,
+  mapFormula = positioned.table.resolveTables,
+): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let pendingRows = "";
 
@@ -2482,6 +2817,7 @@ async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGe
       split.completeContent,
       positioned.rowOffset,
       positioned.columnOffset,
+      mapFormula,
     );
   }
 
@@ -2493,6 +2829,7 @@ async function* readShiftedTableRows(positioned: PositionedStreamTable): AsyncGe
       split.completeContent,
       positioned.rowOffset,
       positioned.columnOffset,
+      mapFormula,
     );
   }
 

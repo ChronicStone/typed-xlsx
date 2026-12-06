@@ -85,6 +85,30 @@ const kitchenSinkNativeExcelTableSchema = createExcelSchema<{
   })
   .build();
 
+/** Totals per customer, read from the native Excel table with COUNTIF and SUMIF. */
+const kitchenSinkCustomerTotalsSchema = createExcelSchema<{ customerName: string }>()
+  .uses({
+    orders: {
+      schema: kitchenSinkNativeExcelTableSchema,
+      select: { include: ["customerName", "lineTotal"] },
+    },
+  })
+  .column("customerName", { header: "Customer", accessor: "customerName", minWidth: 18 })
+  .column("orders", {
+    header: "Orders",
+    formula: ({ refs, tables }) =>
+      tables.orders.column("customerName").countIf(refs.column("customerName")),
+  })
+  .column("revenue", {
+    header: "Revenue",
+    style: { numFmt: '"$"#,##0.00' },
+    formula: ({ refs, tables }) =>
+      tables.orders
+        .column("lineTotal")
+        .sumIf({ where: "customerName", is: refs.column("customerName") }),
+  })
+  .build();
+
 function buildKitchenSinkBufferedWorkbook() {
   const workbook = createWorkbook({
     protection: {
@@ -333,6 +357,13 @@ function buildKitchenSinkBufferedWorkbook() {
       schema: kitchenSinkNativeExcelTableSchema,
       style: "TableStyleMedium2",
       totalsRow: true,
+    })
+    .table("customer-totals", {
+      schema: kitchenSinkCustomerTotalsSchema,
+      rows: [...new Set(nativeExcelTableRows.map((row) => row.customerName))].map(
+        (customerName) => ({ customerName }),
+      ),
+      tables: ({ refs }) => ({ orders: refs.table("native-orders") }),
     });
 
   workbook

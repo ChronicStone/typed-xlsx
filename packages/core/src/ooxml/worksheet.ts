@@ -60,7 +60,7 @@ import {
   type PositionedTable,
 } from "../workbook/internal/layout";
 import { buildReportChrome, shiftFormulaA1Refs } from "../workbook/internal/report-chrome";
-import { formulaCell, formulaCellResult, isFormulaCell } from "../cell-data";
+import { formulaCell, formulaCellResult, isFormulaCell, type CellData } from "../cell-data";
 import {
   createFormulaRangeStats,
   stepFormulaRangeStats,
@@ -89,6 +89,8 @@ export function serializeWorksheet(
   textOverflow?: TextOverflowPolicy,
   noteAuthors: NoteAuthors = createNoteAuthors(),
   sparklines?: BufferedFeatures["sparklines"],
+  /** Fills the placeholders of formulas that read report tables (cross-table formulas). */
+  resolveTables: (formula: string, limit?: "validation") => string = (formula) => formula,
 ) {
   const rowMap = new WorksheetRowMap();
   const rowHeights = new Map<number, number>();
@@ -115,6 +117,7 @@ export function serializeWorksheet(
       positioned.table.dataValidations,
       positioned.columnOffset,
       positioned.rowOffset + getReportChrome(positioned.table).bodyRowOffset - 1,
+      positioned.table.crossTables ? resolveTables : undefined,
     ),
   );
   const hyperlinks = positionedTables.flatMap((positioned) =>
@@ -192,6 +195,7 @@ export function serializeWorksheet(
       styles,
       conditionalFormatting,
       textOverflow,
+      positioned.table.crossTables ? resolveTables : undefined,
     );
     if (chrome.titleMerge) {
       merges.push({
@@ -411,6 +415,7 @@ function writeTableIntoRowMap(
   styles: StylesCollector,
   conditionalFormatting: BufferedTablePlan<any>["conditionalFormatting"],
   textOverflow: TextOverflowPolicy | undefined,
+  resolveTables: ((formula: string) => string) | undefined,
 ) {
   const { table, rowOffset, columnOffset } = positioned;
   const reportChrome = getReportChrome(table);
@@ -533,10 +538,13 @@ function writeTableIntoRowMap(
           columnOffset + columnIndex,
           isFormulaCell(cell.value)
             ? formulaCell(
-                shiftFormulaA1Refs(
-                  cell.value.formula,
-                  rowOffset + reportChrome.bodyRowOffset - 1,
-                  columnOffset,
+                withTables(
+                  resolveTables,
+                  shiftFormulaA1Refs(
+                    cell.value.formula,
+                    rowOffset + reportChrome.bodyRowOffset - 1,
+                    columnOffset,
+                  ),
                 ),
                 formulaCellResult(cell.value),
               )
@@ -575,6 +583,15 @@ function writeTableIntoRowMap(
       rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length + summaryRowIndex;
     raiseRowHeight(rowHeights, worksheetRowIndex, getDefaultRowHeight());
     const summariesByColumn = new Map(summaryRow.map((summary) => [summary.columnId, summary]));
+    const writtenSummaries = new Map<string, CellData>();
+    const summaryRowRefs = {
+      row: worksheetRowIndex,
+      column: (columnId: string) => {
+        const index = table.planner.columns.findIndex((candidate) => candidate.id === columnId);
+        return index >= 0 && summariesByColumn.has(columnId) ? columnOffset + index : undefined;
+      },
+      value: (columnId: string) => writtenSummaries.get(columnId),
+    };
     writeCells(
       rowMap,
       worksheetRowIndex,
@@ -584,35 +601,42 @@ function writeTableIntoRowMap(
           return [];
         }
 
+        const summaryValue = resolveSummaryValue({
+          definition: column.summary?.[summary.summaryIndex]!,
+          value: summary.value,
+          owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
+          rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
+          formulaContext: {
+            startRow: rowOffset + reportChrome.bodyRowOffset,
+            endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
+            column: columnOffset + columnIndex,
+            logicalRows: table.planner.rows
+              .filter(
+                (row, index, rows) =>
+                  index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex,
+              )
+              .map((row) => ({
+                startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
+                endRow:
+                  rowOffset +
+                  reportChrome.bodyRowOffset +
+                  row.logicalRowStartIndex +
+                  row.logicalRowHeight -
+                  1,
+              })),
+            summaryRow: summaryRowRefs,
+            ...(table.crossTables ? { tables: table.crossTables } : {}),
+          },
+        });
+        writtenSummaries.set(column.id, summaryValue as CellData);
+
         return [
           serializeCell(
             worksheetRowIndex,
             columnOffset + columnIndex,
-            resolveSummaryValue({
-              definition: column.summary?.[summary.summaryIndex]!,
-              value: summary.value,
-              owner: { columnId: column.id, summaryIndex: summary.summaryIndex },
-              rangeStats: table.storeFormulaValues ? columnRangeStats(columnIndex) : undefined,
-              formulaContext: {
-                startRow: rowOffset + reportChrome.bodyRowOffset,
-                endRow: rowOffset + reportChrome.bodyRowOffset + table.planner.rows.length - 1,
-                column: columnOffset + columnIndex,
-                logicalRows: table.planner.rows
-                  .filter(
-                    (row, index, rows) =>
-                      index === 0 || rows[index - 1]?.logicalRowIndex !== row.logicalRowIndex,
-                  )
-                  .map((row) => ({
-                    startRow: rowOffset + reportChrome.bodyRowOffset + row.logicalRowStartIndex,
-                    endRow:
-                      rowOffset +
-                      reportChrome.bodyRowOffset +
-                      row.logicalRowStartIndex +
-                      row.logicalRowHeight -
-                      1,
-                  })),
-              },
-            }),
+            resolveTables && isFormulaCell(summaryValue)
+              ? formulaCell(resolveTables(summaryValue.formula), formulaCellResult(summaryValue))
+              : summaryValue,
             sharedStrings,
             summary.unstyled
               ? undefined
@@ -801,6 +825,7 @@ function buildPositionedDataValidations(
   blocks: BufferedTablePlan<any>["dataValidations"] | undefined,
   columnOffset: number,
   rowOffset: number,
+  resolveTables?: (formula: string, limit?: "validation") => string,
 ) {
   if (!blocks || blocks.length === 0) {
     return [];
@@ -811,10 +836,29 @@ function buildPositionedDataValidations(
     return {
       ...block,
       ref,
-      formula1: resolveRelativeRefs(block.formula1, ref, columnOffset),
-      formula2: resolveRelativeRefs(block.formula2, ref, columnOffset),
+      formula1: withTables(
+        resolveTables,
+        resolveRelativeRefs(block.formula1, ref, columnOffset),
+        "validation",
+      ),
+      formula2: withTables(
+        resolveTables,
+        resolveRelativeRefs(block.formula2, ref, columnOffset),
+        "validation",
+      ),
     };
   });
+}
+
+/** `formula` with its cross-table placeholders filled, when the table reads other tables. */
+function withTables<TFormula extends string | undefined>(
+  resolveTables: ((formula: string, limit?: "validation") => string) | undefined,
+  formula: TFormula,
+  limit?: "validation",
+): TFormula {
+  return (
+    resolveTables && formula !== undefined ? resolveTables(formula, limit) : formula
+  ) as TFormula;
 }
 
 /**

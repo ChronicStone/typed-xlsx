@@ -11,6 +11,8 @@ import {
 } from "../workbook/internal/limits";
 import type { ResolvedValidationMessage } from "../text";
 import type { ResolvedValidationRule, ValidationOperator, ValidationType } from "./types";
+import type { FormulaTableResolver } from "../workbook/internal/cross-table";
+import { requireTables } from "../planner/formula-serialize";
 
 export interface WorksheetDataValidation {
   ref: string;
@@ -22,6 +24,7 @@ export interface WorksheetDataValidation {
   showDropDown?: boolean;
   prompt?: ResolvedValidationMessage;
   error?: ResolvedValidationMessage;
+  errorStyle?: "warning" | "information";
   /** List values written to the workbook's lookup sheet; `formula1` is set when it is written. */
   lookupList?: ReadonlyArray<string | number>;
 }
@@ -32,6 +35,8 @@ export function buildWorksheetDataValidations<T extends object>(params: {
   rowEnd: number;
   columnOffset: number;
   mode: "report" | "excel-table";
+  /** The tables the schema reads (`.uses()`), for lists and rules over them. */
+  tables?: FormulaTableResolver;
 }) {
   if (params.rowEnd < params.rowStart) {
     return [] as WorksheetDataValidation[];
@@ -57,12 +62,16 @@ export function buildWorksheetDataValidations<T extends object>(params: {
       formula1: lookupList
         ? undefined
         : serializeValidationFormula(
-            validation.type === "list" ? validation.source : validation.formula1,
+            validation.type === "list"
+              ? (validation.source ?? validation.formula1)
+              : validation.formula1,
             params.columns,
             columnIndex,
             params.mode,
             params.columnOffset,
             validation.type,
+            params.tables,
+            column.id,
           ),
       formula2: serializeValidationFormula(
         validation.formula2,
@@ -71,6 +80,8 @@ export function buildWorksheetDataValidations<T extends object>(params: {
         params.mode,
         params.columnOffset,
         validation.type,
+        params.tables,
+        column.id,
       ),
     };
     for (const formula of [formulas.formula1, formulas.formula2]) {
@@ -94,6 +105,9 @@ export function buildWorksheetDataValidations<T extends object>(params: {
         showDropDown: validation.showDropDown,
         prompt: validation.prompt,
         error: validation.error,
+        ...(validation.errorStyle && validation.errorStyle !== "stop"
+          ? { errorStyle: validation.errorStyle }
+          : {}),
       },
     ];
   });
@@ -117,11 +131,40 @@ function serializeValidationFormula<T extends object>(
   mode: "report" | "excel-table",
   columnOffset: number,
   validationType?: ValidationType,
+  tables?: FormulaTableResolver,
+  columnId?: string,
 ) {
   if (value === undefined) {
     return undefined;
   }
 
+  try {
+    return serializeValidationValue(
+      value,
+      columns,
+      targetColumnIndex,
+      mode,
+      columnOffset,
+      validationType,
+      tables,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "CrossTableError") {
+      throw new Error(`Validation of column '${columnId}': ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+function serializeValidationValue<T extends object>(
+  value: string | number | Date | ReadonlyArray<string | number> | FormulaExpr<string, string>,
+  columns: ResolvedColumn<T>[],
+  targetColumnIndex: number,
+  mode: "report" | "excel-table",
+  columnOffset: number,
+  validationType: ValidationType | undefined,
+  tables: FormulaTableResolver | undefined,
+) {
   if (isList(value)) {
     if (validationType !== "list") {
       return undefined;
@@ -142,7 +185,7 @@ function serializeValidationFormula<T extends object>(
     return String(value);
   }
 
-  return serializeValidationExpr(value, columns, targetColumnIndex, mode, columnOffset);
+  return serializeValidationExpr(value, columns, targetColumnIndex, mode, columnOffset, tables);
 }
 
 function serializeValidationExpr<T extends object>(
@@ -151,6 +194,7 @@ function serializeValidationExpr<T extends object>(
   targetColumnIndex: number,
   mode: "report" | "excel-table",
   columnOffset: number,
+  tables?: FormulaTableResolver,
 ): string {
   if (expr.kind === "literal") {
     if (typeof expr.value === "string") {
@@ -183,15 +227,38 @@ function serializeValidationExpr<T extends object>(
     throw new Error(`Unsupported validation expression kind '${expr.kind}'.`);
   }
 
+  if (expr.kind === "table-range") {
+    // An empty report table has no range: the list offers nothing.
+    if (requireTables(tables).emptyCall("LIST", [expr]) !== undefined) return '" "';
+    // Data validation takes no structured reference: an Excel table is read as an A1 range too.
+    return requireTables(tables).range(expr, true);
+  }
+
   if (expr.kind === "function") {
-    return `${expr.name}(${expr.args.map((arg) => serializeValidationExpr(arg, columns, targetColumnIndex, mode, columnOffset)).join(",")})`;
+    const empty = tables?.emptyCall(expr.name, expr.args);
+    if (empty !== undefined) return empty;
+    return `${expr.name}(${expr.args.map((arg) => serializeValidationExpr(arg, columns, targetColumnIndex, mode, columnOffset, tables)).join(",")})`;
   }
 
   if (expr.kind !== "binary") {
     throw new Error("Unsupported validation expression kind.");
   }
 
-  const left = serializeValidationExpr(expr.left, columns, targetColumnIndex, mode, columnOffset);
-  const right = serializeValidationExpr(expr.right, columns, targetColumnIndex, mode, columnOffset);
+  const left = serializeValidationExpr(
+    expr.left,
+    columns,
+    targetColumnIndex,
+    mode,
+    columnOffset,
+    tables,
+  );
+  const right = serializeValidationExpr(
+    expr.right,
+    columns,
+    targetColumnIndex,
+    mode,
+    columnOffset,
+    tables,
+  );
   return `(${left}${expr.op}${right})`;
 }
