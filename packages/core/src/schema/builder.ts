@@ -415,6 +415,14 @@ type WithColumnValue<TColumnValues, TId extends string, TValue> = TColumnValues 
 
 type EmptyColumnValues = Record<never, never>;
 
+/**
+ * Where a column is shown, relative to a column, group or dynamic block declared before it at the
+ * same level. It is still declared, and computed, after the columns its formula reads.
+ */
+export type ColumnPlacement<TId extends string = string> =
+  | { before: TId; after?: never }
+  | { after: TId; before?: never };
+
 export interface ColumnDefinition<
   T extends object,
   TContext extends SchemaContext = SchemaContext,
@@ -474,6 +482,12 @@ export interface ColumnDefinition<
    * and pivots read them, and the reader can unhide it.
    */
   hidden?: boolean;
+  /**
+   * Shows the column before or after a column, group or dynamic block declared earlier at the same
+   * level, such as a total placed before the columns it adds up. Formulas still read columns
+   * declared before this one; their references point at the final positions.
+   */
+  place?: ColumnPlacement<TPrevColumnId | TGroupId | TDynamicId | (string & {})>;
 }
 
 type AccessorColumnInput<
@@ -1484,6 +1498,34 @@ type NumericVisualCheck<TDef, TValue> = TDef extends { dataBar: unknown } | { co
         }
   : unknown;
 
+/**
+ * `place` names a column, group or dynamic block declared before this column. An unknown id gets a
+ * message on the key, listing the ids declared so far.
+ */
+type PlaceCheck<TDef, TIds extends string> = TDef extends { place: infer TPlace }
+  ? TPlace extends { before: infer TTarget extends string }
+    ? PlaceTargetCheck<TTarget, TIds, "before">
+    : TPlace extends { after: infer TTarget extends string }
+      ? PlaceTargetCheck<TTarget, TIds, "after">
+      : unknown
+  : unknown;
+
+type PlaceTargetCheck<
+  TTarget extends string,
+  TIds extends string,
+  TSide extends string,
+> = string extends TTarget
+  ? unknown
+  : [TTarget] extends [TIds]
+    ? unknown
+    : {
+        place: {
+          [
+            K in TSide
+          ]: ErrorMessage<`'${TTarget}' is not a column, group or dynamic block declared before this column. Declared: ${JoinUnion<TIds>}`>;
+        };
+      };
+
 /** Value a column writes into its cells, by column kind. */
 type ColumnValueOf<
   T extends object,
@@ -2108,6 +2150,23 @@ abstract class BaseSchemaBuilder<
     this.ids.add(id);
   }
 
+  /** A placement names an id declared before the column at the same level. */
+  protected assertPlacement(id: string, place: ColumnPlacement | undefined) {
+    if (place === undefined) return;
+    const target = place.before ?? place.after;
+    const side = place.before !== undefined ? "before" : "after";
+    if (typeof target !== "string" || (place.before !== undefined && place.after !== undefined)) {
+      throw new Error(
+        `Column '${id}': place takes either { before: id } or { after: id }, with the id of a column, group or dynamic block.`,
+      );
+    }
+    if (!this.ids.has(target)) {
+      throw new Error(
+        `Column '${id}' is placed ${side} '${target}', which is not declared before it at the same level. A column can be placed next to a column, group or dynamic block declared earlier in the same group (or at the top level, for a top-level column).`,
+      );
+    }
+  }
+
   protected addColumnNode(node: SchemaNode<T, TSchemaContext>) {
     this.nodes.push(node);
   }
@@ -2464,7 +2523,8 @@ export class SchemaBuilder<
           TResult
         >
       > &
-      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>> &
+      PlaceCheck<TDef, TColumnId | TGroupId | TDynamicId>,
   ): SchemaBuilder<
     T,
     TColumnId | TId,
@@ -2479,6 +2539,7 @@ export class SchemaBuilder<
     >
   >;
   column(id: string, definition: object): unknown {
+    this.assertPlacement(id, (definition as { place?: ColumnPlacement }).place);
     this.ensureIdAvailable(id);
     this.addColumnNode(normalizeColumnDefinition(id, definition as any));
     return this;
@@ -2736,7 +2797,8 @@ export class ExcelTableSchemaBuilder<
           TResult
         >
       > &
-      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>>,
+      NumericVisualCheck<TDef, CheckedCellValue<T, TDef>> &
+      PlaceCheck<TDef, TColumnId | TGroupId | TDynamicId>,
   ): ExcelTableSchemaBuilder<
     T,
     TColumnId | TId,
@@ -2751,6 +2813,7 @@ export class ExcelTableSchemaBuilder<
     >
   >;
   column(id: string, definition: object): unknown {
+    this.assertPlacement(id, (definition as { place?: ColumnPlacement }).place);
     this.ensureIdAvailable(id);
     this.addColumnNode(normalizeColumnDefinition(id, definition as any));
     return this;

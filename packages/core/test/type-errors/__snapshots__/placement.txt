@@ -1,0 +1,8 @@
+line 30 at before: "q2" },
+Type '"q2"' is not assignable to type '"'q2' is not a column, group or dynamic block declared before this column. Declared: account​"'.
+
+line 39 at after: "acount" },
+Type '"acount"' is not assignable to type '"'acount' is not a column, group or dynamic block declared before this column. Declared: account, q1​"'.
+
+line 47 at after: "account" },
+Type 'string' is not assignable to type 'undefined'.

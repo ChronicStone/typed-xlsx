@@ -46,6 +46,7 @@
 | `condition`                                  | `({ ctx }) => boolean`                                            | include the column for this export                                         |
 | `hidden`                                     | `boolean`                                                         | write the column, hidden in Excel (also `.group(id, { hidden: true }, …)`) |
 | `timeZone`                                   | `"utc" \| "local" \| IANA name`                                   | how `Date` values are written; overrides the workbook's                    |
+| `place`                                      | `{ before: id } \| { after: id }`                                 | show the column next to an earlier column, group or dynamic block          |
 | `type`                                       | `"badge" \| "checkbox" \| "hyperlink" \| "sparkline" \| "image"`  | a cell type, with its own options                                          |
 
 A column has an `accessor` or a `formula`, not both. Options that don't fit the column kind are type errors.

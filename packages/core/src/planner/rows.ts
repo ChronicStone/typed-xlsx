@@ -93,6 +93,8 @@ export interface ResolvedColumn<T extends object> extends Omit<
   validation?: ResolvedValidationRule<string, string>;
   /** Set when the column's Date values are written in a zone other than UTC. */
   wallClock?: WallClock;
+  /** Position of the column in declaration order, which formulas are computed in. */
+  declarationIndex?: number;
   /** The schema's `.rows({ style })`, which the column's own style wins over. */
   rowStyle?: NonNullable<ResolvedSchemaRows<T, any>["style"]>;
 }
@@ -594,14 +596,23 @@ export function resolveColumns<T extends object>(
     return false;
   }
 
+  let declared = 0;
+
   function visitNodes(
     nodes: SchemaNode<T, any>[],
     groupPath: Array<{ id: string; headerLabel: string }>,
     dynamicPath: string[],
     ancestorIncluded: boolean,
     ancestorHidden = false,
+    out: ResolvedColumn<T>[] = columns,
   ) {
+    // Nodes are visited in declaration order, so formulas are computed after what they read, and
+    // their columns are laid out in display order once the level is done.
+    const displayOrder = placedNodeOrder(nodes);
+    const segments = displayOrder ? new Map<SchemaNode<T, any>, ResolvedColumn<T>[]>() : undefined;
     for (const node of nodes) {
+      const target = segments ? [] : out;
+      segments?.set(node, target);
       if (exclude?.has(node.id)) {
         continue;
       }
@@ -626,8 +637,9 @@ export function resolveColumns<T extends object>(
             ? { label: resolveLazyText(node.totalsRow.label, textContext) ?? "" }
             : node.totalsRow;
 
-        columns.push({
+        target.push({
           ...node,
+          declarationIndex: declared++,
           dynamicPath: [...dynamicPath],
           groupId: groupPath[groupPath.length - 1]?.id,
           groupPath: [...groupPath],
@@ -656,6 +668,7 @@ export function resolveColumns<T extends object>(
           dynamicPath,
           ancestorIncluded || (include?.has(node.id) ?? false),
           ancestorHidden || node.hidden === true,
+          target,
         );
         continue;
       }
@@ -678,13 +691,91 @@ export function resolveColumns<T extends object>(
           [...dynamicPath, node.id],
           ancestorIncluded || (include?.has(node.id) ?? false),
           ancestorHidden,
+          target,
         );
       }
+    }
+
+    if (displayOrder) {
+      for (const node of displayOrder) out.push(...segments!.get(node)!);
     }
   }
 
   visitNodes(schema.columns as SchemaNode<T, any>[], [], [], false);
   return columns;
+}
+
+const placedNodeOrders = new WeakMap<object, SchemaNode<any, any>[] | null>();
+
+/**
+ * A level's nodes in display order, when a column there has `place`; else null. Columns placed
+ * against the same target keep their declaration order.
+ */
+function placedNodeOrder<T extends object>(
+  nodes: SchemaNode<T, any>[],
+): SchemaNode<T, any>[] | null {
+  let order = placedNodeOrders.get(nodes);
+  if (order !== undefined) return order as SchemaNode<T, any>[] | null;
+  order = null;
+  if (nodes.some((node) => isColumnNode(node) && node.place)) {
+    order = [];
+    const lastPlacedAfter = new Map<string, SchemaNode<T, any>>();
+    for (const node of nodes) {
+      const place = isColumnNode(node) ? node.place : undefined;
+      const targetId = place?.before ?? place?.after;
+      const anchor =
+        place?.after !== undefined
+          ? (lastPlacedAfter.get(place.after) ?? order.find((item) => item.id === targetId))
+          : order.find((item) => item.id === targetId);
+      if (!place || !anchor) {
+        order.push(node);
+        continue;
+      }
+      const index = order.indexOf(anchor);
+      if (place.before !== undefined) {
+        order.splice(index, 0, node);
+      } else {
+        order.splice(index + 1, 0, node);
+        lastPlacedAfter.set(place.after!, node);
+      }
+    }
+  }
+  placedNodeOrders.set(nodes, order);
+  return order;
+}
+
+/**
+ * Column indexes in the order their values are computed: declaration order, which differs from
+ * display order once a column is placed. Null when they are the same.
+ */
+const evaluationOrders = new WeakMap<object, number[] | null>();
+
+export function columnEvaluationOrder(columns: readonly ResolvedColumn<any>[]): number[] | null {
+  let order = evaluationOrders.get(columns);
+  if (order !== undefined) return order;
+  order = null;
+  for (let index = 1; index < columns.length; index += 1) {
+    if ((columns[index]!.declarationIndex ?? 0) < (columns[index - 1]!.declarationIndex ?? 0)) {
+      order = columns
+        .map((_, columnIndex) => columnIndex)
+        .sort((a, b) => (columns[a]!.declarationIndex ?? 0) - (columns[b]!.declarationIndex ?? 0));
+      break;
+    }
+  }
+  evaluationOrders.set(columns, order);
+  return order;
+}
+
+/** `columns.map(fn)`, calling `fn` in evaluation order. */
+export function mapColumnsInEvaluationOrder<T extends object, TResult>(
+  columns: ResolvedColumn<T>[],
+  fn: (column: ResolvedColumn<T>, columnIndex: number) => TResult,
+): TResult[] {
+  const order = columnEvaluationOrder(columns);
+  if (!order) return columns.map(fn);
+  const results = new Array<TResult>(columns.length);
+  for (const columnIndex of order) results[columnIndex] = fn(columns[columnIndex]!, columnIndex);
+  return results;
 }
 
 export function createPlannerStats(
@@ -892,7 +983,7 @@ export function planRows<T extends object>(
       ));
     const seriesModeByColumnId = new Map<string, RowSeriesMode>();
     const valuesByColumnId = new Map<string, CellData[]>();
-    const expandedCells = columns.map((column, columnIndex) => {
+    const expandedCells = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
       if (!column.formula) {
         const values = rawCells[columnIndex]!.values;
         const seriesMode = values.length > 1 || column.sparkline ? "expanded" : "scalar";

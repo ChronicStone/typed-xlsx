@@ -35,6 +35,8 @@ export const territoryPerformanceSchema = createExcelSchema<TerritoryRow, { regi
     formula: ({ refs, fx }) => fx.sum(refs.dynamic("regions")),
     style: { numFmt: '"$"#,##0', alignment: { horizontal: "right" }, font: { bold: true } },
     totalsRow: { function: "sum" },
+    // Declared after the regions it adds up, shown before them.
+    place: { before: "regions" },
   })
   .column("regionalAverage", {
     header: "Regional Avg",

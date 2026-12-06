@@ -787,6 +787,8 @@ export const kitchenSinkFormulaColumnSchema = createExcelSchema<{
     formula: ({ refs, fx }) => fx.upper(fx.left(fx.trim(refs.column("customerName")), 3)),
     width: 8,
     headerStyle,
+    // Declared after the formulas, shown next to the customer it abbreviates.
+    place: { after: "customerName" },
   })
   .column("netPerSeat", {
     header: "Net / Seat",

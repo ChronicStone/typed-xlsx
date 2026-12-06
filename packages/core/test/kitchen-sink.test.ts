@@ -85,19 +85,20 @@ describe("kitchen sink examples", () => {
     expect(sparklineGallerySheet).toContain('type="stacked"');
     expect(formulaColumnsSheet).toContain("<conditionalFormatting");
     // The sheet has a title, so data starts on row 3 and the totals row (7) stays unformatted.
-    expect(formulaColumnsSheet).toContain('sqref="H3:H6"');
-    expect(formulaColumnsSheet).toContain("($H3&lt;1000)");
-    expect(formulaColumnsSheet).toContain("AND(($H3&gt;=5000),(G3&gt;=0.85))");
+    expect(formulaColumnsSheet).toContain('sqref="I3:I6"');
+    expect(formulaColumnsSheet).toContain("($I3&lt;1000)");
+    expect(formulaColumnsSheet).toContain("AND(($I3&gt;=5000),(H3&gt;=0.85))");
     // Typed fx helpers, a range criteria count and fx.call in summaries.
-    expect(formulaColumnsSheet).toContain("<f>UPPER(LEFT(TRIM(A3),3))</f>");
-    expect(formulaColumnsSheet).toContain("<f>IFERROR(ROUNDUP((H3/E3),2),0)</f>");
-    expect(formulaColumnsSheet).toContain("<f>COUNTIF(J3:J6,&quot;REVIEW&quot;)</f>");
+    // accountCode is declared last and placed after the customer, in column B.
+    expect(formulaColumnsSheet).toMatch(/<c r="B3"[^>]*><f>UPPER\(LEFT\(TRIM\(A3\),3\)\)<\/f>/);
+    expect(formulaColumnsSheet).toContain("<f>IFERROR(ROUNDUP((I3/F3),2),0)</f>");
+    expect(formulaColumnsSheet).toContain("<f>COUNTIF(K3:K6,&quot;REVIEW&quot;)</f>");
     expect(formulaColumnsSheet).toContain("<f>MEDIAN(L3:L6)</f>");
     // rows(): one rule over the whole body, the column fixed and the row relative.
     expect(formulaColumnsSheet).toContain(
       '<conditionalFormatting sqref="A3:L6"><cfRule type="expression" dxfId=',
     );
-    expect(formulaColumnsSheet).toContain("<formula>($J3=&quot;REVIEW&quot;)</formula>");
+    expect(formulaColumnsSheet).toContain("<formula>($K3=&quot;REVIEW&quot;)</formula>");
     // Four conditional formats; the pivot styles add theirs after them.
     expect(Number(/<dxfs count="(\d+)"/.exec(styles)?.[1])).toBeGreaterThanOrEqual(4);
     expect(styles).toContain("FFFEE2E2");
