@@ -21,6 +21,9 @@ const createDocsSchema = () =>
         }),
       )
       .optional(),
+    /** false for a page with nothing to draw; scripts/check-docs-visuals.ts then needs visualReason */
+    visual: z.boolean().optional(),
+    visualReason: z.string().optional(),
   });
 
 let collections: Record<string, DefinedCollection>;

@@ -192,3 +192,8 @@ html:not(:has(.bp)) body {
 .docs-shell th {
   border-color: var(--ui-border) !important;
 }
+
+/* long inline code in prose breaks onto the next line instead of widening the page on a phone */
+.docs-shell :where(p, li, blockquote) > code {
+  overflow-wrap: anywhere;
+}
