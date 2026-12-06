@@ -18,7 +18,7 @@
     },
     {
       "source": "/formulas/summary-formulas",
-      "destination": "/columns/summary-rows",
+      "destination": "/reports/summary-rows",
       "permanent": true
     },
     {
@@ -74,6 +74,81 @@
     {
       "source": "/file-builder/build-excel-file",
       "destination": "/workbook/building-workbooks",
+      "permanent": true
+    },
+    {
+      "source": "/columns/badges-and-checkboxes",
+      "destination": "/cell-types/badges-and-checkboxes",
+      "permanent": true
+    },
+    {
+      "source": "/columns/hyperlinks",
+      "destination": "/cell-types/hyperlinks",
+      "permanent": true
+    },
+    {
+      "source": "/columns/images",
+      "destination": "/cell-types/images",
+      "permanent": true
+    },
+    {
+      "source": "/columns/sparklines",
+      "destination": "/cell-types/sparklines",
+      "permanent": true
+    },
+    {
+      "source": "/columns/notes",
+      "destination": "/cell-types/notes",
+      "permanent": true
+    },
+    {
+      "source": "/columns/rich-text",
+      "destination": "/cell-types/rich-text",
+      "permanent": true
+    },
+    {
+      "source": "/columns/summary-rows",
+      "destination": "/reports/summary-rows",
+      "permanent": true
+    },
+    {
+      "source": "/charts/pivot-tables",
+      "destination": "/pivots/overview",
+      "permanent": true
+    },
+    {
+      "source": "/workbook/web-frameworks",
+      "destination": "/recipes/web-frameworks",
+      "permanent": true
+    },
+    {
+      "source": "/streaming/stream-examples",
+      "destination": "/recipes/streaming-pipelines",
+      "permanent": true
+    },
+    {
+      "source": "/performance/benchmarks",
+      "destination": "/streaming/benchmarks",
+      "permanent": true
+    },
+    {
+      "source": "/performance/large-exports",
+      "destination": "/streaming/memory-tuning",
+      "permanent": true
+    },
+    {
+      "source": "/migration/v0-to-v1",
+      "destination": "/migration/older-versions#v0-to-v1",
+      "permanent": true
+    },
+    {
+      "source": "/migration/v1-to-v2",
+      "destination": "/migration/older-versions#v1-to-v2",
+      "permanent": true
+    },
+    {
+      "source": "/migration/v2-to-typed-xlsx",
+      "destination": "/migration/older-versions#v2-to-typed-xlsx",
       "permanent": true
     }
   ],

@@ -35,7 +35,7 @@ export default defineNuxtConfig({
   // Keep in sync with the `redirects` in the root vercel.json, which serves them as real 301s in production.
   routeRules: {
     "/formulas/row-model": { redirect: { to: "/core-concepts/row-model", statusCode: 301 } },
-    "/formulas/summary-formulas": { redirect: { to: "/columns/summary-rows", statusCode: 301 } },
+    "/formulas/summary-formulas": { redirect: { to: "/reports/summary-rows", statusCode: 301 } },
     "/getting-started/key-benefits-and-why": {
       redirect: { to: "/getting-started/introduction", statusCode: 301 },
     },
@@ -66,6 +66,32 @@ export default defineNuxtConfig({
     },
     "/file-builder/build-excel-file": {
       redirect: { to: "/workbook/building-workbooks", statusCode: 301 },
+    },
+    // 6.0 docs restructure
+    "/columns/badges-and-checkboxes": {
+      redirect: { to: "/cell-types/badges-and-checkboxes", statusCode: 301 },
+    },
+    "/columns/hyperlinks": { redirect: { to: "/cell-types/hyperlinks", statusCode: 301 } },
+    "/columns/images": { redirect: { to: "/cell-types/images", statusCode: 301 } },
+    "/columns/sparklines": { redirect: { to: "/cell-types/sparklines", statusCode: 301 } },
+    "/columns/notes": { redirect: { to: "/cell-types/notes", statusCode: 301 } },
+    "/columns/rich-text": { redirect: { to: "/cell-types/rich-text", statusCode: 301 } },
+    "/columns/summary-rows": { redirect: { to: "/reports/summary-rows", statusCode: 301 } },
+    "/charts/pivot-tables": { redirect: { to: "/pivots/overview", statusCode: 301 } },
+    "/workbook/web-frameworks": { redirect: { to: "/recipes/web-frameworks", statusCode: 301 } },
+    "/streaming/stream-examples": {
+      redirect: { to: "/recipes/streaming-pipelines", statusCode: 301 },
+    },
+    "/performance/benchmarks": { redirect: { to: "/streaming/benchmarks", statusCode: 301 } },
+    "/performance/large-exports": { redirect: { to: "/streaming/memory-tuning", statusCode: 301 } },
+    "/migration/v0-to-v1": {
+      redirect: { to: "/migration/older-versions#v0-to-v1", statusCode: 301 },
+    },
+    "/migration/v1-to-v2": {
+      redirect: { to: "/migration/older-versions#v1-to-v2", statusCode: 301 },
+    },
+    "/migration/v2-to-typed-xlsx": {
+      redirect: { to: "/migration/older-versions#v2-to-typed-xlsx", statusCode: 301 },
     },
   },
 });
