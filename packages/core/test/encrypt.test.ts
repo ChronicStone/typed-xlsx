@@ -278,6 +278,18 @@ describe("encryptWorkbook", () => {
       "Uint8Array",
     );
   });
+
+  it("explains a Promise source and counts an emoji password in UTF-16 code units", async () => {
+    // toUint8Array() is async in 6.0: passing it without await is the likely mistake.
+    await expect(
+      encryptWorkbook(workbook().toUint8Array() as never, { password: "pw" }),
+    ).rejects.toThrow("encryptWorkbook(await workbook.toUint8Array(), { password })");
+    await expect(
+      encryptWorkbook(new Uint8Array(4), { password: "🔒".repeat(128) }),
+    ).rejects.toThrow(
+      "the password has 256 UTF-16 code units (an emoji counts as 2); Excel accepts at most 255.",
+    );
+  });
 });
 
 describe("compound file writer", () => {

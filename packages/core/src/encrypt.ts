@@ -7,7 +7,9 @@ export type EncryptWorkbookSource = Uint8Array | ArrayBuffer | Blob | ReadableSt
 
 export interface EncryptWorkbookOptions {
   /**
-   * The password Excel asks for when the file is opened: 1 to 255 characters, as Excel allows.
+   * The password Excel asks for when the file is opened: 1 to 255 characters, as Excel allows,
+   * counted in UTF-16 code units (an emoji counts as 2). It is used as given, without Unicode
+   * normalization: "é" typed as one character or as "e" and an accent are different passwords.
    * There is no way to recover a file whose password is lost.
    */
   password: string;
@@ -41,6 +43,12 @@ async function readSource(source: EncryptWorkbookSource): Promise<Uint8Array> {
     }
     return bytes;
   }
+  if (typeof (source as PromiseLike<unknown> | undefined)?.then === "function") {
+    // toUint8Array() is async in 6.0: the most likely mistake.
+    throw new TypeError(
+      "encryptWorkbook() was given a Promise. Pass the bytes themselves: encryptWorkbook(await workbook.toUint8Array(), { password }).",
+    );
+  }
   throw new TypeError(
     "encryptWorkbook() takes the workbook as a Uint8Array, an ArrayBuffer, a Blob or a ReadableStream.",
   );
@@ -68,7 +76,7 @@ function tooLarge(size: number) {
  * import { encryptWorkbook } from "typed-xlsx/encrypt";
  *
  * const workbook = createWorkbook();
- * const bytes = await encryptWorkbook(workbook.toUint8Array(), { password: "s3cret" });
+ * const bytes = await encryptWorkbook(await workbook.toUint8Array(), { password: "s3cret" });
  * ```
  */
 export async function encryptWorkbook(
@@ -81,7 +89,7 @@ export async function encryptWorkbook(
   }
   if (password.length > MAX_PASSWORD_LENGTH) {
     throw new RangeError(
-      `encryptWorkbook(): the password has ${password.length} characters; Excel accepts at most ${MAX_PASSWORD_LENGTH}.`,
+      `encryptWorkbook(): the password has ${password.length} UTF-16 code units (an emoji counts as 2); Excel accepts at most ${MAX_PASSWORD_LENGTH}.`,
     );
   }
   const bytes = await readSource(source);
