@@ -188,6 +188,79 @@ book()
     kpis: [{ label: "Orders", value: refs.sheet("Sales").table("sales").column("orders").max() }],
   }));
 
+// A field or KPI value is static, a formula, or computed in TypeScript with reduce().
+book().block("totals", ({ refs }) => ({
+  fields: [
+    {
+      label: "Last order",
+      value: refs.table("sales").column("orderedAt").max(),
+      format: "yyyy-mm-dd",
+    },
+    {
+      label: "Regions",
+      value: refs.table("sales").reduce({
+        init: () => new Set<string>(),
+        step: (seen, row) => seen.add(row.region),
+        finalize: (seen) => seen.size,
+      }),
+    },
+  ],
+  kpis: [
+    { label: "Revenue", value: refs.table("sales").column("revenue").sum() },
+    {
+      label: "Closed",
+      value: refs
+        .table("sales")
+        .reduce({ init: () => 0, step: (n, row) => n + (row.closed ? 1 : 0) }),
+    },
+    {
+      label: "Months",
+      value: refs
+        .sheet("Sales")
+        .table("sales")
+        .reduce({
+          init: () => [] as string[],
+          step: (months, row, index) => (index < 3 ? [...months, row.month] : months),
+          finalize: (months) => months.join(", "),
+        }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      // @error revenu: Property 'revenu' does not exist on type 'Sale'
+      value: refs.table("sales").reduce({ init: () => 0, step: (n, row) => n + row.revenu }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      // @error {: Property 'finalize' is missing
+      value: refs.table("sales").reduce({ init: () => new Set<string>(), step: (seen) => seen }),
+    },
+  ],
+}));
+
+book().block("b", ({ refs }) => ({
+  kpis: [
+    {
+      label: "x",
+      value: refs.table("sales").reduce({
+        init: () => 0,
+        step: (n) => n + 1,
+        // @error finalize: Type '(n: number) => { n: number; }' is not assignable
+        finalize: (n) => ({ n }),
+      }),
+    },
+  ],
+}));
+
 // @error titel: 'titel' is not a block option. Options:
 book().block("b", () => ({ titel: "Sales" }));
 
@@ -251,7 +324,19 @@ export async function stream() {
 
   workbook.sheet("Sales").block("head", {
     place: { above: "sales" },
-    kpis: [{ label: "Revenue", value: table.column("revenue").sum() }],
+    fields: [{ label: "Last order", value: table.column("orderedAt").max() }],
+    kpis: [
+      { label: "Revenue", value: table.column("revenue").sum() },
+      {
+        label: "Closed",
+        value: table.reduce({ init: () => 0, step: (n, row) => n + (row.closed ? 1 : 0) }),
+      },
+    ],
+  });
+
+  workbook.sheet("Sales").block("r", {
+    // @error regoin: Property 'regoin' does not exist on type 'Sale'
+    kpis: [{ label: "x", value: table.reduce({ init: () => "", step: (_, row) => row.regoin }) }],
   });
 
   workbook.sheet("Sales").block("b", {

@@ -82,12 +82,15 @@ export type {
   BlockKpi,
   BlockLogo,
   BlockPlace,
+  BlockReduceDefinition,
+  BlockReduced,
   BlockRefs,
   BlockSheetRefs,
   BlockSpec,
   BlockStyles,
   BlockTable,
   BlockValue,
+  BlockValueInput,
 } from "./block/types";
 export type {
   PivotAreaStyle,

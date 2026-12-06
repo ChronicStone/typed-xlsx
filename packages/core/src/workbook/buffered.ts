@@ -247,6 +247,7 @@ function planTable<
       id,
       context,
       rowCount: table.rows.length,
+      records: rows,
       planner,
       defaults,
       cellPadding,
@@ -287,6 +288,7 @@ function planTable<
     context,
     render: reportTable.render,
     rowCount: table.rows.length,
+    records: rows,
     planner,
     defaults,
     cellPadding,
@@ -348,6 +350,7 @@ function prepareBufferedBlocks(
         readsTables = true;
         return crossTables.find(sheetName, table);
       },
+      records: (sheetName, table) => crossTables.records(sheetName, table),
       nonce: crossTables.nonce,
       formulaValues,
     });
@@ -517,6 +520,12 @@ class BufferedCrossTables {
     const name = `${sheet}\u0000${id}`;
     this.byName.set(name, [...(this.byName.get(name) ?? []), bound]);
     this.placed.set(key, table);
+  }
+
+  /** The records of table `id` of sheet `sheet`, for a block's `reduce`. */
+  records(sheet: string, id: string): readonly unknown[] | undefined {
+    const bound = this.find(sheet, id);
+    return bound ? this.placed.get(bound.key)?.records : undefined;
   }
 
   /** The table `id` of sheet `sheet`, for a block KPI; `undefined` when there is none. */

@@ -20,8 +20,13 @@ import { writeXlsxPackageToSink } from "../ooxml/package";
 import { writeChartXml } from "../ooxml/chart";
 import type { ChartPlan, ChartSpec } from "../chart/types";
 import { resolveStreamWorkbookObjects, type StreamPivotPlan } from "./internal/charts";
-import { planBlock, type BlockPlan } from "../block/plan";
-import { blockFormulaTables, blockTableName, describeBlockTable } from "../block/refs";
+import { blockValues, planBlock, type BlockPlan, type BlockValueSlot } from "../block/plan";
+import {
+  blockFormulaTables,
+  blockTableName,
+  describeBlockTable,
+  type BlockReducer,
+} from "../block/refs";
 import type { BlockSpec } from "../block/types";
 import { prepareSheetBlocks, renderSheetBlocks } from "../block/render";
 import { createPivotChartSource } from "../chart/table";
@@ -583,12 +588,40 @@ class StreamTableBuilder<
     blockId: string,
     needs: { stats: Set<number>; lookups: Set<string>; criteria: Set<string> } | undefined,
   ) {
+    this.assertNoRowsForBlock(blockId);
+    if (needs) this.bound!.data.register(needs);
+  }
+
+  /** Reducers of blocks over this table, stepped with each committed batch, after the summaries. */
+  private readonly blockReducers: Array<{
+    blockId: string;
+    slot: BlockValueSlot;
+    reducer: BlockReducer;
+    runtime: { accumulator: unknown };
+  }> = [];
+
+  /**
+   * Starts a block's `reduce` over this table: it steps each record committed from now on, so the
+   * block must be declared before the first commit, as for a formula.
+   */
+  attachBlockReducer(
+    blockId: string,
+    slot: BlockValueSlot,
+    reducer: BlockReducer,
+    accumulator: unknown,
+  ) {
+    this.assertNoRowsForBlock(blockId);
+    const runtime = { accumulator };
+    this.blockReducers.push({ blockId, slot, reducer, runtime });
+    return runtime;
+  }
+
+  assertNoRowsForBlock(blockId: string) {
     if (this.state.committedLogicalRows > 0) {
       throw new Error(
         `Block "${blockId}": declare it before committing rows to "${this.state.tableId}". Streamed rows are not kept, so a KPI can only total the rows committed after it.`,
       );
     }
-    if (needs) this.bound!.data.register(needs);
   }
 
   attachPivot(id: string, spec: PivotSpec) {
@@ -1281,27 +1314,35 @@ class StreamTableBuilder<
    */
   private stepSummaries(rows: readonly T[], checkpoint: ReturnType<typeof this.checkpoint>) {
     const bindings = this.state.summaryBindings;
-    if (bindings.length === 0) return;
+    if (bindings.length === 0 && this.blockReducers.length === 0) return;
     const firstRowIndex = checkpoint.committedLogicalRows;
-    let current: (typeof bindings)[number] | undefined;
+    let current: string | undefined;
     try {
       for (const binding of bindings) {
-        current = binding;
+        current = `a summary reducer of column '${binding.columnId}'`;
         let accumulator = binding.runtime.accumulator;
         for (let index = 0; index < rows.length; index += 1) {
           accumulator = binding.definition.step(accumulator, rows[index]!, firstRowIndex + index);
         }
         binding.runtime.accumulator = accumulator;
       }
+      for (const { blockId, slot, reducer, runtime } of this.blockReducers) {
+        current = `reduce() of block "${blockId}" (${slot})`;
+        let accumulator = runtime.accumulator;
+        for (let index = 0; index < rows.length; index += 1) {
+          accumulator = reducer.step(accumulator, rows[index]!, firstRowIndex + index);
+        }
+        runtime.accumulator = accumulator;
+      }
     } catch (error) {
-      const unsafe = checkpoint.accumulators.some(
+      const unsafe = [...checkpoint.accumulators, ...checkpoint.blockAccumulators].some(
         (accumulator) => typeof accumulator === "object" && accumulator !== null,
       );
       this.restore(checkpoint);
       if (unsafe) {
         this.failure ??= {
           error: new Error(
-            `a summary reducer of column '${current?.columnId}' threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
+            `${current} threw (${error instanceof Error ? error.message : String(error)}) and may have changed its accumulator in place`,
             { cause: error },
           ),
         };
@@ -1387,6 +1428,7 @@ class StreamTableBuilder<
       autoFilter: state.autoFilter,
       // Reducers run last and only over a planned batch; see `stepSummaries`.
       accumulators: state.summaryBindings.map((binding) => binding.runtime.accumulator),
+      blockAccumulators: this.blockReducers.map(({ runtime }) => runtime.accumulator),
       columnWidths: new Map(state.stats.columnWidths),
       numericTextColumns: new Set(state.stats.numericTextColumns),
       totalsRowStats: [...state.totalsRowStatsByColumnId.values()].map((stats) => ({
@@ -1420,6 +1462,9 @@ class StreamTableBuilder<
     state.autoFilter = checkpoint.autoFilter;
     state.summaryBindings.forEach((binding, index) => {
       binding.runtime.accumulator = checkpoint.accumulators[index];
+    });
+    this.blockReducers.forEach(({ runtime }, index) => {
+      runtime.accumulator = checkpoint.blockAccumulators[index];
     });
     state.stats.columnWidths.clear();
     checkpoint.columnWidths.forEach((width, id) => state.stats.columnWidths.set(id, width));
@@ -1889,40 +1934,66 @@ class StreamSheetBuilder {
       ]),
       tablesBefore: this.tables.length,
     });
-    const kpiBindings = new Map<number, Map<string, BoundTable>>();
-    plan.kpis.forEach((kpi, index) => {
-      if (!kpi.formula) return;
+    const findTable = (slot: BlockValueSlot, name: string, example: string) => {
+      const found = this.crossTables.tables.get(name) ?? [];
+      if (found.length !== 1) {
+        throw new Error(
+          found.length === 0
+            ? `Block "${id}": ${slot} reads ${describeBlockTable(name, this.name)}, which is not a table of this workbook. Use a streamed table's handle: ${example}.`
+            : `Block "${id}": ${slot} reads ${describeBlockTable(name, this.name)}, but several tables have that sheet and id.`,
+        );
+      }
+      return found[0]!;
+    };
+    const formulaBindings = new Map<BlockValueSlot, Map<string, BoundTable>>();
+    const reducers: Array<{
+      slot: BlockValueSlot;
+      builder: StreamTableBuilder<any, string, any>;
+      reducer: BlockReducer;
+    }> = [];
+    for (const { slot, item } of blockValues(plan)) {
+      if (item.reducer) {
+        reducers.push({
+          slot,
+          builder: findTable(slot, item.reducer.table, "sales.reduce({ init, step })"),
+          reducer: item.reducer,
+        });
+        continue;
+      }
+      if (!item.formula) continue;
       const bindings = new Map<string, BoundTable>();
       const builders = new Map<string, StreamTableBuilder<any, string, any>>();
-      for (const name of blockFormulaTables(kpi.formula)) {
-        const found = this.crossTables.tables.get(name) ?? [];
-        if (found.length !== 1) {
-          throw new Error(
-            found.length === 0
-              ? `Block "${id}": kpis[${index}] reads ${describeBlockTable(name, this.name)}, which is not a table of this workbook. Use a streamed table's handle: sales.column("revenue").sum().`
-              : `Block "${id}": kpis[${index}] reads ${describeBlockTable(name, this.name)}, but several tables have that sheet and id.`,
-          );
-        }
-        builders.set(name, found[0]!);
-        bindings.set(name, found[0]!.asBoundTable(this.crossTables.nextKey));
+      for (const name of blockFormulaTables(item.formula)) {
+        const builder = findTable(slot, name, 'sales.column("revenue").sum()');
+        builders.set(name, builder);
+        bindings.set(name, builder.asBoundTable(this.crossTables.nextKey));
       }
       let needs: ReturnType<typeof collectTableNeeds>;
       try {
-        needs = collectTableNeeds([kpi.formula], bindings, [...bindings.keys()], (name) =>
+        needs = collectTableNeeds([item.formula], bindings, [...bindings.keys()], (name) =>
           describeBlockTable(name, this.name),
         );
       } catch (error) {
         if (error instanceof Error && error.name === "CrossTableError") {
-          throw new Error(`Block "${id}": kpis[${index}]: ${error.message}`, { cause: error });
+          throw new Error(`Block "${id}": ${slot}: ${error.message}`, { cause: error });
         }
         throw error;
       }
       for (const [name, builder] of builders) {
         builder.prepareBlockRead(id, needs.get(bindings.get(name)!));
       }
-      kpiBindings.set(index, bindings);
+      formulaBindings.set(slot, bindings);
+    }
+    // Attached last, and only once every check and init() passed: a block that throws leaves no
+    // reducer stepping on the tables.
+    for (const { builder } of reducers) builder.assertNoRowsForBlock(id);
+    const starts = reducers.map(({ reducer }) => reducer.init());
+    const reducerRuntimes = new Map<BlockValueSlot, { accumulator: unknown }>();
+    reducers.forEach(({ slot, builder, reducer }, index) => {
+      reducerRuntimes.set(slot, builder.attachBlockReducer(id, slot, reducer, starts[index]));
     });
-    plan.kpiBindings = kpiBindings;
+    plan.formulaBindings = formulaBindings;
+    plan.reducerRuntimes = reducerRuntimes;
     this.blocks.push(plan);
     return this;
   }
@@ -2135,7 +2206,7 @@ export class StreamWorkbookBuilder {
     let blocksReadTables = false;
     for (const sheet of finalizedSheets) {
       if (sheet.blocks.length === 0) continue;
-      blocksReadTables ||= sheet.blocks.some((block) => (block.kpiBindings?.size ?? 0) > 0);
+      blocksReadTables ||= sheet.blocks.some((block) => (block.formulaBindings?.size ?? 0) > 0);
       prepareSheetBlocks({
         sheet: sheet.name,
         blocks: sheet.blocks,

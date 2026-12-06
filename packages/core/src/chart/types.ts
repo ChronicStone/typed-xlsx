@@ -1,5 +1,10 @@
 import type { ErrorMessage, JoinUnion } from "../core/type-errors";
-import type { SchemaColumnId, SchemaColumnValues, SchemaDynamicId } from "../schema/builder";
+import type {
+  SchemaColumnId,
+  SchemaColumnValues,
+  SchemaDefinition,
+  SchemaDynamicId,
+} from "../schema/builder";
 import type {
   PivotAggregate,
   PivotChartSource,
@@ -639,9 +644,12 @@ export type ChartSpecGuard<TMarks extends readonly unknown[]> = [
 export interface ChartTableShape<
   TColumns = Record<string, unknown>,
   TDynamic extends string = string,
+  TRow = unknown,
 > {
   readonly columns: TColumns;
   readonly dynamic: TDynamic;
+  /** The record type given to the table, for block KPIs computed in TypeScript (`reduce`). */
+  readonly row?: TRow;
 }
 
 /**
@@ -649,9 +657,10 @@ export interface ChartTableShape<
  * pivots cannot read it. `refs.table(id)` of such a table says so. Blocks can: their KPIs read the
  * record rows only, so the registry keeps the columns.
  */
-export interface GroupedChartTableShape<TColumns = Record<string, unknown>> {
+export interface GroupedChartTableShape<TColumns = Record<string, unknown>, TRow = unknown> {
   readonly grouped: true;
   readonly columns: TColumns;
+  readonly row?: TRow;
 }
 
 /** What `refs.table(id)` gives for a table declared with `groupBy`. */
@@ -810,6 +819,10 @@ type SelectedIds<TAll, TSelection> = (
     : TIncludedIds
   : never;
 
+/** The record type of a schema: what its table takes as `rows`. */
+export type SchemaRecordOf<TSchema> =
+  TSchema extends SchemaDefinition<infer TRow, any, any, any, any, any, any, any> ? TRow : unknown;
+
 /** Shape of a table rendered from `TSchema` with `select` applied. */
 export type ChartTableShapeOf<TSchema, TSelection> = ChartTableShape<
   Simplify<
@@ -818,7 +831,8 @@ export type ChartTableShapeOf<TSchema, TSelection> = ChartTableShape<
       SelectedIds<SchemaColumnId<TSchema>, TSelection> & keyof SchemaColumnValues<TSchema>
     >
   >,
-  SelectedIds<SchemaDynamicId<TSchema>, TSelection> & string
+  SelectedIds<SchemaDynamicId<TSchema>, TSelection> & string,
+  SchemaRecordOf<TSchema>
 >;
 
 /** Chart declared on a sheet, before its marks are resolved against the laid-out tables. */

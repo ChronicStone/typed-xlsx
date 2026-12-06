@@ -62,6 +62,7 @@ import type {
   ChartTableShapeOf,
   EmptyChartBook,
   GroupedChartTableShape,
+  SchemaRecordOf,
   TableRefs,
   TableSource,
 } from "./chart/types";
@@ -76,8 +77,7 @@ import type {
   BlockTable,
   CheckedBlockSpec,
 } from "./block/types";
-import { blockTableName } from "./block/refs";
-import { createTable } from "./formula/tables";
+import { blockTableName, createBlockTable } from "./block/refs";
 import type { PivotChartSource, PivotShape, PivotSpec } from "./pivot/types";
 import { STREAM_PIVOT_SOURCE } from "./pivot/stream-source";
 import {
@@ -805,7 +805,7 @@ export interface WorkbookTableStream<
   // oxlint-disable-next-line typescript/no-explicit-any -- see above
   TDynamic extends string = any,
 >
-  extends ChartTable<TColumns, TDynamic>, BlockTable<TColumns> {
+  extends ChartTable<TColumns, TDynamic>, BlockTable<TColumns, TRow> {
   /**
    * Writes one batch. All or nothing: when a row throws, none of the batch is written, so it can
    * be retried.
@@ -862,11 +862,14 @@ export type WorkbookGroupedTableStream<
   TRow extends object,
   // oxlint-disable-next-line typescript/no-explicit-any -- as in WorkbookTableStream
   TColumns = any,
-> = Pick<WorkbookTableStream<TRow>, "commit" | "commitPages"> & BlockTable<TColumns>;
+> = Pick<WorkbookTableStream<TRow>, "commit" | "commitPages"> & BlockTable<TColumns, TRow>;
 
 /** What the chart registry keeps of a table: its columns, or a mark that it is grouped. */
 type TableChartShapeOf<TSchema, TSelection, TInput> = TInput extends { groupBy: unknown }
-  ? GroupedChartTableShape<ChartTableShapeOf<TSchema, TSelection>["columns"]>
+  ? GroupedChartTableShape<
+      ChartTableShapeOf<TSchema, TSelection>["columns"],
+      SchemaRecordOf<TSchema>
+    >
   : ChartTableShapeOf<TSchema, TSelection>;
 
 export interface WorkbookSheetStream {
@@ -1361,12 +1364,13 @@ function createWorkbookTableStream<TRow extends object>(
 ): WorkbookTableStream<TRow, any, any> {
   const chartTable = createChartTable(sheetName, tableId);
   // KPI formulas name the table by sheet and id; `sheet.block()` finds it by that name.
-  const kpiTable = createTable(blockTableName(sheetName, tableId)) as unknown as BlockTable<any>;
+  const kpiTable = createBlockTable(blockTableName(sheetName, tableId));
   const handle: WorkbookTableStream<TRow, any, any> = {
     ...chartTable,
     column: kpiTable.column,
     lookup: kpiTable.lookup,
     summary: kpiTable.summary,
+    reduce: kpiTable.reduce,
     pivot: (options: never) =>
       Object.assign(chartTable.pivot(options), { [STREAM_PIVOT_SOURCE]: table }) as never,
     async commit(batch: WorkbookCommitBatch<TRow>) {

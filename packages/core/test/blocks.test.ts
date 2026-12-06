@@ -916,3 +916,271 @@ describe("sheet blocks: a table column where a KPI needs a single value", () => 
     await workbook.dispose();
   });
 });
+
+describe("sheet blocks: values computed in TypeScript with reduce()", () => {
+  const overHundred = {
+    init: () => 0,
+    step: (count: number, row: Invoice) => count + (row.total > 100 ? 1 : 0),
+  };
+  const customers = {
+    init: () => new Set<string>(),
+    step: (seen: Set<string>, row: Invoice) => seen.add(row.customer),
+    finalize: (seen: Set<string>) => seen.size,
+  };
+  const spec = (table: {
+    column: (id: "total" | "issuedAt") => any;
+    reduce: (definition: any) => any;
+  }) => ({
+    place: { above: "t" } as const,
+    fields: [
+      { label: "Last invoice", value: table.column("issuedAt").max(), format: "yyyy-mm-dd" },
+      { label: "Customers", value: table.reduce(customers) },
+    ],
+    kpis: [
+      { label: "Total", value: table.column("total").sum(), format: "#,##0.00" },
+      { label: "Over 100", value: table.reduce(overHundred) },
+      {
+        label: "Largest",
+        value: table.reduce({
+          init: () => ({ id: "", total: -Infinity }),
+          step: (top: { id: string; total: number }, row: Invoice) =>
+            row.total > top.total ? row : top,
+          finalize: (top: { id: string }) => top.id,
+        }),
+      },
+    ],
+  });
+  /** Each value cell: its formula and stored value, or its plain value. */
+  const values = (sheet: ReturnType<typeof readSheet>) =>
+    // Field labels span A:B and their values C:D; the KPI tiles sit on row 5.
+    ["C1", "C2", "A5", "B5", "C5"].map((ref) => {
+      const cell = sheet.cells.get(ref);
+      return cell?.formula ? [cell.formula, cell.value] : (cell?.text ?? cell?.value);
+    });
+  const expected = [
+    ["MAX('S'!$D$8:$D$10)", "46085"],
+    "3",
+    ["SUM('S'!$C$8:$C$10)", "400"],
+    "1",
+    "A-2",
+  ];
+
+  function buffered() {
+    return createWorkbook()
+      .sheet("S")
+      .table("t", { schema: invoices, rows })
+      .block("head", ({ refs }) => spec(refs.table("t")))
+      .toUint8ArraySync();
+  }
+
+  it("writes a formula field, reduced fields and KPIs, and formula KPIs in one block", () => {
+    const sheet = readSheet(buffered());
+    expect(textAt(sheet, "A1")).toBe("Last invoice");
+    expect(textAt(sheet, "A4")).toBe("Total");
+    expect(values(sheet)).toEqual(expected);
+    // The format of a reduced value applies as for a static one.
+    expect(sheet.entries.get("xl/styles.xml")).toContain('formatCode="yyyy-mm-dd"');
+  });
+
+  it("steps the records as they are committed in a stream, and writes the same cells", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: invoices });
+    sheet.block("head", spec(table));
+    await table.commit({ rows: rows.slice(0, 2) });
+    await table.commit({ rows: rows.slice(2) });
+    const streamed = readSheet(await readStream(workbook.toReadableStream()));
+    expect(values(streamed)).toEqual(expected);
+    const view = (written: ReturnType<typeof readSheet>) =>
+      [...written.cells.values()].map(({ ref, formula, value, text }) =>
+        text === undefined ? { ref, formula, value } : { ref, text },
+      );
+    expect(view(streamed)).toEqual(view(readSheet(buffered())));
+  });
+
+  it("passes each record with its index, in the order they are written", async () => {
+    const seen: Array<[string, number]> = [];
+    const track = {
+      init: () => 0,
+      step: (count: number, row: Invoice, index: number) => {
+        seen.push([row.id, index]);
+        return count + 1;
+      },
+    };
+    createWorkbook()
+      .sheet("S")
+      .table("t", { schema: invoices, rows })
+      .block("head", ({ refs }) => ({
+        kpis: [{ label: "n", value: refs.table("t").reduce(track) }],
+      }))
+      .toUint8ArraySync();
+    expect(seen).toEqual([
+      ["A-1", 0],
+      ["A-2", 1],
+      ["A-3", 2],
+    ]);
+  });
+
+  it("refuses a reduce over a streamed table that already has committed rows", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: invoices });
+    const other = await sheet.table("u", { schema: invoices });
+    await table.commit({ rows });
+    expect(() =>
+      sheet.block("late", {
+        kpis: [
+          { label: "fresh", value: other.reduce(overHundred) },
+          { label: "x", value: table.reduce(overHundred) },
+        ],
+      }),
+    ).toThrow('Block "late": declare it before committing rows to "t".');
+    // The block that threw left no reducer on the other table.
+    await other.commit({ rows });
+    await workbook.dispose();
+  });
+
+  type Order = { region: string; id: string; lines: string[]; amount: number };
+  const orders = createExcelSchema<Order>()
+    .column("region", { accessor: "region" })
+    .column("id", { accessor: "id" })
+    .column("line", { accessor: (row) => row.lines })
+    .column("amount", { accessor: "amount", summary: (s) => [s.formula("sum")] })
+    .build();
+  // Sorted by region, as a stream needs them; the first order has three sub-rows.
+  const orderRows: Order[] = [
+    { region: "N", id: "o1", lines: ["a", "b", "c"], amount: 10 },
+    { region: "N", id: "o2", lines: ["d"], amount: 20 },
+    { region: "S", id: "o3", lines: ["e", "f"], amount: 30 },
+  ];
+  const count = { init: () => 0, step: (n: number) => n + 1 };
+  const amounts = {
+    init: () => 0,
+    step: (total: number, row: Order) => total + row.amount,
+  };
+
+  it("steps each record once in a grouped table with sub-rows (buffered)", () => {
+    const sheet = readSheet(
+      createWorkbook()
+        .sheet("S")
+        .table("t", {
+          schema: orders,
+          rows: orderRows,
+          groupBy: [{ column: "region", subtotals: true }],
+        })
+        .block("head", ({ refs }) => ({
+          place: { above: "t" },
+          kpis: [
+            { label: "Orders", value: refs.table("t").reduce(count) },
+            { label: "Amount", value: refs.table("t").reduce(amounts) },
+          ],
+        }))
+        .toUint8ArraySync(),
+    );
+    expect([sheet.cells.get("A2")?.value, sheet.cells.get("B2")?.value]).toEqual(["3", "60"]);
+  });
+
+  it("steps each record once in a grouped table with sub-rows (stream)", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", {
+      schema: orders,
+      groupBy: [{ column: "region", subtotals: true }],
+    });
+    sheet.block("head", {
+      place: { above: "t" },
+      kpis: [
+        { label: "Orders", value: table.reduce(count) },
+        { label: "Amount", value: table.reduce(amounts) },
+      ],
+    });
+    await table.commit({ rows: orderRows });
+    const written = readSheet(await readStream(workbook.toReadableStream()));
+    expect([written.cells.get("A2")?.value, written.cells.get("B2")?.value]).toEqual(["3", "60"]);
+  });
+
+  it("keeps a batch whose step throws out of the total, as for summary reducers", async () => {
+    const workbook = createWorkbookStream({ tempStorage: "memory" });
+    const sheet = workbook.sheet("S");
+    const table = await sheet.table("t", { schema: invoices });
+    sheet.block("head", {
+      place: { above: "t" },
+      kpis: [
+        {
+          label: "Total",
+          value: table.reduce({
+            init: () => 0,
+            step: (total: number, row: Invoice) => {
+              if (row.id === "bad") throw new Error("bad row");
+              return total + row.total;
+            },
+          }),
+        },
+      ],
+    });
+    await table.commit({ rows });
+    await expect(table.commit({ rows: [{ ...rows[0]!, id: "bad" }] })).rejects.toThrow("bad row");
+    await table.commit({ rows: rows.slice(0, 1) });
+    const written = readSheet(await readStream(workbook.toReadableStream()));
+    expect(written.cells.get("A2")?.value).toBe("500");
+  });
+
+  it("names the block and the slot when reduce() gives a value a cell cannot hold", () => {
+    expect(() =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema: invoices, rows })
+        .block("head", ({ refs }) => ({
+          kpis: [
+            { label: "ok", value: 1 },
+            {
+              label: "Seen",
+              // @ts-expect-error: the accumulator is a Set, so finalize is required.
+              value: refs.table("t").reduce({ init: () => new Set(), step: (s) => s }),
+            },
+          ],
+        }))
+        .toUint8ArraySync(),
+    ).toThrow(
+      'Block "head": kpis[1] ("Seen"): reduce() gave an object, but a cell takes text, a finite number, a boolean, a date or null. Add finalize to turn the accumulator into one.',
+    );
+  });
+
+  it("refuses a reduce without init or step", () => {
+    expect(() =>
+      createWorkbook()
+        .sheet("S")
+        .table("t", { schema: invoices, rows })
+        .block("head", ({ refs }) => ({
+          // @ts-expect-error: step is required.
+          kpis: [{ label: "x", value: refs.table("t").reduce({ init: () => 0 }) }],
+        })),
+    ).toThrow('reduce() of table "t" takes { init, step, finalize? } functions');
+  });
+
+  it.skipIf(!SOFFICE)(
+    "keeps reduced values as LibreOffice recalculates the formulas",
+    { timeout: 180_000 },
+    () => {
+      const csv = libreOfficeCsvRows(buffered());
+      // Row 1: the formula field (a date), row 2 the reduced field, row 5 the KPIs.
+      expect(csv[0]!.slice(2, 3)).toEqual(["2026-03-04"]);
+      expect(csv[1]!.slice(2, 3)).toEqual(["3"]);
+      expect(csv[4]!.slice(0, 3).map((value) => value.replace(/"/g, ""))).toEqual([
+        "400",
+        "1",
+        "A-2",
+      ]);
+    },
+  );
+
+  it("writes the same file from typed-xlsx/core", () => {
+    const build = (create: typeof createWorkbook) =>
+      create()
+        .sheet("S")
+        .table("t", { schema: invoices, rows })
+        .block("head", ({ refs }) => spec(refs.table("t")))
+        .toUint8ArraySync();
+    expect(build(core.createWorkbook as never)).toEqual(build(createWorkbook));
+  });
+});

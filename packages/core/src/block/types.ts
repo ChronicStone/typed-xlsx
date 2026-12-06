@@ -13,6 +13,32 @@ import type { ChartTableIdsOf, ChartTableShape, GroupedChartTableShape } from ".
 export type BlockValue = string | number | boolean | Date | null;
 
 /**
+ * A value computed in TypeScript over a table's records as the file is built, made by
+ * `refs.table(id).reduce(...)` or a streamed table's `reduce(...)`. The cell holds the value only.
+ */
+export interface BlockReduced {
+  readonly kind: "block-reduce";
+}
+
+/**
+ * How `reduce` folds a table's records into one value: `init` gives the starting accumulator,
+ * `step` is called once per record, in the order the records are written, and `finalize` turns the
+ * accumulator into the value shown. Without `finalize`, the accumulator is the value.
+ */
+export interface BlockReduceDefinition<TRow, TAcc> {
+  init: () => TAcc;
+  /** Called once per record, with the record as given to the table and its 0-based index. */
+  step: (accumulator: TAcc, row: TRow, rowIndex: number) => TAcc;
+  /** Turns the accumulator into the value shown: text, a number, a boolean, a date or null. */
+  finalize?: (accumulator: TAcc) => BlockValue;
+}
+
+/** `finalize` is required when the accumulator is not itself a value a cell can show. */
+type BlockReduceFinalize<TAcc> = [TAcc] extends [BlockValue]
+  ? unknown
+  : { finalize: (accumulator: TAcc) => BlockValue };
+
+/**
  * A KPI value Excel computes: any formula over the columns of declared tables, the same column
  * object schema formulas get from `tables`: `refs.table("sales").column("revenue").sum()`, or
  * `fx.safeDiv(revenue.sum(), orders.countA())`. The file also stores the value computed at export
@@ -20,15 +46,35 @@ export type BlockValue = string | number | boolean | Date | null;
  */
 export type BlockFormula = FormulaOperand<never, never, any>;
 
-/** A table declared earlier in the chain, for KPI values: as `tables.<name>` in schema formulas. */
-export type BlockTable<TColumns = Record<string, unknown>> = FormulaTable<TColumns, never, never>;
+/**
+ * A table declared earlier in the chain, for field and KPI values: the column object of
+ * `tables.<name>` in schema formulas, for a formula Excel computes, and `reduce` for a value
+ * computed in TypeScript.
+ */
+export interface BlockTable<
+  TColumns = Record<string, unknown>,
+  TRow = unknown,
+> extends FormulaTable<TColumns, never, never> {
+  /**
+   * A value computed in TypeScript as the file is built, by folding the table's records, the
+   * twin of a summary row's `s.cell({ init, step, finalize })`. The cell holds the value, not a
+   * formula. `step` gets each record as given to the table: once per record, also when the table
+   * expands it into sub-rows, and only records in a table with `groupBy`.
+   *
+   * @example
+   * refs.table("orders").reduce({ init: () => 0, step: (late, row) => late + (row.late ? 1 : 0) })
+   */
+  reduce<TAcc>(
+    definition: BlockReduceDefinition<TRow, TAcc> & BlockReduceFinalize<TAcc>,
+  ): BlockReduced;
+}
 
 type BlockTableOf<TBook, TSheet extends string, TTable extends string> = TSheet extends keyof TBook
   ? TTable extends keyof TBook[TSheet]
-    ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, any>
-      ? BlockTable<TColumns>
-      : TBook[TSheet][TTable] extends GroupedChartTableShape<infer TColumns>
-        ? BlockTable<TColumns>
+    ? TBook[TSheet][TTable] extends ChartTableShape<infer TColumns, any, infer TRow>
+      ? BlockTable<TColumns, TRow>
+      : TBook[TSheet][TTable] extends GroupedChartTableShape<infer TColumns, infer TRow>
+        ? BlockTable<TColumns, TRow>
         : never
     : never
   : never;
@@ -77,9 +123,20 @@ export interface BlockLogo {
   alt?: string;
 }
 
+/**
+ * A field or KPI value: a static value, a formula Excel computes such as
+ * `refs.table("t").column("total").sum()`, or a value computed in TypeScript with
+ * `refs.table("t").reduce(...)`.
+ */
+export type BlockValueInput = BlockValue | BlockFormula | BlockReduced;
+
 export interface BlockField {
   label: string;
-  value: BlockValue;
+  /**
+   * A static value, a formula over table columns such as `refs.table("t").column("date").max()`,
+   * or a value computed in TypeScript with `refs.table("t").reduce(...)`.
+   */
+  value: BlockValueInput;
   /** Excel number format, such as `"yyyy-mm-dd"` or `"#,##0.00"`. */
   format?: string;
   /** Style of the value cell, over the theme's `blockFieldValue`. */
@@ -89,10 +146,11 @@ export interface BlockField {
 export interface BlockKpi {
   label: string;
   /**
-   * A static value, or a formula over table columns such as
-   * `refs.table("t").column("total").sum()`, written as a live Excel formula.
+   * A static value, a formula over table columns such as `refs.table("t").column("total").sum()`,
+   * written as a live Excel formula, or a value computed in TypeScript with
+   * `refs.table("t").reduce(...)`.
    */
-  value: BlockValue | BlockFormula;
+  value: BlockValueInput;
   /** Excel number format, such as `"#,##0.00"` or `"0.0%"`. */
   format?: string;
   /** Style of the value cell, over the theme's `blockKpiValue`. */

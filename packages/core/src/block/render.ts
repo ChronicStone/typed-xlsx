@@ -1,6 +1,7 @@
 import { formulaCell, FormulaError, type CellData } from "../cell-data";
 import { createFormulaRangeStats, evaluateSummaryFormulaExpr } from "../formula/evaluate";
 import type { FormulaExpr } from "../formula/expr";
+import type { PrimitiveCellValue } from "../schema/builder";
 import { serializeFormulaExpr } from "../planner/formula-serialize";
 import { serializeCell } from "../ooxml/cells";
 import { COLUMN_WIDTH_PADDING } from "../ooxml/worksheet-parts";
@@ -17,7 +18,13 @@ import {
 import type { PositionedBlock, PositionedMergeRange } from "../workbook/internal/layout";
 import type { TextOverflowPolicy } from "../workbook/internal/limits";
 import type { WorksheetImage } from "../workbook/types";
-import type { BlockKpiCell, BlockPlan } from "./plan";
+import {
+  blockValues,
+  finishBlockReducer,
+  type BlockKpiCell,
+  type BlockPlan,
+  type BlockValueSlot,
+} from "./plan";
 import { blockFormulaTables, describeBlockTable, parseBlockTableName } from "./refs";
 import { resolveBlockPartStyles } from "./styles";
 
@@ -26,6 +33,12 @@ import { resolveBlockPartStyles } from "./styles";
  * or `undefined` when the workbook has no such table.
  */
 export type BlockTableLookup = (sheet: string, table: string) => BoundTable | undefined;
+
+/**
+ * The records of a table, as given to it and in the order they are written, for a `reduce`;
+ * `undefined` when the workbook has no such table.
+ */
+export type BlockRecordsLookup = (sheet: string, table: string) => readonly unknown[] | undefined;
 
 /**
  * Prepares a sheet's blocks for layout: each KPI formula gets its formula text and the value it
@@ -40,6 +53,8 @@ export function prepareSheetBlocks(params: {
   rightToLeft?: boolean;
   /** The bound tables of the workbook. Required when a KPI reads a table. */
   tables?: BlockTableLookup;
+  /** The records of the workbook's tables, for a buffered block's `reduce`. */
+  records?: BlockRecordsLookup;
   nonce: string;
   formulaValues?: WorkbookFormulaValues;
 }) {
@@ -57,25 +72,48 @@ export function prepareSheetBlocks(params: {
 
   for (const block of params.blocks) {
     block.partStyles = resolveBlockPartStyles(block, themeOf(block), params.rightToLeft);
-    const cells = new Map<number, BlockKpiCell>();
-    block.kpis.forEach((kpi, index) => {
-      if (!kpi.formula) return;
-      cells.set(
-        index,
-        prepareKpiCell({
-          blockId: block.id,
-          index,
-          sheet: params.sheet,
-          expr: kpi.formula,
-          bindings:
-            block.kpiBindings?.get(index) ??
-            bindBlockTables(block.id, params.sheet, kpi.formula, params.tables),
-          nonce: params.nonce,
-          formulaValues: params.formulaValues,
-        }),
-      );
-    });
-    block.kpiCells = cells;
+    const cells = new Map<BlockValueSlot, BlockKpiCell>();
+    const reduced = new Map<BlockValueSlot, PrimitiveCellValue>();
+    for (const { slot, item } of blockValues(block)) {
+      if (item.formula) {
+        cells.set(
+          slot,
+          prepareKpiCell({
+            blockId: block.id,
+            slot,
+            sheet: params.sheet,
+            expr: item.formula,
+            bindings:
+              block.formulaBindings?.get(slot) ??
+              bindBlockTables(block.id, params.sheet, item.formula, params.tables),
+            nonce: params.nonce,
+            formulaValues: params.formulaValues,
+          }),
+        );
+      } else if (item.reducer) {
+        const reducer = item.reducer;
+        let accumulator: unknown;
+        const runtime = block.reducerRuntimes?.get(slot);
+        if (runtime) {
+          accumulator = runtime.accumulator;
+        } else {
+          const { sheet, table } = parseBlockTableName(reducer.table);
+          const records = params.records?.(sheet, table);
+          if (!records) {
+            throw new Error(
+              `Block "${block.id}": ${slot} reduces ${describeBlockTable(reducer.table, params.sheet)}, which is not a table of the workbook. Declare the table before the block.`,
+            );
+          }
+          accumulator = reducer.init();
+          for (let index = 0; index < records.length; index += 1) {
+            accumulator = reducer.step(accumulator, records[index], index);
+          }
+        }
+        reduced.set(slot, finishBlockReducer(block.id, slot, item.label, reducer, accumulator));
+      }
+    }
+    block.formulaCells = cells;
+    block.reducedValues = reduced;
   }
 }
 
@@ -103,7 +141,7 @@ export function bindBlockTables(
 /** The formula and stored value of one KPI. Range placeholders are filled when the sheet is written. */
 function prepareKpiCell(params: {
   blockId: string;
-  index: number;
+  slot: BlockValueSlot;
   sheet: string;
   expr: FormulaExpr<string, string>;
   bindings: ReadonlyMap<string, BoundTable>;
@@ -130,7 +168,7 @@ function prepareKpiCell(params: {
     );
   } catch (error) {
     if (error instanceof Error && error.name === "CrossTableError") {
-      throw new Error(`Block "${params.blockId}": kpis[${params.index}]: ${error.message}`, {
+      throw new Error(`Block "${params.blockId}": ${params.slot}: ${error.message}`, {
         cause: error,
       });
     }
@@ -226,36 +264,31 @@ export function renderSheetBlocks(params: {
         case "kpiLabel":
           value = (cell.part === "fieldLabel" ? block.fields : block.kpis)[cell.index]!.label;
           break;
-        case "fieldValue": {
-          const field = block.fields[cell.index]!;
-          value = field.value;
-          style = deepMerge<CellStyle>(
-            style,
-            field.format ? { numFmt: field.format } : undefined,
-            field.style,
-          );
-          break;
-        }
+        case "fieldValue":
         case "kpiValue": {
-          const kpi = block.kpis[cell.index]!;
-          value = kpi.formula
-            ? kpiFormulaCell(block.kpiCells?.get(cell.index), (formula) => {
+          const list = cell.part === "fieldValue" ? "fields" : "kpis";
+          const slot: BlockValueSlot = `${list}[${cell.index}]`;
+          const item = block[list][cell.index]!;
+          value = item.formula
+            ? kpiFormulaCell(block.formulaCells?.get(slot), (formula) => {
                 try {
                   return params.resolveFormula ? params.resolveFormula(formula) : formula;
                 } catch (error) {
                   if (error instanceof Error && error.name === "CrossTableError") {
-                    throw new Error(`Block "${block.id}": kpis[${cell.index}]: ${error.message}`, {
+                    throw new Error(`Block "${block.id}": ${slot}: ${error.message}`, {
                       cause: error,
                     });
                   }
                   throw error;
                 }
               })
-            : kpi.value;
+            : item.reducer
+              ? (block.reducedValues?.get(slot) ?? null)
+              : item.value;
           style = deepMerge<CellStyle>(
             style,
-            kpi.format ? { numFmt: kpi.format } : undefined,
-            kpi.style,
+            item.format ? { numFmt: item.format } : undefined,
+            item.style,
           );
           break;
         }

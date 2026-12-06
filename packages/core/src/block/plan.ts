@@ -8,7 +8,7 @@ import { EXCEL_MAX_COLUMNS } from "../workbook/internal/limits";
 import type { BlockPartStyles } from "./grid";
 import type { FormulaExpr } from "../formula/expr";
 import type { BoundTable } from "../workbook/internal/cross-table";
-import { isBlockFormula } from "./refs";
+import { isBlockFormula, isBlockReducer, type BlockReducer } from "./refs";
 import type { BlockField, BlockKpi, BlockLogo, BlockSpec, BlockStyles } from "./types";
 
 export type BlockSide = "above" | "below" | "leftOf" | "rightOf";
@@ -33,14 +33,43 @@ export interface BlockKpiCell {
   store: boolean;
 }
 
-export interface BlockKpiPlan {
+/** A field or a KPI, checked: a static value, a formula, or a `reduce`. */
+export interface BlockValuePlan {
   label: string;
-  /** A static value; `undefined` for a formula. */
+  /** A static value; `null` for a formula or a `reduce`. */
   value: PrimitiveCellValue;
-  /** The formula, for a KPI Excel computes. */
+  /** The formula, for a value Excel computes. */
   formula?: FormulaExpr<string, string>;
+  /** The reducer, for a value computed in TypeScript over a table's records. */
+  reducer?: BlockReducer;
   format?: string;
   style?: BlockKpi["style"];
+}
+
+export type BlockKpiPlan = BlockValuePlan;
+
+/** Where a value sits in its block, as messages name it: `kpis[0]`, `fields[2]`. */
+export type BlockValueSlot = `${"fields" | "kpis"}[${number}]`;
+
+/** Every field and KPI of a block, with its slot. */
+export function blockValues(block: Pick<BlockPlan, "fields" | "kpis">) {
+  return [
+    ...block.fields.map((item, index) => ({ slot: `fields[${index}]` as BlockValueSlot, item })),
+    ...block.kpis.map((item, index) => ({ slot: `kpis[${index}]` as BlockValueSlot, item })),
+  ];
+}
+
+/** The value a field or KPI shows, once formulas and reducers are computed. */
+export function blockDisplayValue(
+  block: BlockPlan,
+  list: "fields" | "kpis",
+  index: number,
+): PrimitiveCellValue {
+  const item = block[list][index]!;
+  const slot: BlockValueSlot = `${list}[${index}]`;
+  if (item.formula) return block.formulaCells?.get(slot)?.value ?? null;
+  if (item.reducer) return block.reducedValues?.get(slot) ?? null;
+  return item.value;
 }
 
 /** A block as declared, checked. */
@@ -54,14 +83,18 @@ export interface BlockPlan {
   logo?: BlockLogoPlan;
   title?: string | RichText;
   subtitle?: string | RichText;
-  fields: BlockField[];
-  kpis: BlockKpiPlan[];
+  fields: BlockValuePlan[];
+  kpis: BlockValuePlan[];
   theme?: SpreadsheetTheme;
   style?: BlockStyles;
-  /** Cells of the KPI formulas, by KPI index, filled when the workbook is written. */
-  kpiCells?: Map<number, BlockKpiCell>;
-  /** Tables a streamed block's KPIs read, by KPI index then table name, bound when declared. */
-  kpiBindings?: Map<number, Map<string, BoundTable>>;
+  /** Cells of the field and KPI formulas, by slot, filled when the workbook is written. */
+  formulaCells?: Map<BlockValueSlot, BlockKpiCell>;
+  /** Tables a streamed block's formulas read, by slot then table name, bound when declared. */
+  formulaBindings?: Map<BlockValueSlot, Map<string, BoundTable>>;
+  /** Accumulators of a streamed block's reducers, by slot, stepped as rows are committed. */
+  reducerRuntimes?: Map<BlockValueSlot, { accumulator: unknown }>;
+  /** Values of the reducers, by slot, computed when the workbook is written. */
+  reducedValues?: Map<BlockValueSlot, PrimitiveCellValue>;
   /** Styles of its parts, resolved when the workbook is written, once its theme is known. */
   partStyles?: BlockPartStyles;
 }
@@ -181,36 +214,67 @@ function planLogo(id: string, logo: BlockLogo | undefined): BlockLogoPlan | unde
   return { data, mediaType, width, height, ...(logo.alt ? { alt: logo.alt } : {}) };
 }
 
-function planField(id: string, field: BlockField, index: number): BlockField {
-  if (typeof field !== "object" || field === null) fail(id, `fields[${index}] must be an object.`);
-  if (typeof field.label !== "string") fail(id, `fields[${index}].label must be text.`);
-  if (!isStaticValue(field.value)) {
-    fail(id, `fields[${index}].value must be text, a number, a boolean, a date or null.`);
-  }
-  return field;
-}
-
-function planKpi(id: string, kpi: BlockKpi, index: number): BlockKpiPlan {
-  if (typeof kpi !== "object" || kpi === null) fail(id, `kpis[${index}] must be an object.`);
-  if (typeof kpi.label !== "string") fail(id, `kpis[${index}].label must be text.`);
-  if (isBlockFormula(kpi.value)) {
-    const { value, ...rest } = kpi;
+/** Checks a field or a KPI: its value is static, a formula or a `reduce`. */
+function planValue(
+  id: string,
+  list: "fields" | "kpis",
+  item: BlockField | BlockKpi,
+  index: number,
+): BlockValuePlan {
+  const slot = `${list}[${index}]`;
+  if (typeof item !== "object" || item === null) fail(id, `${slot} must be an object.`);
+  if (typeof item.label !== "string") fail(id, `${slot}.label must be text.`);
+  if (isBlockFormula(item.value)) {
+    const { value, ...rest } = item;
     const formula = value.toExpr();
     if (!isWholeExpr(formula)) {
       fail(
         id,
-        `KPI "${kpi.label}": its formula passes a table column where a single value is expected, such as lookup({ is }) or countIf(…). Aggregate the column first, such as .sum() or .countA(), or pass a value.`,
+        `${list === "kpis" ? "KPI" : "Field"} "${item.label}": its formula passes a table column where a single value is expected, such as lookup({ is }) or countIf(…). Aggregate the column first, such as .sum() or .countA(), or pass a value.`,
       );
     }
     return { ...rest, value: null, formula };
   }
-  if (!isStaticValue(kpi.value)) {
+  if (isBlockReducer(item.value)) {
+    const { value, ...rest } = item;
+    return { ...rest, value: null, reducer: value };
+  }
+  if (!isStaticValue(item.value)) {
     fail(
       id,
-      `kpis[${index}].value must be a value or a formula such as refs.table("orders").column("total").sum().`,
+      `${slot}.value must be text, a number, a boolean, a date, null, a formula such as refs.table("orders").column("total").sum(), or refs.table("orders").reduce(…).`,
     );
   }
-  return kpi as BlockKpiPlan;
+  return item as BlockValuePlan;
+}
+
+/**
+ * The value a reducer gives, checked: what a cell can show. Called once the table's records are
+ * all stepped.
+ */
+export function finishBlockReducer(
+  blockId: string,
+  slot: BlockValueSlot,
+  label: string,
+  reducer: BlockReducer,
+  accumulator: unknown,
+): PrimitiveCellValue {
+  const value = reducer.finalize ? reducer.finalize(accumulator) : accumulator;
+  if (value === undefined) return null;
+  if (!isStaticValue(value)) {
+    fail(
+      blockId,
+      `${slot} ("${label}"): reduce() gave ${describeValue(value)}, but a cell takes text, a finite number, a boolean, a date or null.${reducer.finalize ? "" : " Add finalize to turn the accumulator into one."}`,
+    );
+  }
+  return value;
+}
+
+function describeValue(value: unknown) {
+  if (typeof value === "number") return String(value);
+  if (value instanceof Date) return "an invalid date";
+  if (Array.isArray(value)) return "an array";
+  return typeof value === "object" ? "an object" : `a ${typeof value}`;
 }
 
 /** Checks a block's options as they are declared, naming the block in every error. */
@@ -239,8 +303,8 @@ export function planBlock(params: {
   if (spec.fields !== undefined && !Array.isArray(spec.fields)) fail(id, "fields must be a list.");
   if (spec.kpis !== undefined && !Array.isArray(spec.kpis)) fail(id, "kpis must be a list.");
 
-  const fields = (spec.fields ?? []).map((field, index) => planField(id, field, index));
-  const kpis = (spec.kpis ?? []).map((kpi, index) => planKpi(id, kpi, index));
+  const fields = (spec.fields ?? []).map((field, index) => planValue(id, "fields", field, index));
+  const kpis = (spec.kpis ?? []).map((kpi, index) => planValue(id, "kpis", kpi, index));
   const logo = planLogo(id, spec.logo);
   const title = spec.title === "" ? undefined : spec.title;
   const subtitle = spec.subtitle === "" ? undefined : spec.subtitle;

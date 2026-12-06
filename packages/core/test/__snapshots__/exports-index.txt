@@ -12,6 +12,8 @@ value BlockFormula
 value BlockKpi
 value BlockLogo
 value BlockPlace
+value BlockReduceDefinition
+value BlockReduced
 value BlockRefs
 value BlockShape
 value BlockSheetRefs
@@ -19,6 +21,7 @@ value BlockSpec
 value BlockStyles
 value BlockTable
 value BlockValue
+value BlockValueInput
 value BoundRowImageContext
 value BoundRowNoteContext
 value CellNote

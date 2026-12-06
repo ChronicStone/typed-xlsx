@@ -2,7 +2,7 @@ import { measurePrimitiveValue, MAX_ROW_HEIGHT } from "../planner/metrics";
 import { isRichText, type RichText } from "../rich-text";
 import type { PrimitiveCellValue } from "../schema/builder";
 import type { CellStyle } from "../styles/types";
-import type { BlockPlan } from "./plan";
+import { blockDisplayValue, type BlockPlan } from "./plan";
 import { resolveBlockPartStyles } from "./styles";
 
 /** Part styles of a block whose theme is not resolved yet: the default theme. */
@@ -86,11 +86,9 @@ function rowHeight(style: CellStyle, lines: number, padding: number) {
   return Math.min(MAX_ROW_HEIGHT, lines * lineHeight(style) + padding);
 }
 
-/** The value a KPI shows, for measuring: its own, or the one computed for its formula. */
+/** The value a KPI shows, for measuring: its own, or the one computed for it. */
 export function kpiDisplayValue(block: BlockPlan, index: number): PrimitiveCellValue {
-  const kpi = block.kpis[index]!;
-  if (!kpi.formula) return kpi.value;
-  return block.kpiCells?.get(index)?.value ?? null;
+  return blockDisplayValue(block, "kpis", index);
 }
 
 /**
@@ -161,7 +159,9 @@ export function layoutBlockGrid(
     label: Math.max(0, ...block.fields.map((field) => measure(field.label, styles.fieldLabel))),
     value: Math.max(
       0,
-      ...block.fields.map((field) => measure(field.value, styles.fieldValue, field.format)),
+      ...block.fields.map((field, index) =>
+        measure(blockDisplayValue(block, "fields", index), styles.fieldValue, field.format),
+      ),
     ),
   };
   const labelSpan =
@@ -248,8 +248,8 @@ export function layoutBlockGrid(
     cells.push({ row, col: 0, span: labelSpan, part: "fieldLabel", index });
     cells.push({ row, col: labelSpan, span: width - labelSpan, part: "fieldValue", index });
     const valueWidth = spanWidth(labelSpan, width - labelSpan);
-    const lines =
-      typeof field.value === "string" ? lineCount(field.value, styles.fieldValue, valueWidth) : 1;
+    const shown = blockDisplayValue(block, "fields", index);
+    const lines = typeof shown === "string" ? lineCount(shown, styles.fieldValue, valueWidth) : 1;
     rowHeights.push(rowHeight(styles.fieldValue, Math.max(1, lines), 6));
     row += 1;
   });

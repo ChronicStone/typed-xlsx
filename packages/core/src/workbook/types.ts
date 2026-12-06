@@ -415,6 +415,8 @@ export interface BufferedTablePlan<T extends object> {
   context?: SchemaContext;
   render?: ReportTableRenderOptions;
   rowCount: number;
+  /** The records, as given and in the order they are written, for a block's `reduce`. */
+  records: readonly T[];
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;
   /** How the table pads its body cells. */

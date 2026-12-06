@@ -160,6 +160,14 @@ createExcelSchema<Order>()
   // @error tables: 'ref' can also hold text or booleans, which count() skips. Use countA() to count rows, or countIf()
   .column("a", { formula: ({ tables }) => tables.refsTable.column("ref").count() });
 
+// A formula column stays a formula: reduce() is a block value, not a formula.
+createExcelSchema<Order>()
+  .uses({ rates })
+  .column("a", {
+    // @error reduce: Property 'reduce' does not exist
+    formula: ({ tables }) => tables.rates.reduce({ init: () => 0, step: (n: number) => n }),
+  });
+
 createExcelSchema<Order>()
   .column("amount", { accessor: "amount" })
   // @error rates: Property 'rates' does not exist on type 'FormulaNoTables'

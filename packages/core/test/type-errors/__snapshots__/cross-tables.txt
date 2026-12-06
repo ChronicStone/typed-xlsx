@@ -27,48 +27,51 @@ The 'this' context of type 'FormulaTableColumn<{ flag: AccessorColumnValue<boole
 line 161 at tables.refsTable.column("ref").count() }
 The 'this' context of type 'FormulaTableColumn<{ flag: AccessorColumnValue<boolean, never, never>; ref: AccessorColumnValue<string | number, never, never>; }, "ref", "amount", never>' is not assignable to method's 'this' of type '"'ref' can also hold text or booleans, which count() skips. Use countA() to count rows, or countIf()​"'.
 
-line 166 at rates.column("rate").sum() });
+line 168 at reduce({ init: () => 0, step: (n: number
+Property 'reduce' does not exist on type 'FormulaTable<{ code: string; rate: number; updated: Date; }, never, never>'.
+
+line 174 at rates.column("rate").sum() });
 Property 'rates' does not exist on type 'FormulaNoTables'.
 
-line 176 at "later")),
+line 184 at "later")),
 Argument of type '"later"' is not assignable to parameter of type '"amount"'.
 
-line 185 at style: "warn", title: "Unknown" }),
+line 193 at style: "warn", title: "Unknown" }),
 Type '"warn"' is not assignable to type 'ValidationErrorStyle | undefined'.
 
-line 197 at { schema: withSet, rows: [] });
+line 205 at { schema: withSet, rows: [] });
 Argument of type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to parameter of type '({ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTab...'.
   Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
     Property 'tables' is missing in type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' but required in type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
 
-line 203 at "nope") }),
+line 211 at "nope") }),
 Argument of type '"nope"' is not assignable to parameter of type '"cats" | "fx" | "fxNarrow"'.
 
-line 207 at {
+line 215 at {
 Argument of type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to parameter of type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
   Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
     Property '"✗ the table bound to 'rates' has no column 'rate'. Its columns: code, updated"' is missing in type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' but required in type '{ readonly "\u2717 the table bound to 'rates' has no column 'rate'. Its columns: code, updated": true; }'.
 
-line 214 at {
+line 222 at {
 Argument of type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to parameter of type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
   Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
     Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is missing the following properties from type '{ readonly "\u2717 the table bound to 'rates' has no column 'code'. Its columns: name": true; readonly "\u2717 the table bound to 'rates' has no column 'rate'. Its columns: name": true; readonly "\u2717 the table bound to 'rates' has no column 'updated'. Its columns: name": true; }': "✗ the table bound to 'rates' has no column 'code'. Its columns: name", "✗ the table bound to 'rates' has no column 'rate'. Its columns: name", "✗ the table bound to 'rates' has no column 'updated'. Its columns: name"
 
-line 221 at {
+line 229 at {
 Argument of type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to parameter of type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
   Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to type '{ tables: (args: { refs: TableRefs<{ Rates: { fx: ChartTableShapeOf<ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", number>, "updated", Date>, NoFormulaTables>, undefined>; fxNarrow: ChartTabl...'.
     Property '"✗ tables binds 'extra', which the schema does not read. It reads: rates"' is missing in type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' but required in type '{ readonly "\u2717 tables binds 'extra', which the schema does not read. It reads: rates": true; }'.
 
-line 235 at tables: ({ refs }) => ({ rates: refs.tab
+line 243 at tables: ({ refs }) => ({ rates: refs.tab
 Type '({ refs }: { refs: any; }) => { rates: any; }' is not assignable to type '"'tables' is not a table option. Options: autoFilter, context, defaults, groupBy, groupSubRows, render, rows, schema, select, theme, title​"'.
 
-line 235 at refs }) => ({ rates: refs.table("fx") })
+line 243 at refs }) => ({ rates: refs.table("fx") })
 Binding element 'refs' implicitly has an 'any' type.
 
-line 239 at before: "Nope" } });
+line 247 at before: "Nope" } });
 Type '"Nope"' is not assignable to type '"Rates"'.
 
-line 250 at {
+line 258 at {
 Argument of type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to parameter of type '{ tables: (args: { refs: TableRefs<{ R: { fx: ChartTableShapeOf<ReportSchemaDefinition<{ code: string; rate: string; }, "code" | "rate", never, never, unknown, WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", string>, NoFormulaTables>, undefined>; }; }, "R">; }) => { ...; } & { ...; }; } &...'.
   Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is not assignable to type '{ tables: (args: { refs: TableRefs<{ R: { fx: ChartTableShapeOf<ReportSchemaDefinition<{ code: string; rate: string; }, "code" | "rate", never, never, unknown, WithColumnValue<WithColumnValue<EmptyColumnValues, "code", string>, "rate", string>, NoFormulaTables>, undefined>; }; }, "R">; }) => { ...; } & { ...; }; } &...'.
     Type '{ schema: ReportSchemaDefinition<Order, "currency" | "rate", never, never, unknown, EmptyColumnValues & { readonly "~tables"?: SchemaUsesShape<{ readonly rates: ReportSchemaDefinition<Rate, "code" | "rate" | "updated", never, never, unknown, WithColumnValue<...>, NoFormulaTables>; }> | undefined; } & { ...; } & { .....' is missing the following properties from type '{ readonly "\u2717 the table bound to 'rates' holds another type in column 'rate' than the schema 'rates' was declared with": true; readonly "\u2717 the table bound to 'rates' has no column 'updated'. Its columns: code, rate": true; }': "✗ the table bound to 'rates' holds another type in column 'rate' than the schema 'rates' was declared with", "✗ the table bound to 'rates' has no column 'updated'. Its columns: code, rate"
