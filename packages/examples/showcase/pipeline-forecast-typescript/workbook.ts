@@ -1,8 +1,6 @@
 import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
-import { createPipeline, OWNERS } from "./data";
+import { createPipeline, EXPORTED_ON, OWNERS } from "./data";
 import { pipelineSchema, PROBABILITY } from "./schema";
-
-export const EXPORTED_ON = new Date(Date.UTC(2026, 10, 15));
 
 /** The forecast as a snapshot: one sheet, every figure computed in TypeScript. */
 export function buildPipelineForecastTypescript() {

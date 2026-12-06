@@ -1,8 +1,6 @@
 import { createWorkbook, spreadsheetThemes } from "typed-xlsx";
-import { createPipeline, OWNERS, STAGES } from "./data";
+import { createPipeline, EXPORTED_ON, OWNERS, STAGES } from "./data";
 import { ownersSchema, pipelineSchema, stagesSchema } from "./schema";
-
-export const EXPORTED_ON = new Date(Date.UTC(2026, 10, 15));
 
 /** Every number below the pipeline's amounts is an Excel formula: edit a stage and it all moves. */
 export function buildPipelineForecastFormulas() {

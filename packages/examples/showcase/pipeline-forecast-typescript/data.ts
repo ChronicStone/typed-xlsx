@@ -53,6 +53,11 @@ const NEXT_STEPS = [
   "Kick-off scheduled",
 ];
 
+const Q4_START = new Date(Date.UTC(2026, 9, 1));
+/** The day the CRM export ran. */
+export const EXPORTED_ON = new Date(Date.UTC(2026, 10, 15));
+const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000);
+
 /** The Q4 2026 pipeline as exported from the CRM on 15 November 2026. */
 export function createPipeline(): Opportunity[] {
   const faker = createShowcaseFaker(2026_11);
@@ -77,7 +82,10 @@ export function createPipeline(): Opportunity[] {
       stage,
       product: faker.helpers.arrayElement(["Platform", "Platform", "Analytics add-on", "Services"] as const),
       amount,
-      closeOn: new Date(Date.UTC(2026, 9 + faker.number.int({ min: 1, max: 4 }), faker.number.int({ min: 1, max: 28 }))),
+      // Closed deals closed in Q4 before the export; open ones are due between the export and 31 Dec.
+      closeOn: stage.startsWith("Closed")
+        ? addDays(Q4_START, faker.number.int({ min: 0, max: 45 }))
+        : addDays(EXPORTED_ON, faker.number.int({ min: 1, max: 46 })),
       nextStep: stage.startsWith("Closed") ? "" : faker.helpers.arrayElement(NEXT_STEPS),
     };
   }).sort((a, b) => a.owner.localeCompare(b.owner) || b.amount - a.amount);
