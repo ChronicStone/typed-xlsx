@@ -164,7 +164,7 @@ export const sales = createExcelSchema<Sale>()
   .build();
 ```
 
-- `s.formula("sum" | "average" | "count" | "min" | "max")`, or a callback with `{ column, fx }`: a live formula over the data range.
+- `s.formula("sum" | "average" | "count" | "min" | "max")`, or a callback with `{ column, fx }`: a live formula over the data range. With `autoFilter: true` on the table, the filter stops above the summary rows, and `sum`, `average`, `count`, `countA`, `min`, `max` over the column become `SUBTOTAL()`, so totals follow the reader's filter.
 - `s.cell({ init, step, finalize })`: a value computed in TypeScript, across several fields. Works when streaming.
 - `s.label(text | ({ ctx }) => text)`, `s.empty()` (styled blank), `s.spacer()` (unstyled gap).
 - Each takes `style`, and formula and cell summaries take `conditionalStyle` (condition context `({ cell, fx })`, e.g. `cell.current().lt(0)`).

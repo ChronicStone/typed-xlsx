@@ -46,7 +46,7 @@ line 112 at accessor: "statuss", variants: {} });
 Type '"statuss"' is not assignable to type '"active" | "createdAt" | "customer.country" | "customer.name" | "firstName" | "price" | "qty" | "status" | "tags"'. Did you mean '"status"'?
 
 line 118 at payd: {} },
-Object literal may only specify known properties, and 'payd' does not exist in type 'BadgeVariants<"due" | "paid", Row, unknown> | Partial<BadgeVariants<"due" | "paid", Row, unknown>>'.
+Object literal may only specify known properties, and 'payd' does not exist in type 'BadgeVariants<"due" | "paid", Row, unknown> | PartialBadgeVariants<"due" | "paid", Row, unknown>'.
 
 line 125 at rgb: 1 } } } }, due: {} },
 Type 'number' is not assignable to type 'string'.

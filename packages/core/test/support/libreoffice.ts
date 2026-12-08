@@ -72,7 +72,8 @@ export function libreOfficeFormulaValues(bytes: Uint8Array) {
       new RegExp(`Target="([^"]*)"[^>]*Id="${sheet[2]}"`).exec(rels)?.[1];
     const xml = text(`xl/${target!.replace(/^\/?xl\//, "")}`);
     const name = sheet[1]!.replaceAll("&apos;", "'").replaceAll("&amp;", "&");
-    for (const cell of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*)>(.*?)<\/c>/g)) {
+    // `(?<!\/)>` skips empty cells (`<c r="B8" s="1"/>`), which would otherwise run on into the next.
+    for (const cell of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*)(?<!\/)>(.*?)<\/c>/g)) {
       if (!cell[3]!.includes("<f")) continue;
       const value = /<v>([^<]*)<\/v>/.exec(cell[3]!)?.[1];
       values.set(`${name}!${cell[1]}`, value ?? "");

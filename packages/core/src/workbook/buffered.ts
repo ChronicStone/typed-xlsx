@@ -32,7 +32,7 @@ import type { SheetPrintOptions, SheetVisibility } from "../print/types";
 import { applyColumnSelection } from "./internal/selection";
 import { clipColumnHeaders } from "./internal/text-overflow";
 import { computeSummaries } from "./internal/summaries";
-import { resolveAutoFilter } from "./internal/auto-filter";
+import { resolveAutoFilter, widenColumnsForFilterButtons } from "./internal/auto-filter";
 import { layoutSheet } from "./internal/layout";
 import { prepareSheetBlocks } from "../block/render";
 import {
@@ -242,6 +242,9 @@ function planTable<
       textOverflow,
       ...(crossTables ? { tables: crossTables } : {}),
     });
+    if (excelTable.autoFilter) {
+      widenColumnsForFilterButtons(planner.stats.columnWidths, resolvedColumns);
+    }
 
     return {
       id,
@@ -282,6 +285,15 @@ function planTable<
   const reportTable = table;
   const title = resolveLazyRichText(reportTable.title, { ctx: context as never });
   const summaries = computeSummaries(resolvedColumns, rows, context);
+  const autoFilter = resolveAutoFilter({
+    autoFilter: reportTable.autoFilter,
+    merges: planner.merges,
+    tableId: id,
+    mode: "buffered",
+  });
+  if (autoFilter) {
+    widenColumnsForFilterButtons(planner.stats.columnWidths, resolvedColumns);
+  }
   return {
     id,
     title,
@@ -317,12 +329,7 @@ function planTable<
       mode: table.schema.kind,
       ...(crossTables ? { tables: crossTables } : {}),
     }),
-    autoFilter: resolveAutoFilter({
-      autoFilter: reportTable.autoFilter,
-      merges: planner.merges,
-      tableId: id,
-      mode: "buffered",
-    }),
+    autoFilter,
     ...(reportTable.groupSubRows
       ? { subRowGroups: resolveSubRowGroups(reportTable.groupSubRows) }
       : {}),
