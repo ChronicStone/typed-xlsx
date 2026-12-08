@@ -522,6 +522,73 @@ createExcelSchema<{ status: "active" | "blocked" }>()
   })
   .build();
 
+// ── badge: a function accessor types `value` in variant labels ────────────────
+// The label callbacks used to get `value: never` when the accessor was an arrow function.
+
+type BadgeFnRow = { status: "open" | "closed"; owner: string };
+type IsExactly<A, B> =
+  (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
+const expectExactly = <_Check extends true>() => {};
+
+createExcelSchema<BadgeFnRow>()
+  .column("status", {
+    type: "badge",
+    accessor: (row) => row.status,
+    variants: {
+      open: {
+        label: ({ value }) => {
+          expectExactly<IsExactly<typeof value, "open" | "closed">>();
+          return value.toUpperCase();
+        },
+        style: { fill: { color: "DCFCE7" } },
+      },
+      closed: { label: ({ value }) => value.toUpperCase(), style: { fill: { color: "FEE2E2" } } },
+    },
+  })
+  .build();
+
+createExcelSchema<BadgeFnRow, { prefix: string }>({ mode: "excel-table" })
+  .column("status", {
+    type: "badge",
+    accessor: (row, ctx) => `${ctx.prefix}${row.status}`,
+    defaultVariant: {
+      label: ({ value, ctx }) => {
+        expectExactly<IsExactly<typeof value, string>>();
+        return `${ctx.prefix}${value.toUpperCase()}`;
+      },
+    },
+  })
+  .build();
+
+createExcelSchema<BadgeFnRow>()
+  .column("status", {
+    type: "badge",
+    accessor: (row) => (row.owner ? row.status : null),
+    variants: {
+      open: {
+        label: ({ value }) => {
+          expectExactly<IsExactly<typeof value, "open" | "closed" | null>>();
+          return value?.toUpperCase();
+        },
+      },
+    },
+    defaultVariant: { label: ({ value }) => value ?? "None" },
+  })
+  .build();
+
+createExcelSchema<BadgeFnRow>()
+  .column("status", {
+    type: "badge",
+    accessor: (row) => row.status,
+    variants: {
+      open: { label: "Open" },
+      closed: { label: "Closed" },
+      // @ts-expect-error variant keys still follow a function accessor's literal values
+      archived: { label: "Archived" },
+    },
+  })
+  .build();
+
 createExcelSchema<{ checks: boolean[] }>()
   .column("checks", {
     type: "checkbox",

@@ -343,6 +343,23 @@ export type BadgeVariants<
   BadgeVariantDefinition<T, BadgeVariantItemValue<TValue>, TContext>
 >;
 
+/**
+ * `variants` next to a `defaultVariant`: any of the keys. A mapped type of its own rather than
+ * `Partial<BadgeVariants>`: through `Partial`, a label callback got no contextual type when the
+ * accessor is a function, so its `value` was `any`.
+ */
+type PartialBadgeVariants<
+  TValue = BadgeSourceValue,
+  T extends object = any,
+  TContext extends SchemaContext = SchemaContext,
+> = {
+  [TKey in BadgeVariantKeys<TValue>]?: BadgeVariantDefinition<
+    T,
+    BadgeVariantItemValue<TValue>,
+    TContext
+  >;
+};
+
 export type BadgeColumnDefinition<
   TValue = BadgeSourceValue,
   T extends object = any,
@@ -353,7 +370,7 @@ export type BadgeColumnDefinition<
       defaultVariant?: never;
     }
   | {
-      variants?: Partial<BadgeVariants<TValue, T, TContext>>;
+      variants?: PartialBadgeVariants<TValue, T, TContext>;
       defaultVariant: BadgeVariantDefinition<T, BadgeVariantItemValue<TValue>, TContext>;
     };
 
@@ -1188,12 +1205,12 @@ type ReportColumnInputs<
  * The input shapes a definition is checked against: every column kind, as a plain union. No shape
  * is picked by a condition on the definition: callbacks are typed before the definition is known,
  * and a condition would freeze their parameters (`value: never`). The `type` key tells the shapes
- * apart.
+ * apart. The kinds whose callbacks read `value` (`hyperlink`, `badge`) are always in the union.
  */
 type ColumnInputFor<TDef, TInputs> =
-  | TInputs[("value" | "formula" | "hyperlink") & keyof TInputs]
+  | TInputs[("value" | "formula" | "hyperlink" | "badge") & keyof TInputs]
   | (TDef extends { readonly type: unknown }
-      ? ColumnKindOf<TDef> extends "hyperlink"
+      ? ColumnKindOf<TDef> extends "hyperlink" | "badge"
         ? never
         : ColumnKindOf<TDef> extends keyof TInputs
           ? TInputs[ColumnKindOf<TDef>]
