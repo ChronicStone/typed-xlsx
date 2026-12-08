@@ -1,7 +1,7 @@
 import type { GeneratedExamplesManifest } from "../src/_shared/report-types";
 
 export const generatedExamplesManifest = {
-  "generatedAt": "2026-12-06T23:01:43.891Z",
+  "generatedAt": "2026-12-08T11:05:41.371Z",
   "artifacts": [
     {
       "id": "changelog-data-bars",
