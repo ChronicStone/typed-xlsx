@@ -121,7 +121,8 @@ describe("groupBy (buffered)", () => {
     expectWorksheetChildOrder(sheet);
     expect(sheet).toContain('<sheetPr><outlinePr summaryBelow="0"/></sheetPr>');
     expect(sheet).toMatch(/<sheetFormatPr defaultRowHeight="[^"]+" outlineLevelRow="2"\/>/);
-    expect(sheet).toContain('<autoFilter ref="A1:D16"/>');
+    // Up to the last body row: the grand total on row 16 stays out of the filter.
+    expect(sheet).toContain('<autoFilter ref="A1:D15"/>');
     expect(shape(sheetRows(entries))).toEqual(expectedTwoLevels);
   });
 
@@ -573,7 +574,8 @@ describe("groupBy (stream)", () => {
     expectWorksheetChildOrder(sheet);
     expect(sheet).toContain('<sheetPr><outlinePr summaryBelow="0"/></sheetPr>');
     expect(sheet).toMatch(/outlineLevelRow="2"/);
-    expect(sheet).toContain('<autoFilter ref="A1:D16"/>');
+    // Up to the last body row: the grand total on row 16 stays out of the filter.
+    expect(sheet).toContain('<autoFilter ref="A1:D15"/>');
     const rows = sheetRows(entries);
     expect(rows).toEqual(bufferedRows());
     expect(rows[2]!.cells.A).toBe("Acme (streamed)");

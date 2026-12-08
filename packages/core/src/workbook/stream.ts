@@ -184,7 +184,7 @@ import { clipColumnHeaders } from "./internal/text-overflow";
 import type { CellStyle } from "../styles/types";
 import { buildWorksheetNames } from "../ooxml/sheet-names";
 import { groupSummaryRows } from "./internal/summaries";
-import { resolveAutoFilter } from "./internal/auto-filter";
+import { resolveAutoFilter, widenColumnsForFilterButtons } from "./internal/auto-filter";
 import {
   buildPlannedSummaries,
   lazySummaryRow,
@@ -1640,6 +1640,9 @@ class StreamTableBuilder<
         : formulaCell("", totalsRowValuesByColumnId.get(columnId));
     };
     this.widenColumnsForTrailers(summaries, totalsRowValue);
+    if (this.state.autoFilter || this.state.excelTable?.autoFilter) {
+      widenColumnsForFilterButtons(this.state.stats.columnWidths, this.state.columns);
+    }
     return {
       tableId: this.state.tableId,
       theme: this.state.theme,
@@ -2739,15 +2742,21 @@ async function* streamWorksheetXml(
   });
   merges.push(...(extras?.merges ?? []));
   const autoFilteredTables = positionedTables.filter((positioned) => positioned.table.autoFilter);
+  const filtered = autoFilteredTables.length === 1 ? autoFilteredTables[0]! : undefined;
+  const filteredChrome = filtered ? getStreamReportChrome(filtered.table) : undefined;
   const autoFilter =
-    autoFilteredTables.length === 1
+    filtered && filteredChrome
       ? writeWorksheetAutoFilter({
-          startRow:
-            autoFilteredTables[0]!.rowOffset +
-            getStreamReportChrome(autoFilteredTables[0]!.table).autoFilterRowOffset,
-          endRow: autoFilteredTables[0]!.rowOffset + autoFilteredTables[0]!.height - 1,
-          startCol: autoFilteredTables[0]!.columnOffset,
-          endCol: autoFilteredTables[0]!.columnOffset + autoFilteredTables[0]!.width - 1,
+          startRow: filtered.rowOffset + filteredChrome.autoFilterRowOffset,
+          // The header row through the last body row: summary rows stay out of the filter and its
+          // sort.
+          endRow:
+            filtered.rowOffset +
+            filteredChrome.bodyRowOffset +
+            filtered.table.committedPhysicalRows -
+            1,
+          startCol: filtered.columnOffset,
+          endCol: filtered.columnOffset + filtered.width - 1,
         })
       : "";
   const tablesLastRow = positionedTables.reduce(
@@ -3069,7 +3078,9 @@ function appendTableTrailerRows(
                   rangeHasSubtotals: positioned.table.rowGroups.some((level) => level.subtotals),
                 },
               }
-            : {}),
+            : positioned.table.autoFilter
+              ? { subtotal: { rangeHasSubtotals: false, recordsOnly: true } }
+              : {}),
           // Only row-aware summary formulas read this, once per table.
           get logicalRows() {
             return (logicalRows ??=

@@ -477,7 +477,8 @@ function resolveSheetAutoFilter(
 
   return {
     startRow: positioned.rowOffset + chrome.autoFilterRowOffset,
-    endRow: positioned.rowOffset + positioned.height - 1,
+    // The header row through the last body row: summary rows stay out of the filter and its sort.
+    endRow: positioned.rowOffset + chrome.bodyRowOffset + positioned.table.planner.rows.length - 1,
     startCol: positioned.columnOffset,
     endCol: positioned.columnOffset + positioned.width - 1,
   };
@@ -799,7 +800,9 @@ function writeTableIntoRowMap(
                   rangeHasSubtotals: table.rowGroups.some((level) => level.subtotals),
                 },
               }
-            : {}),
+            : table.autoFilter
+              ? { subtotal: { rangeHasSubtotals: false, recordsOnly: true } }
+              : {}),
           logicalRows: table.planner.rows
             .filter(
               (row, index, rows) =>

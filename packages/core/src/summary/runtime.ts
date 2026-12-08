@@ -103,12 +103,18 @@ export interface SummaryFormulaContext {
   column: number;
   logicalRows?: Array<{ startRow: number; endRow: number }>;
   /**
-   * Set in a grouped table: `sum`, `average`, `count`, `min` and `max` over the column become
-   * `SUBTOTAL()`, which skips the subtotal rows in the range and rows a filter hides.
+   * Set in a grouped table, and in a table with an autoFilter: `sum`, `average`, `count`, `min` and
+   * `max` over the column become `SUBTOTAL()`, which skips the subtotal rows in the range and rows a
+   * filter hides.
    */
   subtotal?: {
     /** The range holds subtotal rows, which any other function over it would count. */
     rangeHasSubtotals: boolean;
+    /**
+     * The range holds records only, no group label rows: `countA` becomes `SUBTOTAL(3)` too. Set for
+     * a flat table with an autoFilter.
+     */
+    recordsOnly?: boolean;
     /** Names the summary in errors. */
     owner?: { columnId: string; summaryIndex: number };
   };

@@ -352,6 +352,8 @@ const SUBTOTAL_FUNCTION_CODES: Record<string, number> = {
   MIN: 5,
   SUM: 9,
 };
+/** `COUNTA` as a `SUBTOTAL()`, for a range of records only: in a grouped table it counts the labels. */
+const SUBTOTAL_COUNTA_CODE = 3;
 
 /** Excel rejects a function call with more arguments than this. */
 const EXCEL_MAX_FUNCTION_ARGUMENTS = 255;
@@ -536,7 +538,9 @@ function serializeSummaryFormulaExpr(
     }
 
     if (context.subtotal && expr.args.some(isSummaryColumnRange)) {
-      const code = SUBTOTAL_FUNCTION_CODES[expr.name];
+      const code =
+        SUBTOTAL_FUNCTION_CODES[expr.name] ??
+        (context.subtotal.recordsOnly && expr.name === "COUNTA" ? SUBTOTAL_COUNTA_CODE : undefined);
       if (code !== undefined && expr.args.length === 1) {
         return `SUBTOTAL(${code},${serializeSummaryFormulaExpr(expr.args[0]!, context)})`;
       }
