@@ -130,8 +130,40 @@ export function serializeCellAt(
   textOverflow?: TextOverflowPolicy,
   fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
 ) {
+  if (value === null || value === undefined) {
+    return `<c r="${colLetters}${rowNumber}"${styleAttr}/>`;
+  }
+
+  const kind = typeof value;
+  if (kind === "number") {
+    if (!Number.isFinite(value as number)) {
+      throw new Error(
+        `Cell ${colLetters}${rowNumber} has the number ${String(value)}. Excel cannot store it: map it to null or a finite number in the accessor.`,
+      );
+    }
+    return `<c r="${colLetters}${rowNumber}"${styleAttr}><v>${value}</v></c>`;
+  }
+
+  if (kind === "string") {
+    const str =
+      (value as string).length > 32_767
+        ? fitCellText(`${colLetters}${rowNumber}`, value as string, textOverflow)
+        : (value as string);
+    const index = sharedStrings.add(str);
+    if (index < 0) {
+      return `<c r="${colLetters}${rowNumber}" t="inlineStr"${styleAttr}><is>${textElement(str)}</is></c>`;
+    }
+    return `<c r="${colLetters}${rowNumber}"${styleAttr} t="s"><v>${index}</v></c>`;
+  }
+
+  if (kind === "boolean") {
+    return `<c r="${colLetters}${rowNumber}"${styleAttr} t="b"><v>${value ? "1" : "0"}</v></c>`;
+  }
+
   const ref = `${colLetters}${rowNumber}`;
-  const opening = `<c r="${ref}"${styleAttr}`;
+  if (value instanceof Date) {
+    return `<c r="${ref}"${styleAttr}><v>${toExcelSerialDate(ref, value)}</v></c>`;
+  }
 
   if (isRichText(value)) {
     return `<c r="${ref}" t="inlineStr"${styleAttr}><is>${writeRichTextRuns(fitRichText(ref, value, textOverflow), fontOfStyle?.(styleIndex))}</is></c>`;
@@ -139,7 +171,7 @@ export function serializeCellAt(
 
   if (isFormulaCell(value)) {
     return serializeFormulaCell(
-      opening,
+      `<c r="${ref}"${styleAttr}`,
       ref,
       value.formula,
       value.value,
@@ -149,27 +181,22 @@ export function serializeCellAt(
   }
 
   const writable = toWritableValue(ref, value, textOverflow);
-
   if (writable === null) {
-    return `${opening}/>`;
+    return `<c r="${ref}"${styleAttr}/>`;
   }
-
   if (typeof writable === "string") {
     const index = sharedStrings.add(writable);
     if (index < 0)
       return `<c r="${ref}" t="inlineStr"${styleAttr}><is>${textElement(writable)}</is></c>`;
-    return `${opening} t="s"><v>${index}</v></c>`;
+    return `<c r="${ref}"${styleAttr} t="s"><v>${index}</v></c>`;
   }
-
   if (typeof writable === "number") {
-    return `${opening}><v>${writable}</v></c>`;
+    return `<c r="${ref}"${styleAttr}><v>${writable}</v></c>`;
   }
-
   if (typeof writable === "boolean") {
-    return `${opening} t="b"><v>${writable ? "1" : "0"}</v></c>`;
+    return `<c r="${ref}"${styleAttr} t="b"><v>${writable ? "1" : "0"}</v></c>`;
   }
-
-  return `${opening}><v>${toExcelSerialDate(ref, writable)}</v></c>`;
+  return `<c r="${ref}"${styleAttr}><v>${toExcelSerialDate(ref, writable)}</v></c>`;
 }
 
 /** `opening` is `<c r=".." s=".."` without its end; the cached value's type follows it. */

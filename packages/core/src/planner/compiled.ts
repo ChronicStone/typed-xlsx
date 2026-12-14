@@ -3,9 +3,11 @@ import {
   formulaCell,
   type FormulaError,
   getCellPrimitiveValue,
+  isFormulaCell,
   type CellData,
 } from "../cell-data";
 import { isRichText } from "../rich-text";
+import { toExcelSerial } from "../excel-date";
 import { toWallClockValue, type WallClock } from "../time-zone";
 import type { PrimitiveCellValue, SchemaContext } from "../schema/builder";
 import type { CellStyle, FontStyle } from "../styles/types";
@@ -13,7 +15,7 @@ import type { TableBodyStyles } from "../styles/body";
 import type { SharedStringsCollector } from "../ooxml/shared-strings";
 import { serializeCellAt, toColumnLetters } from "../ooxml/cells";
 import { isNumericText } from "../ooxml/ignored-errors";
-import { writeWorksheetRow, type WorksheetRowOutline } from "../ooxml/worksheet-parts";
+import { type WorksheetRowOutline } from "../ooxml/worksheet-parts";
 import {
   clampRowHeight,
   countLines,
@@ -41,26 +43,118 @@ import {
 } from "./rows";
 
 const DEFAULT_ROW_HEIGHT = getDefaultRowHeight();
+const EXCEL_MIN_DATE_MS = Date.UTC(1900, 0, 1);
+const EXCEL_MAX_DATE_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+const UNICODE_SPACE = /\s/;
 
 const textEncoder = new TextEncoder();
+const nodeBuffer = (
+  globalThis as {
+    Buffer?: {
+      from?: (value: string, encoding: "utf8") => Uint8Array;
+      allocUnsafe?: (size: number) => Uint8Array;
+    };
+  }
+).Buffer;
+const nodeBufferFrom =
+  typeof nodeBuffer?.from === "function" ? nodeBuffer.from.bind(nodeBuffer) : undefined;
+const allocBytes: (size: number) => Uint8Array =
+  typeof nodeBuffer?.allocUnsafe === "function"
+    ? (size) => nodeBuffer.allocUnsafe!(size)
+    : (size) => new Uint8Array(size);
 
+export function encodeUtf8(value: string): Uint8Array {
+  return nodeBufferFrom ? nodeBufferFrom(value, "utf8") : textEncoder.encode(value);
+}
+
+function isSpaceCode(code: number, value: string, index: number) {
+  if (code <= 32) return code === 32 || (code >= 9 && code <= 13);
+  return code >= 160 && UNICODE_SPACE.test(value[index]!);
+}
+
+function isHexCode(code: number) {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+}
+
+/**
+ * Streams worksheet XML directly into UTF-8 byte chunks without building intermediate row/cell
+ * ConsString trees or flattening large JS strings before encoding.
+ */
 export class XmlChunkWriter {
-  private readonly slab = new Uint8Array(128 * 1024);
+  private buf: Uint8Array;
   private pos = 0;
+  private readonly capacity: number;
 
-  constructor(private readonly flushBytes = 64 * 1024) {}
+  constructor(private readonly flushBytes = 64 * 1024) {
+    this.capacity = Math.max(flushBytes + 64 * 1024, 128 * 1024);
+    this.buf = allocBytes(this.capacity);
+  }
+
+  private ensure(extra: number) {
+    if (this.pos + extra <= this.buf.length) return;
+    let nextCap = this.buf.length * 2;
+    while (nextCap < this.pos + extra) nextCap *= 2;
+    const grown = allocBytes(nextCap);
+    grown.set(this.buf.subarray(0, this.pos));
+    this.buf = grown;
+  }
+
+  writeAscii(str: string) {
+    const len = str.length;
+    this.ensure(len);
+    this.pos = writeAsciiTo(this.buf, this.pos, str);
+  }
+
+  writeUtf8(str: string) {
+    const len = str.length;
+    if (len === 0) return;
+    this.ensure(len * 3);
+    const buf = this.buf;
+    let p = this.pos;
+    for (let i = 0; i < len; i += 1) {
+      const c = str.charCodeAt(i);
+      if (c < 0x80) {
+        buf[p++] = c;
+      } else if (c < 0x800) {
+        buf[p++] = 0xc0 | (c >> 6);
+        buf[p++] = 0x80 | (c & 0x3f);
+      } else if (c >= 0xd800 && c <= 0xdbff) {
+        if (i + 1 < len) {
+          const next = str.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            i += 1;
+            const cp = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+            buf[p++] = 0xf0 | (cp >> 18);
+            buf[p++] = 0x80 | ((cp >> 12) & 0x3f);
+            buf[p++] = 0x80 | ((cp >> 6) & 0x3f);
+            buf[p++] = 0x80 | (cp & 0x3f);
+            continue;
+          }
+        }
+        buf[p++] = 0xef;
+        buf[p++] = 0xbf;
+        buf[p++] = 0xbd;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        buf[p++] = 0xef;
+        buf[p++] = 0xbf;
+        buf[p++] = 0xbd;
+      } else {
+        buf[p++] = 0xe0 | (c >> 12);
+        buf[p++] = 0x80 | ((c >> 6) & 0x3f);
+        buf[p++] = 0x80 | (c & 0x3f);
+      }
+    }
+    this.pos = p;
+  }
 
   write(xml: string, out: { push(chunk: Uint8Array): void }) {
-    const maxBytes = xml.length * 3;
-    if (maxBytes > this.slab.length) {
-      this.flush(out);
-      out.push(textEncoder.encode(xml));
-      return;
-    }
-    if (this.pos + maxBytes > this.slab.length) {
+    this.writeUtf8(xml);
+    if (this.pos >= this.flushBytes) {
       this.flush(out);
     }
-    this.pos += textEncoder.encodeInto(xml, this.slab.subarray(this.pos)).written;
+  }
+
+  maybeFlush(out: { push(chunk: Uint8Array): void }) {
     if (this.pos >= this.flushBytes) {
       this.flush(out);
     }
@@ -68,9 +162,289 @@ export class XmlChunkWriter {
 
   flush(out: { push(chunk: Uint8Array): void }) {
     if (this.pos === 0) return;
-    out.push(this.slab.slice(0, this.pos));
+    if (this.pos >= this.buf.length >>> 2) {
+      out.push(this.buf.subarray(0, this.pos));
+      this.buf = allocBytes(this.capacity);
+    } else {
+      const copy = allocBytes(this.pos);
+      copy.set(this.buf.subarray(0, this.pos));
+      out.push(copy);
+      if (this.buf.length > this.capacity) {
+        this.buf = allocBytes(this.capacity);
+      }
+    }
     this.pos = 0;
   }
+
+  discard() {
+    this.pos = 0;
+    if (this.buf.length > this.capacity) {
+      this.buf = allocBytes(this.capacity);
+    }
+  }
+
+  /** Fast inline cell writers that batch `ensure()` checks per cell instead of per token. */
+  writeRowOpen(rowNumber: number, height: number, outline?: WorksheetRowOutline) {
+    this.ensure(96);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, '<row r="');
+    p = writeUintTo(buf, p, rowNumber);
+    p = writeAsciiTo(buf, p, '" ht="');
+    p = writeNumberTo(buf, p, height);
+    p = writeAsciiTo(buf, p, '" customHeight="1"');
+    if (outline) {
+      if (outline.hidden) p = writeAsciiTo(buf, p, ' hidden="1"');
+      if (outline.level > 0) {
+        p = writeAsciiTo(buf, p, ' outlineLevel="');
+        p = writeUintTo(buf, p, outline.level);
+        buf[p++] = 34;
+      }
+      if (outline.collapsed) p = writeAsciiTo(buf, p, ' collapsed="1"');
+    }
+    buf[p++] = 62;
+    this.pos = p;
+  }
+
+  writeEmptyCell(cellOpen: string, rowNumber: number, styleAttr: string) {
+    this.ensure(cellOpen.length + styleAttr.length + 16);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    buf[p++] = 34;
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    buf[p++] = 47;
+    buf[p++] = 62;
+    this.pos = p;
+  }
+
+  writeNumberCell(cellOpen: string, rowNumber: number, styleAttr: string, value: number) {
+    this.ensure(cellOpen.length + styleAttr.length + 52);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    buf[p++] = 34;
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    p = writeAsciiTo(buf, p, "><v>");
+    p = writeNumberTo(buf, p, value);
+    p = writeAsciiTo(buf, p, "</v></c>");
+    this.pos = p;
+  }
+
+  writeSharedStringCell(cellOpen: string, rowNumber: number, styleAttr: string, idx: number) {
+    this.ensure(cellOpen.length + styleAttr.length + 40);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    buf[p++] = 34;
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    p = writeAsciiTo(buf, p, ' t="s"><v>');
+    p = writeUintTo(buf, p, idx);
+    p = writeAsciiTo(buf, p, "</v></c>");
+    this.pos = p;
+  }
+
+  writeInlineStringCell(cellOpen: string, rowNumber: number, styleAttr: string, value: string) {
+    const len = value.length;
+    this.ensure(cellOpen.length + styleAttr.length + len * 6 + 72);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    p = writeAsciiTo(buf, p, '" t="inlineStr"');
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    if (len === 0) {
+      p = writeAsciiTo(buf, p, "><is><t></t></is></c>");
+      this.pos = p;
+      return;
+    }
+    const preserve =
+      isSpaceCode(value.charCodeAt(0), value, 0) ||
+      isSpaceCode(value.charCodeAt(len - 1), value, len - 1) ||
+      value.indexOf("\n") !== -1 ||
+      value.indexOf("\t") !== -1;
+    p = writeAsciiTo(buf, p, preserve ? '><is><t xml:space="preserve">' : "><is><t>");
+    this.pos = p;
+    this.writeEscapedXstringUnchecked(value);
+    this.pos = writeAsciiTo(this.buf, this.pos, "</t></is></c>");
+  }
+
+  writeBooleanCell(cellOpen: string, rowNumber: number, styleAttr: string, value: boolean) {
+    this.ensure(cellOpen.length + styleAttr.length + 32);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    buf[p++] = 34;
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    p = writeAsciiTo(buf, p, value ? ' t="b"><v>1</v></c>' : ' t="b"><v>0</v></c>');
+    this.pos = p;
+  }
+
+  writeFormulaNumberCell(
+    cellOpen: string,
+    rowNumber: number,
+    styleAttr: string,
+    formula: string,
+    cached: number | null | undefined,
+  ) {
+    this.ensure(cellOpen.length + styleAttr.length + formula.length * 6 + 64);
+    const buf = this.buf;
+    let p = writeAsciiTo(buf, this.pos, cellOpen);
+    p = writeUintTo(buf, p, rowNumber);
+    buf[p++] = 34;
+    if (styleAttr) p = writeAsciiTo(buf, p, styleAttr);
+    p = writeAsciiTo(buf, p, "><f>");
+    this.pos = p;
+    this.writeEscapedXstringUnchecked(formula);
+    p = this.pos;
+    if (cached === null || cached === undefined) {
+      p = writeAsciiTo(this.buf, p, "</f></c>");
+    } else {
+      p = writeAsciiTo(this.buf, p, "</f><v>");
+      p = writeNumberTo(this.buf, p, cached);
+      p = writeAsciiTo(this.buf, p, "</v></c>");
+    }
+    this.pos = p;
+  }
+
+  private writeEscapedXstringUnchecked(value: string) {
+    const len = value.length;
+    const buf = this.buf;
+    let p = this.pos;
+    for (let i = 0; i < len; i += 1) {
+      const c = value.charCodeAt(i);
+      if (c < 0x80) {
+        if (c > 62 && c !== 95) {
+          buf[p++] = c;
+          continue;
+        }
+        if (c === 95) {
+          if (
+            i + 6 < len &&
+            value.charCodeAt(i + 1) === 120 &&
+            value.charCodeAt(i + 6) === 95 &&
+            isHexCode(value.charCodeAt(i + 2)) &&
+            isHexCode(value.charCodeAt(i + 3)) &&
+            isHexCode(value.charCodeAt(i + 4)) &&
+            isHexCode(value.charCodeAt(i + 5))
+          ) {
+            buf[p++] = 95;
+            buf[p++] = 120;
+            buf[p++] = 48;
+            buf[p++] = 48;
+            buf[p++] = 53;
+            buf[p++] = 70;
+            buf[p++] = 95;
+          } else {
+            buf[p++] = 95;
+          }
+          continue;
+        }
+        if (c === 38) {
+          buf[p++] = 38;
+          buf[p++] = 97;
+          buf[p++] = 109;
+          buf[p++] = 112;
+          buf[p++] = 59;
+          continue;
+        }
+        if (c === 60) {
+          buf[p++] = 38;
+          buf[p++] = 108;
+          buf[p++] = 116;
+          buf[p++] = 59;
+          continue;
+        }
+        if (c === 62) {
+          buf[p++] = 38;
+          buf[p++] = 103;
+          buf[p++] = 116;
+          buf[p++] = 59;
+          continue;
+        }
+        if (c === 34) {
+          buf[p++] = 38;
+          buf[p++] = 113;
+          buf[p++] = 117;
+          buf[p++] = 111;
+          buf[p++] = 116;
+          buf[p++] = 59;
+          continue;
+        }
+        if (c === 39) {
+          buf[p++] = 38;
+          buf[p++] = 97;
+          buf[p++] = 112;
+          buf[p++] = 111;
+          buf[p++] = 115;
+          buf[p++] = 59;
+          continue;
+        }
+        if (c >= 0x20 || c === 9 || c === 10 || c === 13) {
+          buf[p++] = c;
+        }
+      } else if (c < 0x800) {
+        buf[p++] = 0xc0 | (c >> 6);
+        buf[p++] = 0x80 | (c & 0x3f);
+      } else if (c >= 0xd800 && c <= 0xdbff) {
+        if (i + 1 < len) {
+          const next = value.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            i += 1;
+            const cp = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+            buf[p++] = 0xf0 | (cp >> 18);
+            buf[p++] = 0x80 | ((cp >> 12) & 0x3f);
+            buf[p++] = 0x80 | ((cp >> 6) & 0x3f);
+            buf[p++] = 0x80 | (cp & 0x3f);
+          }
+        }
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        // drop unpaired low surrogate
+      } else if (c !== 0xfffe && c !== 0xffff) {
+        buf[p++] = 0xe0 | (c >> 12);
+        buf[p++] = 0x80 | ((c >> 6) & 0x3f);
+        buf[p++] = 0x80 | (c & 0x3f);
+      }
+    }
+    this.pos = p;
+  }
+}
+
+function writeAsciiTo(buf: Uint8Array, pos: number, str: string): number {
+  const len = str.length;
+  for (let i = 0; i < len; i += 1) {
+    buf[pos++] = str.charCodeAt(i);
+  }
+  return pos;
+}
+
+function writeUintTo(buf: Uint8Array, pos: number, n: number): number {
+  if (n < 10) {
+    buf[pos++] = 48 + n;
+    return pos;
+  }
+  if (n < 100) {
+    buf[pos++] = 48 + ((n / 10) | 0);
+    buf[pos++] = 48 + (n % 10);
+    return pos;
+  }
+  const start = pos;
+  let v = n;
+  while (v > 0) {
+    buf[pos++] = 48 + (v % 10);
+    v = Math.floor(v / 10);
+  }
+  for (let l = start, r = pos - 1; l < r; l += 1, r -= 1) {
+    const tmp = buf[l]!;
+    buf[l] = buf[r]!;
+    buf[r] = tmp;
+  }
+  return pos;
+}
+
+function writeNumberTo(buf: Uint8Array, pos: number, n: number): number {
+  if (Number.isInteger(n) && n >= 0 && n <= 0x7fffffff) {
+    return writeUintTo(buf, pos, n);
+  }
+  return writeAsciiTo(buf, pos, String(n));
 }
 
 export interface CompiledColumn<T extends object> {
@@ -78,6 +452,7 @@ export interface CompiledColumn<T extends object> {
   readonly id: string;
   readonly column: ResolvedColumn<T>;
   readonly colLetters: string;
+  readonly cellOpen: string;
 
   readonly accessorKind: "none" | "key" | "path" | "fn";
   readonly accessorKey: string | undefined;
@@ -110,6 +485,9 @@ export interface CompiledColumn<T extends object> {
   styleFStrIdx: number;
   styleFBoolIdx: number;
 
+  lastStr: string | undefined;
+  lastStrIdx: number;
+
   readonly expr: FormulaExpr<string, string> | undefined;
   readonly singleRowFormula: ((rowIndex: number) => string) | undefined;
 }
@@ -123,6 +501,7 @@ export interface CompiledTable<T extends object> {
   /** Pre-bound fast evaluation context for fallback formulas (reads flat `rowValues` array). */
   readonly transformedValues: unknown[];
   readonly rowValues: CellData[];
+  readonly rowStyleIndices: Int32Array;
   readonly rowValueFn: (index: number) => CellData | undefined;
   readonly evalContext: FormulaEvaluationContext;
   /** Sets the declaration index of the formula currently being evaluated (for forward-ref gating). */
@@ -230,11 +609,13 @@ export function compileTable<T extends object>(params: {
       }
     }
 
+    const colLetters = toColumnLetters(columnOffset + i);
     compiled[i] = {
       index: i,
       id: column.id,
       column,
-      colLetters: toColumnLetters(columnOffset + i),
+      colLetters,
+      cellOpen: `<c r="${colLetters}`,
       accessorKind,
       accessorKey,
       accessorPath,
@@ -261,12 +642,15 @@ export function compileTable<T extends object>(params: {
       styleFNumIdx: -1,
       styleFStrIdx: -1,
       styleFBoolIdx: -1,
+      lastStr: undefined,
+      lastStrIdx: -1,
       expr,
       singleRowFormula,
     };
   }
 
   const rowValues: CellData[] = new Array(colCount);
+  const rowStyleIndices = new Int32Array(colCount);
   let evalDeclLimit = Number.MAX_SAFE_INTEGER;
   const evalOrder = columnEvaluationOrder(columns);
   const scopeColumnIndexes = new Map<string, number[]>();
@@ -322,6 +706,7 @@ export function compileTable<T extends object>(params: {
       !hasImages && !hasHyperlinks && !hasNotes && allSingleRowFormulasCompile,
     transformedValues: [],
     rowValues,
+    rowStyleIndices,
     rowValueFn: (index: number) => rowValues[index],
     evalContext,
     setEvalDeclLimit(limit: number) {
@@ -338,6 +723,8 @@ export function compileTable<T extends object>(params: {
         col.styleFNumIdx = -1;
         col.styleFStrIdx = -1;
         col.styleFBoolIdx = -1;
+        col.lastStr = undefined;
+        col.lastStrIdx = -1;
       }
     },
   };
@@ -484,18 +871,16 @@ export function readTransformedValue<T extends object>(
     : (value ?? column.defaultValue ?? null);
 }
 
-export function tryEvaluateSingleRow<T extends object>(params: {
-  compiled: CompiledTable<T>;
-  preparedColumns?: unknown[][];
-  row: T;
-  logicalRowIndex: number;
-  formulaRowIndex: number;
-  ctx: SchemaContext | undefined;
-  textOverflow: TextOverflowPolicy | undefined;
-  storeFormulaValues: boolean;
-}): boolean {
-  const { compiled, row, logicalRowIndex, formulaRowIndex, ctx, textOverflow, storeFormulaValues } =
-    params;
+export function tryEvaluateSingleRow<T extends object>(
+  compiled: CompiledTable<T>,
+  row: T,
+  logicalRowIndex: number,
+  formulaRowIndex: number,
+  ctx: SchemaContext | undefined,
+  textOverflow: TextOverflowPolicy | undefined,
+  storeFormulaValues: boolean,
+  preparedColumns?: Array<unknown[] | undefined>,
+): boolean {
   const cols = compiled.columns;
   const colCount = cols.length;
   const rowValues = compiled.rowValues;
@@ -506,8 +891,9 @@ export function tryEvaluateSingleRow<T extends object>(params: {
       rowValues[i] = null;
       continue;
     }
-    const transformed = params.preparedColumns
-      ? params.preparedColumns[i]![logicalRowIndex]
+    const prepared = preparedColumns?.[i];
+    const transformed = prepared
+      ? prepared[logicalRowIndex]
       : readTransformedValue(col, row, logicalRowIndex, ctx);
 
     compiled.transformedValues[i] = transformed;
@@ -573,51 +959,35 @@ export function tryEvaluateSingleRow<T extends object>(params: {
 }
 
 /**
- * Serializes a single-row record (already evaluated into `compiled.rowValues[]`) directly into one
- * `<row ...>...</row>` string while updating column widths and numeric-text flags in the same pass.
+ * Writes a single-row record (already evaluated into `compiled.rowValues[]`) directly into
+ * `writer`'s UTF-8 byte buffer while updating column widths and numeric-text flags in the same pass.
  */
-export function serializeCompiledSingleRow<T extends object>(params: {
-  compiled: CompiledTable<T>;
-  row: T;
-  logicalRowIndex: number;
-  sheetRowNumber: number;
-  ctx: SchemaContext | undefined;
-  sharedStrings: SharedStringsCollector;
-  bodyStyles: TableBodyStyles;
-  textOverflow: TextOverflowPolicy | undefined;
-  defaultRowHeight: number;
-  outline?: WorksheetRowOutline;
-  widths: Float64Array;
-  widthCapped: Uint8Array;
-  numericTextFlags: Uint8Array;
-  measureFormulas: boolean;
-  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined;
-}): string {
-  const {
-    compiled,
-    row,
-    logicalRowIndex,
-    sheetRowNumber,
-    ctx,
-    sharedStrings,
-    bodyStyles,
-    textOverflow,
-    defaultRowHeight,
-    outline,
-    widths,
-    widthCapped,
-    numericTextFlags,
-    measureFormulas,
-    fontOfStyle,
-  } = params;
-
+export function writeCompiledSingleRow<T extends object>(
+  writer: XmlChunkWriter,
+  out: { push(chunk: Uint8Array): void },
+  compiled: CompiledTable<T>,
+  row: T,
+  logicalRowIndex: number,
+  sheetRowNumber: number,
+  ctx: SchemaContext | undefined,
+  sharedStrings: SharedStringsCollector,
+  bodyStyles: TableBodyStyles,
+  textOverflow: TextOverflowPolicy | undefined,
+  defaultRowHeight: number,
+  widths: Float64Array,
+  widthCapped: Uint8Array,
+  numericTextFlags: Uint8Array,
+  measureFormulas: boolean,
+  fontOfStyle?: (styleIndex: number | undefined) => FontStyle | undefined,
+  outline?: WorksheetRowOutline,
+): void {
   const cols = compiled.columns;
   const colCount = cols.length;
   const rowValues = compiled.rowValues;
+  const rowStyleIndices = compiled.rowStyleIndices;
   const rowValueFn = compiled.rowValueFn;
 
   let rowHeight = defaultRowHeight > DEFAULT_ROW_HEIGHT ? defaultRowHeight : DEFAULT_ROW_HEIGHT;
-  let cells = "";
 
   for (let i = 0; i < colCount; i += 1) {
     const col = cols[i]!;
@@ -636,9 +1006,8 @@ export function serializeCompiledSingleRow<T extends object>(params: {
       if (isNumericText(value)) numericTextFlags[i] = 1;
     }
 
-    let styleIndex: number;
     if (col.isStaticStyle) {
-      styleIndex = resolveStaticColumnStyleIndex(col, value, bodyStyles, rowValueFn);
+      rowStyleIndices[i] = resolveStaticColumnStyleIndex(col, value, bodyStyles, rowValueFn);
       const primitive = getCellPrimitiveValue(value);
       if (typeof primitive === "string" && primitive.includes("\n")) {
         rowHeight = Math.max(rowHeight, countLines(primitive) * col.staticLineHeight);
@@ -653,23 +1022,98 @@ export function serializeCompiledSingleRow<T extends object>(params: {
         rowIndex: logicalRowIndex,
         subRowIndex: 0,
       });
-      styleIndex = bodyStyles.resolve(i, { style: dynStyle, value, rowValue: rowValueFn });
+      rowStyleIndices[i] = bodyStyles.resolve(i, { style: dynStyle, value, rowValue: rowValueFn });
       rowHeight = Math.max(rowHeight, estimateCellHeight(getCellPrimitiveValue(value), dynStyle));
     }
+  }
 
-    cells += serializeCellAt(
-      sheetRowNumber,
-      col.colLetters,
-      value,
-      sharedStrings,
-      compiled.styleAttrForIndex(styleIndex),
-      styleIndex,
-      textOverflow,
-      fontOfStyle,
+  writer.writeRowOpen(sheetRowNumber, clampRowHeight(rowHeight), outline);
+
+  for (let i = 0; i < colCount; i += 1) {
+    const col = cols[i]!;
+    const value = rowValues[i] ?? null;
+    const styleIndex = rowStyleIndices[i]!;
+    const styleAttr = compiled.styleAttrForIndex(styleIndex);
+
+    if (value === null || value === undefined) {
+      writer.writeEmptyCell(col.cellOpen, sheetRowNumber, styleAttr);
+      continue;
+    }
+
+    const kind = typeof value;
+    if (kind === "number") {
+      if (!Number.isFinite(value as number)) {
+        throw new Error(
+          `Cell ${col.colLetters}${sheetRowNumber} has the number ${String(value)}. Excel cannot store it: map it to null or a finite number in the accessor.`,
+        );
+      }
+      writer.writeNumberCell(col.cellOpen, sheetRowNumber, styleAttr, value as number);
+      continue;
+    }
+
+    if (kind === "string" && (value as string).length <= 32_767) {
+      const str = value as string;
+      if (str === col.lastStr && col.lastStrIdx >= 0) {
+        sharedStrings.bumpReference();
+        writer.writeSharedStringCell(col.cellOpen, sheetRowNumber, styleAttr, col.lastStrIdx);
+      } else {
+        const idx = sharedStrings.add(str);
+        if (idx < 0) {
+          writer.writeInlineStringCell(col.cellOpen, sheetRowNumber, styleAttr, str);
+        } else {
+          col.lastStr = str;
+          col.lastStrIdx = idx;
+          writer.writeSharedStringCell(col.cellOpen, sheetRowNumber, styleAttr, idx);
+        }
+      }
+      continue;
+    }
+
+    if (kind === "boolean") {
+      writer.writeBooleanCell(col.cellOpen, sheetRowNumber, styleAttr, value as boolean);
+      continue;
+    }
+
+    if (value instanceof Date) {
+      const time = value.getTime();
+      if (!Number.isNaN(time) && time >= EXCEL_MIN_DATE_MS && time <= EXCEL_MAX_DATE_MS) {
+        writer.writeNumberCell(col.cellOpen, sheetRowNumber, styleAttr, toExcelSerial(value));
+        continue;
+      }
+    } else if (isFormulaCell(value) && !value.error && value.formula.length <= 8_192) {
+      const cached = value.value;
+      if (
+        cached === null ||
+        cached === undefined ||
+        (typeof cached === "number" && Number.isFinite(cached))
+      ) {
+        writer.writeFormulaNumberCell(
+          col.cellOpen,
+          sheetRowNumber,
+          styleAttr,
+          value.formula,
+          cached,
+        );
+        continue;
+      }
+    }
+
+    writer.writeUtf8(
+      serializeCellAt(
+        sheetRowNumber,
+        col.colLetters,
+        value,
+        sharedStrings,
+        styleAttr,
+        styleIndex,
+        textOverflow,
+        fontOfStyle,
+      ),
     );
   }
 
-  return writeWorksheetRow(sheetRowNumber, clampRowHeight(rowHeight), cells, outline);
+  writer.writeAscii("</row>");
+  writer.maybeFlush(out);
 }
 
 /** Initializes `Float64Array` widths and `Uint8Array` capped flags from `CompiledTable` & header widths. */

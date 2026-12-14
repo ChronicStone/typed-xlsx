@@ -8,10 +8,11 @@ import { collectFutureFunctionNames } from "../../ooxml/future-functions";
 import type { SharedStringsCollector } from "../../ooxml/shared-strings";
 import {
   compileTable,
+  encodeUtf8,
   initCompiledWidthState,
   readTransformedValue,
-  serializeCompiledSingleRow,
   tryEvaluateSingleRow,
+  writeCompiledSingleRow,
   XmlChunkWriter,
 } from "../../planner/compiled";
 import type { TableBodyStyles } from "../../styles/body";
@@ -36,14 +37,27 @@ export function compileFlatBody<T extends object>(
   }
   const compiled = compileTable(options);
   if (!compiled.canUseSingleRowFastPath) return undefined;
-  const preparedColumns = compiled.columns.map((): unknown[] => []);
+  const preparedColumns: Array<unknown[] | undefined> = compiled.columns.map((column) =>
+    !column.hasFormula && (column.accessorKind === "fn" || column.hasTransform) ? [] : undefined,
+  );
   const inputs = compiled.columns.filter((column) => !column.hasFormula);
   for (let index = 0; index < rows.length; index++) {
-    for (const column of inputs) {
-      const value = readTransformedValue(column, rows[index]!, index, options.ctx);
-      preparedColumns[column.index]!.push(
-        Array.isArray(value) && value.length === 1 ? value[0] : value,
-      );
+    const row = rows[index]!;
+    for (let k = 0; k < inputs.length; k++) {
+      const column = inputs[k]!;
+      const cache = preparedColumns[column.index];
+      let value: unknown;
+      if (cache) {
+        value = readTransformedValue(column, row, index, options.ctx);
+        cache.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
+      } else if (column.accessorKind === "key") {
+        value =
+          row && typeof row === "object"
+            ? (row as Record<string, unknown>)[column.accessorKey!]
+            : undefined;
+      } else {
+        value = readTransformedValue(column, row, index, options.ctx);
+      }
       if (Array.isArray(value) && value.length !== 1) return { preparedColumns };
     }
   }
@@ -88,43 +102,43 @@ export function writeFlatBody<T extends object>(params: {
       summaries.push({ index: column.index, stats: summaryStats });
     }
   }
-  const writer = new XmlChunkWriter();
+  const writer = new XmlChunkWriter(params.compression ? COMPRESSION_BLOCK_BYTES : 64 * 1024);
   const chunks = new WorksheetBody(params.compression);
   const fontOfStyle = (index: number | undefined) => styles.fontOfStyle(index);
+  const defaultRowHeight = table.defaults?.rowHeight ?? 0;
   for (let index = 0; index < table.records.length; index++) {
     const row = table.records[index]!;
     const sheetRowNumber = bodyStartRow + index + 1;
-    const single = tryEvaluateSingleRow({
+    const single = tryEvaluateSingleRow(
       compiled,
-      preparedColumns,
       row,
-      logicalRowIndex: index,
-      formulaRowIndex: sheetRowNumber - 2,
-      ctx: table.context,
+      index,
+      sheetRowNumber - 2,
+      table.context,
       textOverflow,
       storeFormulaValues,
-    });
+      preparedColumns,
+    );
     if (!single) throw new Error("A buffered row changed shape during export.");
     for (const summary of summaries)
       stepFormulaRangeStats(summary.stats, compiled.rowValues[summary.index] ?? null);
-    writer.write(
-      serializeCompiledSingleRow({
-        compiled,
-        row,
-        logicalRowIndex: index,
-        sheetRowNumber,
-        ctx: table.context,
-        sharedStrings,
-        bodyStyles,
-        textOverflow,
-        defaultRowHeight: table.defaults?.rowHeight ?? 0,
-        widths,
-        widthCapped,
-        numericTextFlags,
-        measureFormulas: storeFormulaValues,
-        fontOfStyle,
-      }),
+    writeCompiledSingleRow(
+      writer,
       chunks,
+      compiled,
+      row,
+      index,
+      sheetRowNumber,
+      table.context,
+      sharedStrings,
+      bodyStyles,
+      textOverflow,
+      defaultRowHeight,
+      widths,
+      widthCapped,
+      numericTextFlags,
+      storeFormulaValues,
+      fontOfStyle,
     );
   }
   writer.flush(chunks);
@@ -154,7 +168,7 @@ class WorksheetBody {
   }
 
   private submit(compression: DeflatePool) {
-    const bytes = concatChunks(this.pending);
+    const bytes = this.pending.length === 1 ? this.pending[0]! : concatChunks(this.pending);
     this.blocks.push(compression.submit(bytes));
     this.size += bytes.length;
     this.checksum = updateCrc32(this.checksum, bytes);
@@ -184,6 +198,5 @@ export function encodeFlatWorksheet(
     xml.indexOf(sheetData) +
     sheetData.length +
     headerRows.reduce((length, row) => length + row.length, 0);
-  const encoder = new TextEncoder();
-  return chunks.finish(encoder.encode(xml.slice(0, offset)), encoder.encode(xml.slice(offset)));
+  return chunks.finish(encodeUtf8(xml.slice(0, offset)), encodeUtf8(xml.slice(offset)));
 }

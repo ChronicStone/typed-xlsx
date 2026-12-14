@@ -109,9 +109,10 @@ import { xmlDocument, xmlSelfClosing } from "../ooxml/xml";
 import { appendExpandedRowXml, expandCommittedRow, updateColumnWidthStats } from "../stream/rows";
 import {
   compileTable,
+  encodeUtf8,
   initCompiledWidthState,
-  serializeCompiledSingleRow,
   tryEvaluateSingleRow,
+  writeCompiledSingleRow,
   XmlChunkWriter,
   type CompiledTable,
 } from "../planner/compiled";
@@ -547,11 +548,11 @@ function registerConditionalFormattingDifferentialStyles(
   });
 }
 
-const encoder = new TextEncoder();
 const ROW_CHUNK_CHARACTERS = 64 * 1024;
+const COMPRESSED_CHUNK_CHARACTERS = 512 * 1024;
 
 function encodeRowChunk(value: string) {
-  return encoder.encode(value);
+  return encodeUtf8(value);
 }
 
 function applySelection<T extends object, TColumnId extends string>(
@@ -592,7 +593,7 @@ class StreamTableBuilder<
   private readonly compiledWidths: Float64Array;
   private readonly compiledWidthCapped: Uint8Array;
   private readonly compiledNumericText: Uint8Array;
-  private readonly xmlWriter = new XmlChunkWriter(ROW_CHUNK_CHARACTERS);
+  private readonly xmlWriter: XmlChunkWriter;
   private readonly totalsRowStatsByColIndex: Array<ExcelTotalsRowStats | undefined>;
   private readonly summaryRangeStatsByColIndex: Array<FormulaRangeStats | undefined>;
   private readonly hasTotalsRowStats: boolean;
@@ -918,6 +919,11 @@ class StreamTableBuilder<
     this.compiledWidths = widthState.widths;
     this.compiledWidthCapped = widthState.widthCapped;
     this.compiledNumericText = widthState.numericTextFlags;
+    this.xmlWriter = new XmlChunkWriter(
+      this.state.spool instanceof CompressedSheetSpool
+        ? COMPRESSED_CHUNK_CHARACTERS
+        : ROW_CHUNK_CHARACTERS,
+    );
     this.totalsRowStatsByColIndex = columns.map((column) =>
       this.state.totalsRowStatsByColumnId.get(column.id),
     );
@@ -1125,7 +1131,10 @@ class StreamTableBuilder<
           title: this.state.title,
           render: this.state.render,
         }).headerHeight);
+    const preparedBatch =
+      this.state.spool instanceof CompressedSheetSpool ? this.state.spool.startBatch() : undefined;
     const chunks: Uint8Array[] = [];
+    const chunkSink = preparedBatch ?? chunks;
     const pivotRows: Array<(column: number) => ReturnType<typeof pivotValueOf>> = [];
     // Rows of a table other tables read, folded once the batch is planned.
     const foldedRows: CellData[][] | undefined = this.bound?.data.hasFolds ? [] : undefined;
@@ -1146,15 +1155,15 @@ class StreamTableBuilder<
       for (const row of batch.rows) {
         if (
           canFastSingleRow &&
-          tryEvaluateSingleRow({
-            compiled: this.compiled,
+          tryEvaluateSingleRow(
+            this.compiled,
             row,
-            logicalRowIndex: this.state.committedLogicalRows,
-            formulaRowIndex: headerRows - 1 + this.state.committedPhysicalRows,
-            ctx: this.state.context,
-            textOverflow: this.textOverflow,
-            storeFormulaValues: this.state.storeFormulaValues,
-          })
+            this.state.committedLogicalRows,
+            headerRows - 1 + this.state.committedPhysicalRows,
+            this.state.context,
+            this.textOverflow,
+            this.state.storeFormulaValues,
+          )
         ) {
           const rowValues = this.compiled.rowValues;
           assertRowCount(this.sheetName, headerRows + this.state.committedPhysicalRows + 1);
@@ -1177,22 +1186,24 @@ class StreamTableBuilder<
               if (stats) stepFormulaRangeStats(stats, rowValues[i] ?? null);
             }
           }
-          const fragment = serializeCompiledSingleRow({
-            compiled: this.compiled,
+          writeCompiledSingleRow(
+            this.xmlWriter,
+            chunkSink,
+            this.compiled,
             row,
-            logicalRowIndex: this.state.committedLogicalRows,
-            sheetRowNumber: headerRows + this.state.committedPhysicalRows + 1,
-            ctx: this.state.context,
-            sharedStrings: this.sharedStrings,
-            bodyStyles: this.bodyStyles,
-            textOverflow: this.textOverflow,
+            this.state.committedLogicalRows,
+            headerRows + this.state.committedPhysicalRows + 1,
+            this.state.context,
+            this.sharedStrings,
+            this.bodyStyles,
+            this.textOverflow,
             defaultRowHeight,
-            widths: this.compiledWidths,
-            widthCapped: this.compiledWidthCapped,
-            numericTextFlags: this.compiledNumericText,
-            measureFormulas: true,
-            fontOfStyle: this.fontOfStyle,
-          });
+            this.compiledWidths,
+            this.compiledWidthCapped,
+            this.compiledNumericText,
+            true,
+            this.fontOfStyle,
+          );
           if (this.compiled.hasFormulas && !scannedCompiledFormulas) {
             for (const column of this.compiled.columns) {
               if (column.singleRowFormula)
@@ -1200,7 +1211,6 @@ class StreamTableBuilder<
             }
             scannedCompiledFormulas = true;
           }
-          this.xmlWriter.write(fragment, chunks);
           this.state.committedLogicalRows += 1;
           this.state.committedPhysicalRows += 1;
           continue;
@@ -1223,7 +1233,7 @@ class StreamTableBuilder<
             if (this.bodyHasFormulas) {
               collectFutureFunctionNames(inserted.xml, batchFunctions);
             }
-            this.xmlWriter.write(inserted.xml, chunks);
+            this.xmlWriter.write(inserted.xml, chunkSink);
             this.state.committedPhysicalRows += inserted.rows;
           }
         }
@@ -1355,7 +1365,7 @@ class StreamTableBuilder<
         if (this.bodyHasFormulas) {
           collectFutureFunctionNames(fragment, batchFunctions);
         }
-        this.xmlWriter.write(fragment, chunks);
+        this.xmlWriter.write(fragment, chunkSink);
         this.grouper?.afterRecord(
           row,
           this.state.committedLogicalRows,
@@ -1400,12 +1410,13 @@ class StreamTableBuilder<
           pendingNotes = "";
         }
       }
-      this.xmlWriter.flush(chunks);
+      this.xmlWriter.flush(chunkSink);
       this.syncCompiledStatsToState();
       if (pendingNotes) noteChunks.push(encodeRowChunk(pendingNotes));
     } catch (error) {
       // Discard any partial bytes buffered in xmlWriter for the failed batch.
-      this.xmlWriter.flush([]);
+      this.xmlWriter.discard();
+      preparedBatch?.discard();
       // A group reducer that threw may have changed an object accumulator in place, which cannot
       // be undone: the table then stops accepting rows, as with the table's own reducers.
       const unsafeGroups =
@@ -1433,8 +1444,8 @@ class StreamTableBuilder<
       // A batch planned before the workbook was sealed still lands; only a failed write stops it.
       if (this.failure) this.assertWritable();
       try {
-        if (this.state.spool instanceof CompressedSheetSpool) {
-          await this.state.spool.appendBatch(chunks);
+        if (this.state.spool instanceof CompressedSheetSpool && preparedBatch) {
+          await this.state.spool.appendPreparedBatch(preparedBatch);
         } else {
           for (const chunk of chunks) {
             await this.state.spool.append(chunk);
@@ -2835,7 +2846,7 @@ export class StreamWorkbookBuilder {
 }
 
 function encodeXml(value: string) {
-  return encoder.encode(value);
+  return encodeUtf8(value);
 }
 
 async function* encodeXmlChunks(chunks: Iterable<string>) {
@@ -3640,6 +3651,7 @@ function withBlockExtras(
 /** Takes no strings, so every cell serialized with it writes its text inline. */
 const tablelessSharedStrings: SharedStringsCollector = {
   add: () => -1,
+  bumpReference() {},
   count: () => 0,
   references: () => 0,
   values: () => [],

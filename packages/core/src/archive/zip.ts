@@ -196,7 +196,7 @@ export async function* transformChunks(
 
 const PARALLEL_DEFLATE_MIN_BYTES = 512 * 1024;
 const PARALLEL_DEFLATE_WORKERS = 4;
-const MAX_PENDING_BLOCKS = 16;
+const DEFAULT_MAX_PENDING_BLOCKS = 16;
 
 function deflateBlock(bytes: Uint8Array, final: boolean, chunkSize?: number): Promise<Uint8Array> {
   const zlib = getNativeZlib()!;
@@ -217,11 +217,13 @@ export class DeflatePool {
   private readonly pending: Promise<Uint8Array>[] = [];
   private next = 0;
 
+  constructor(private readonly maxPending = DEFAULT_MAX_PENDING_BLOCKS) {}
+
   submit(bytes: Uint8Array) {
-    const slot = this.next++ % MAX_PENDING_BLOCKS;
+    const slot = this.next++ % this.maxPending;
     const previous = this.pending[slot];
     const compress = () => deflateBlock(bytes, false, 256 * 1024);
-    const job = previous ? previous.then(compress) : compress();
+    const job = previous ? previous.then(compress, compress) : compress();
     job.catch(ignore);
     this.pending[slot] = job;
     return job;
@@ -291,7 +293,7 @@ export function frameDeflatedBody(
     chunks: (async function* () {
       yield await deflateRawSyncFlush(prefix);
       yield* body;
-      yield deflate(suffix);
+      yield suffix.length < 64 * 1024 ? deflate(suffix) : await deflateRawParallel(suffix, true);
     })(),
     finish: () => ({
       size: prefix.length + size + suffix.length,

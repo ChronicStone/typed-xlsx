@@ -157,7 +157,7 @@ export interface PlannerResult<T extends object> {
 
 interface ResolvedColumnsPlannerInput<T extends object> {
   measureHeightAtWrite?: boolean;
-  preparedColumns?: unknown[][];
+  preparedColumns?: Array<unknown[] | undefined>;
   kind: "report" | "excel-table";
   columns: ResolvedColumn<T>[];
   excelTableName?: string;

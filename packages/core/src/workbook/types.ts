@@ -420,7 +420,7 @@ export interface BufferedTablePlan<T extends object> {
   compiledBody?: {
     compiled: import("../planner/compiled").CompiledTable<T>;
     rowCount: number;
-    preparedColumns: unknown[][];
+    preparedColumns: Array<unknown[] | undefined>;
   };
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;

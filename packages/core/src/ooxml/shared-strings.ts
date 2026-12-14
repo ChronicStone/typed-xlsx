@@ -1,4 +1,4 @@
-import { textElement, xmlDocument, xmlElement } from "./xml";
+import { textElement, xmlDocument } from "./xml";
 
 export interface SharedStringsCollector {
   /**
@@ -6,6 +6,8 @@ export interface SharedStringsCollector {
    * is full and `value` is not in it yet. The caller then writes the string inline.
    */
   add(value: string): number;
+  /** Records another reference to a string whose shared-string index is already known. */
+  bumpReference(): void;
   /** Number of distinct strings (`uniqueCount`). */
   count(): number;
   /** Number of cells that reference a shared string (`count`). */
@@ -39,6 +41,17 @@ export function createSharedStringsCollector(
 ): SharedStringsCollector {
   const maxUnique = limits.maxUnique ?? Number.POSITIVE_INFINITY;
   const maxChars = limits.maxChars ?? Number.POSITIVE_INFINITY;
+  if (maxUnique <= 0 || maxChars <= 0) {
+    return {
+      add: () => -1,
+      bumpReference() {},
+      count: () => 0,
+      references: () => 0,
+      values: () => [],
+      checkpoint: () => ({ values: 0, references: 0, characters: 0 }),
+      rollback() {},
+    };
+  }
   const index = new Map<string, number>();
   const values: string[] = [];
   let references = 0;
@@ -59,6 +72,9 @@ export function createSharedStringsCollector(
       characters += value.length;
       references += 1;
       return next;
+    },
+    bumpReference() {
+      references += 1;
     },
     count() {
       return values.length;
@@ -101,7 +117,7 @@ export function* writeSharedStringsXmlChunks(sharedStrings: SharedStringsCollect
   let chunk = document.slice(0, -closing.length);
 
   for (const value of values) {
-    chunk += xmlElement("si", undefined, textElement(value));
+    chunk += `<si>${textElement(value)}</si>`;
     if (chunk.length >= SHARED_STRINGS_CHUNK_CHARACTERS) {
       yield chunk;
       chunk = "";
