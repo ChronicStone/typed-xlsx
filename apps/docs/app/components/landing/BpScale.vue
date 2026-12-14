@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { exportBenchmark, exportMedians } from "../../utils/export-benchmarks";
 import { esc, prefersReducedMotion, useWidget } from "./bp";
 
 const root = ref<HTMLElement | null>(null);
@@ -8,11 +9,25 @@ const batchesText = ref("one in-memory pass");
 const mode = ref<"buffered" | "stream">("buffered");
 const rowsNow = ref(1);
 
-/* Measured on the streaming engine; see packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-09-22.md */
+const large = exportMedians("large", "totalMs");
 const STATS = [
-  { at: 200_000, k: "200,000 rows", v: "3.72", u: "s", v2: "274", u2: "MiB" },
-  { at: 500_000, k: "500,000 rows", v: "9.30", u: "s", v2: "279", u2: "MiB" },
-  { at: 500_000, k: "vs 4.2.0 on 500,000 rows", v: "3.3", u: "× faster" },
+  ...["inline", "large"].map((workload) => {
+    const rows = exportBenchmark.runs.find((run) => run.workload === workload)!.logicalRows!;
+    return {
+      at: rows,
+      k: `${rows.toLocaleString("en-US")} rows`,
+      v: (exportMedians(workload, "totalMs").optimized / 1000).toFixed(2),
+      u: "s",
+      v2: Math.round(exportMedians(workload, "maxRssMb").optimized).toString(),
+      u2: "MiB",
+    };
+  }),
+  {
+    at: 500_000,
+    k: `vs ${exportBenchmark.baseline.version} on 500,000 rows`,
+    v: (large.baseline / large.optimized).toFixed(2),
+    u: "× faster",
+  },
 ];
 
 useWidget(root, (s) => {
@@ -302,7 +317,9 @@ useWidget(root, (s) => {
           </div>
           <p class="st-note">
             11 columns with styles, dates, formats and summaries, inline strings, 5,000-row batches.
-            Node 24, Apple M5. Time and peak memory; 200k is the median of three runs.
+            Median time and peak RSS of three runs on {{ exportBenchmark.runtime }},
+            {{ exportBenchmark.hardware.cpu }}.
+            <NuxtLink to="/streaming/benchmarks">Compare memory use</NuxtLink>
           </p>
         </div>
       </div>

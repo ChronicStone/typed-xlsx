@@ -73,7 +73,7 @@ const TABS: Tab[] = [
     sheet: "",
     points: [
       "Thousands of rows written in batches",
-      "Memory stays flat whatever the row count",
+      "Each page of shipments is released after commit",
       "Same schema as a buffered export",
     ],
   },
