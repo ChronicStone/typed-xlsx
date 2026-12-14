@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createExcelSchema, createWorkbook } from "typed-xlsx";
 
@@ -12,6 +13,10 @@ interface Row {
 const { values } = parseArgs({
   options: {
     rows: { type: "string", default: "50000" },
+    async: { type: "boolean" },
+    dynamic: { type: "boolean" },
+    accessor: { type: "boolean" },
+    output: { type: "string" },
   },
 });
 const rowCount = Number(values.rows);
@@ -22,10 +27,19 @@ if (!Number.isSafeInteger(rowCount) || rowCount <= 0) {
 // 7 columns: 5 from the row, 2 formula columns. The total column also carries a summary.
 const schema = createExcelSchema<Row>()
   .column("id", { header: "ID", accessor: "id" })
-  .column("customer", { header: "Customer", accessor: "customer" })
+  .column("customer", {
+    header: "Customer",
+    accessor: values.accessor ? (row) => row.customer : "customer",
+  })
   .column("region", { header: "Region", accessor: "region" })
   .column("quantity", { header: "Quantity", accessor: "quantity" })
-  .column("unitPrice", { header: "Unit price", accessor: "unitPrice", style: { numFmt: "0.00" } })
+  .column("unitPrice", {
+    header: "Unit price",
+    accessor: "unitPrice",
+    style: values.dynamic
+      ? ({ rowIndex }) => ({ numFmt: "0.00", font: { bold: rowIndex % 3 === 0 } })
+      : { numFmt: "0.00" },
+  })
   .column("total", {
     header: "Total",
     formula: ({ refs }) => refs.column("quantity").mul(refs.column("unitPrice")),
@@ -46,8 +60,11 @@ const rows: Row[] = Array.from({ length: rowCount }, (_, index) => ({
 }));
 
 const startedAt = performance.now();
-const bytes = createWorkbook().sheet("Orders").table("orders", { schema, rows }).toUint8ArraySync();
+const workbook = createWorkbook().sheet("Orders").table("orders", { schema, rows });
+const bytes = values.async ? await workbook.toUint8Array() : workbook.toUint8ArraySync();
 const totalMs = performance.now() - startedAt;
+const maxRssMb = process.resourceUsage().maxRSS / 1024;
+if (values.output) writeFileSync(values.output, bytes);
 
 console.log(
   JSON.stringify({
@@ -55,7 +72,7 @@ console.log(
     rows: rowCount,
     columns: 7,
     totalMs: Math.round(totalMs),
-    maxRssMb: Math.round(process.resourceUsage().maxRSS / 1024),
+    maxRssMb: Math.round(maxRssMb),
     outputBytes: bytes.byteLength,
   }),
 );

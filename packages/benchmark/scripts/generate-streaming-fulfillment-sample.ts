@@ -1,9 +1,6 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { writeStreamingFulfillmentExportWorkbook } from "typed-xlsx-examples/showcase/streaming-fulfillment-export/stream";
-
-const TARGET_VISIBLE_ROWS = 50_000;
+import { buildStreamingFulfillmentExport } from "typed-xlsx-examples/showcase/streaming-fulfillment-export/stream";
 
 async function main() {
   const examplesDirectory = path.resolve(
@@ -13,12 +10,9 @@ async function main() {
   fs.mkdirSync(examplesDirectory, { recursive: true });
 
   const outputPath = path.join(examplesDirectory, "streaming-fulfillment-export-sample.xlsx");
-  fs.mkdtempSync(path.join(os.tmpdir(), "typed-xlsx-streaming-fulfillment-"));
-
-  await writeStreamingFulfillmentExportWorkbook({ filePath: outputPath });
+  fs.writeFileSync(outputPath, await buildStreamingFulfillmentExport());
 
   console.log(`Generated ${outputPath}`);
-  console.log(`Approx visible rows: ${TARGET_VISIBLE_ROWS}`);
 }
 
 await main();
