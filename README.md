@@ -190,12 +190,12 @@ With `strings: "inline"`, file spooling and 5,000-row batches:
 
 | Rows streamed |   Time | Peak memory (RSS) |
 | ------------: | -----: | ----------------: |
-|       200,000 | 1.19 s |           236 MiB |
-|       500,000 | 3.41 s |           311 MiB |
+|       200,000 | 0.99 s |           200 MiB |
+|       500,000 | 2.40 s |           209 MiB |
 
-These are medians of three runs with 11 styled columns on Node 26.12.1 and an Apple M5. At 500,000 rows, 6.0.1 took 8.44 s and peaked at 200 MiB. The faster stream used more memory, so check peak RSS with your own schema before increasing concurrency.
+These are medians of three runs with 11 styled columns on Node 26.12.1 and an Apple M5. At 500,000 rows, 6.0.1 took 7.45 s at the same 209 MiB median RSS. Some features (shared strings, images, merged cells, hyperlinks) still retain metadata in memory, so check peak RSS with your own schema before increasing concurrency.
 
-If the rows are already in memory, the [same benchmark suite](./packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-12-14.md) includes a 50,000-row buffered report with two formula columns. `toUint8Array()` took 93 ms, down from 459 ms on 6.0.1, and peak RSS fell from 412 to 137 MiB.
+If the rows are already in memory, the [same benchmark suite](./packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-12-14.md) includes a 50,000-row buffered report with two formula columns. `toUint8Array()` took 115 ms, down from 481 ms on 6.0.1, and peak RSS fell from 407 to 130 MiB.
 
 ## Features
 
