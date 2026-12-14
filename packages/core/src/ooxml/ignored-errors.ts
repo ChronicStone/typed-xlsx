@@ -10,7 +10,15 @@ import { xmlElement, xmlSelfClosing } from "./xml";
 const NUMERIC_TEXT = /^\s*[-+(]?\s*(?:\d[\d\s., ']*|[.,]\d[\d\s]*)(?:[eE][-+]?\d+)?\s*[%)]?\s*$/;
 
 export function isNumericText(value: CellData) {
-  return typeof value === "string" && value.length <= 255 && NUMERIC_TEXT.test(value);
+  if (typeof value !== "string") return false;
+  const len = value.length;
+  if (len === 0 || len > 255) return false;
+  // Fast reject strings that cannot start a numeric-text match (letters, symbols, etc.).
+  const first = value.charCodeAt(0);
+  if (first > 57 && first < 160) return false;
+  if (first > 32 && first < 40) return false;
+  if (first === 41 || first === 42 || first === 47) return false;
+  return NUMERIC_TEXT.test(value);
 }
 
 /** Records columns whose text cells look like numbers, unless the column keeps the warning. */

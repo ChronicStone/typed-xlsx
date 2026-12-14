@@ -1,20 +1,59 @@
 import { assertFormulaFits } from "../workbook/internal/limits";
 // XML 1.0 forbids most control characters, U+FFFE, U+FFFF and unpaired surrogates. Excel repairs
 // or refuses a file that contains them, so they are dropped from every text node and attribute.
-const INVALID_XML_CHAR_SOURCE =
-  "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]";
-const NEEDS_ESCAPE_OR_STRIP = /* @__PURE__ */ new RegExp(`[&<>"']|${INVALID_XML_CHAR_SOURCE}`);
-const INVALID_XML_CHARS = /* @__PURE__ */ new RegExp(INVALID_XML_CHAR_SOURCE, "g");
-
 function escapeText(value: string) {
-  if (!NEEDS_ESCAPE_OR_STRIP.test(value)) return value;
-  return value
-    .replace(INVALID_XML_CHARS, "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
+  const len = value.length;
+  let last = 0;
+  let out = "";
+
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    // Fast skip for the common BMP range that needs no escaping or stripping.
+    if (code > 62 && code < 0xd800) continue;
+
+    let replacement: string | undefined;
+    if (code === 38) {
+      replacement = "&amp;";
+    } else if (code === 60) {
+      replacement = "&lt;";
+    } else if (code === 62) {
+      replacement = "&gt;";
+    } else if (code === 34) {
+      replacement = "&quot;";
+    } else if (code === 39) {
+      replacement = "&apos;";
+    } else if (code < 0x20) {
+      if (code === 0x09 || code === 0x0a || code === 0x0d) continue;
+      replacement = "";
+    } else if (code >= 0xd800) {
+      if (code <= 0xdbff) {
+        if (i + 1 < len) {
+          const next = value.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            i += 1;
+            continue;
+          }
+        }
+        replacement = "";
+      } else if (code <= 0xdfff || code === 0xfffe || code === 0xffff) {
+        replacement = "";
+      } else {
+        continue;
+      }
+    } else {
+      continue;
+    }
+
+    if (last === 0) {
+      out = value.slice(0, i) + replacement;
+    } else {
+      out += value.slice(last, i) + replacement;
+    }
+    last = i + 1;
+  }
+
+  if (last === 0) return value;
+  return last < len ? out + value.slice(last) : out;
 }
 
 export function xmlEscape(value: unknown) {
@@ -39,9 +78,22 @@ export function formulaText(formula: string) {
   return escapeText(xstring(formula));
 }
 
+const UNICODE_SPACE = /\s/;
+
+function isSpaceCode(code: number, value: string, index: number) {
+  if (code <= 32) return code === 32 || (code >= 9 && code <= 13);
+  return code >= 160 && UNICODE_SPACE.test(value[index]!);
+}
+
 /** A `<t>` element; keeps leading, trailing and line-break whitespace that Excel would trim. */
 export function textElement(value: string) {
-  const preserve = /^\s|\s$|[\n\t]/.test(value);
+  const len = value.length;
+  const preserve =
+    len > 0 &&
+    (isSpaceCode(value.charCodeAt(0), value, 0) ||
+      isSpaceCode(value.charCodeAt(len - 1), value, len - 1) ||
+      value.indexOf("\n") !== -1 ||
+      value.indexOf("\t") !== -1);
   return `<t${preserve ? ' xml:space="preserve"' : ""}>${escapeText(xstring(value))}</t>`;
 }
 

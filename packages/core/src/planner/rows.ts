@@ -156,6 +156,8 @@ export interface PlannerResult<T extends object> {
 }
 
 interface ResolvedColumnsPlannerInput<T extends object> {
+  measureHeightAtWrite?: boolean;
+  preparedColumns?: unknown[][];
   kind: "report" | "excel-table";
   columns: ResolvedColumn<T>[];
   excelTableName?: string;
@@ -556,7 +558,10 @@ export function resolveColumnCellValues<T extends object>(params: {
  * `dataBar` and `colorScale` shade a cell by its number. The types reject other values from an
  * accessor or formula; a `transform` is checked here, as its cells are planned.
  */
-function assertNumericVisualValue<T extends object>(column: ResolvedColumn<T>, value: CellData) {
+export function assertNumericVisualValue<T extends object>(
+  column: ResolvedColumn<T>,
+  value: CellData,
+) {
   if (value === null || value === undefined || typeof value === "number") return;
   const option = column.dataBar ? "dataBar" : column.colorScale ? "colorScale" : "iconSet";
   const kind =
@@ -847,17 +852,7 @@ export function planRows<T extends object>(
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
-  schema: {
-    kind: "report" | "excel-table";
-    columns: ResolvedColumn<T>[];
-    excelTableName?: string;
-    context?: SchemaContext;
-    textOverflow?: TextOverflowPolicy;
-    paddingWidths?: Map<string, number>;
-    storeFormulaValues?: boolean;
-    rowGroups?: RowGroupLayout;
-    tables?: FormulaTableResolver;
-  },
+  schema: ResolvedColumnsPlannerInput<T>,
   rows: readonly T[],
 ): PlannerResult<T>;
 export function planRows<T extends object>(
@@ -865,6 +860,8 @@ export function planRows<T extends object>(
   rows: readonly T[],
 ): PlannerResult<T> {
   const columns = isResolvedColumnsInput(schema) ? schema.columns : resolveColumns(schema);
+  const measureHeightAtWrite = isResolvedColumnsInput(schema) && schema.measureHeightAtWrite;
+  const preparedColumns = isResolvedColumnsInput(schema) ? schema.preparedColumns : undefined;
   const excelTableName = isResolvedColumnsInput(schema) ? schema.excelTableName : undefined;
   const context = isResolvedColumnsInput(schema) ? schema.context : undefined;
   const textOverflow = isResolvedColumnsInput(schema) ? schema.textOverflow : undefined;
@@ -894,6 +891,12 @@ export function planRows<T extends object>(
     }
     return singleRowFormulaByColumnId.get(column.id);
   };
+  const hasFormulas = columns.some((column) => column.formula !== undefined);
+  const hasImages = columns.some((column) => column.image !== undefined);
+  const hasHyperlinks = columns.some((column) => column.hyperlink !== undefined);
+  const hasNotes = columns.some((column) => column.note !== undefined);
+  const columnNumFmts = columns.map((column) => staticColumnNumFmt(column));
+  const columnPaddingWidths = columns.map((column) => paddingWidths?.get(column.id) ?? 0);
   let allSingleRow: boolean | undefined;
   // A stored formula value is measured like any value once it is known, as the streaming builder
   // does. Formulas that store none keep the width of their header.
@@ -956,37 +959,50 @@ export function planRows<T extends object>(
   rows.forEach((row, logicalRowIndex) => {
     if (rowGroups) insertGroupRows(rowGroups.markersBefore[logicalRowIndex]);
     let rowHeight = 1;
-    const rawCells = columns.map((column) => {
-      const rawValue = column.formula
-        ? undefined
-        : column.accessor
-          ? resolveAccessor(row, column.accessor as any, context)
+    const rawCells = columns.map((column, columnIndex) => {
+      const prepared = preparedColumns?.[columnIndex];
+      const alreadyRead = prepared && logicalRowIndex < prepared.length;
+      const rawValue =
+        alreadyRead || column.formula
+          ? undefined
+          : column.accessor
+            ? resolveAccessor(row, column.accessor as any, context)
+            : undefined;
+      const transformed = alreadyRead
+        ? prepared[logicalRowIndex]
+        : column.transform
+          ? invokeRowTransform({
+              ctx: context,
+              row,
+              rowIndex: logicalRowIndex,
+              transform: column.transform,
+              value: rawValue,
+            })
+          : ((rawValue ?? column.defaultValue ?? null) as
+              | PrimitiveCellValue
+              | PrimitiveCellValue[]);
+      const image =
+        hasImages && column.image
+          ? resolveColumnImage({
+              column,
+              row,
+              rowIndex: logicalRowIndex,
+              subRowIndex: 0,
+              sourceValue: rawValue,
+              ctx: context,
+            })
           : undefined;
-      const transformed = column.transform
-        ? invokeRowTransform({
-            ctx: context,
-            row,
-            rowIndex: logicalRowIndex,
-            transform: column.transform,
-            value: rawValue,
-          })
-        : ((rawValue ?? column.defaultValue ?? null) as PrimitiveCellValue | PrimitiveCellValue[]);
-      const image = resolveColumnImage({
-        column,
-        row,
-        rowIndex: logicalRowIndex,
-        subRowIndex: 0,
-        sourceValue: rawValue,
-        ctx: context,
-      });
-      const imageUrl = resolveColumnImageUrl({
-        column,
-        row,
-        rowIndex: logicalRowIndex,
-        subRowIndex: 0,
-        sourceValue: rawValue,
-        ctx: context,
-      });
+      const imageUrl =
+        hasImages && column.image
+          ? resolveColumnImageUrl({
+              column,
+              row,
+              rowIndex: logicalRowIndex,
+              subRowIndex: 0,
+              sourceValue: rawValue,
+              ctx: context,
+            })
+          : undefined;
       const values = clipCellDataText(
         resolveColumnCellValues({
           column,
@@ -1000,28 +1016,39 @@ export function planRows<T extends object>(
         if (values.some(isNumericText)) stats.numericTextColumns.add(column.id);
       }
 
-      const paddingWidth = paddingWidths?.get(column.id) ?? 0;
-      const measuredWidth = Math.max(
-        ...values.map((value) =>
-          withPaddingWidth(
-            measurePrimitiveValue(getCellPrimitiveValue(value), staticColumnNumFmt(column)),
-            value,
-            paddingWidth,
-          ),
-        ),
-        image ? imageWidthToColumnWidth(image) : 0,
-        imageUrl ? imageUrlWidthToColumnWidth(imageUrl) : 0,
-        0,
-      );
-      const currentWidth = stats.columnWidths.get(column.id) ?? 0;
-      stats.columnWidths.set(
-        column.id,
-        resolveColumnWidth({
-          column,
-          currentWidth,
-          measuredWidth,
-        }),
-      );
+      if (typeof column.width !== "number") {
+        const currentWidth = stats.columnWidths.get(column.id) ?? 0;
+        if (
+          !(
+            typeof column.maxWidth === "number" &&
+            currentWidth === column.maxWidth &&
+            (typeof column.minWidth !== "number" || column.maxWidth >= column.minWidth)
+          )
+        ) {
+          const paddingWidth = columnPaddingWidths[columnIndex]!;
+          const numFmt = columnNumFmts[columnIndex];
+          let measuredWidth = 0;
+          for (let vi = 0; vi < values.length; vi += 1) {
+            const w = withPaddingWidth(
+              measurePrimitiveValue(getCellPrimitiveValue(values[vi]!), numFmt),
+              values[vi]!,
+              paddingWidth,
+            );
+            if (w > measuredWidth) measuredWidth = w;
+          }
+          if (image) measuredWidth = Math.max(measuredWidth, imageWidthToColumnWidth(image));
+          if (imageUrl)
+            measuredWidth = Math.max(measuredWidth, imageUrlWidthToColumnWidth(imageUrl));
+          stats.columnWidths.set(
+            column.id,
+            resolveColumnWidth({
+              column,
+              currentWidth,
+              measuredWidth,
+            }),
+          );
+        }
+      }
 
       return {
         column,
@@ -1037,189 +1064,210 @@ export function planRows<T extends object>(
     // are serialized row by row.
     const singleRow = rowHeight === 1;
     const tracksSeries =
-      !singleRow ||
-      storeFormulaValues ||
-      !(allSingleRow ??= columns.every(
-        (column) => !column.formula || getSingleRowFormula(column) !== undefined,
-      ));
-    const seriesModeByColumnId = new Map<string, RowSeriesMode>();
-    const valuesByColumnId = new Map<string, CellData[]>();
-    const expandedCells = mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
-      if (!column.formula) {
-        const values = rawCells[columnIndex]!.values;
-        const seriesMode = values.length > 1 || column.sparkline ? "expanded" : "scalar";
-        if (tracksSeries) {
-          seriesModeByColumnId.set(column.id, seriesMode);
-          valuesByColumnId.set(column.id, values);
-        }
+      hasFormulas &&
+      (!singleRow ||
+        storeFormulaValues ||
+        !(allSingleRow ??= columns.every(
+          (column) => !column.formula || getSingleRowFormula(column) !== undefined,
+        )));
+    const seriesModeByColumnId = tracksSeries ? new Map<string, RowSeriesMode>() : undefined;
+    const valuesByColumnId = tracksSeries ? new Map<string, CellData[]>() : undefined;
+    const expandedCells = !hasFormulas
+      ? columns.map((column, columnIndex) => {
+          const values = rawCells[columnIndex]!.values;
+          const seriesMode: RowSeriesMode =
+            values.length > 1 || column.sparkline ? "expanded" : "scalar";
+          return {
+            columnId: column.id,
+            column,
+            images: rawCells[columnIndex]!.image ? [rawCells[columnIndex]!.image] : [],
+            imageUrls: rawCells[columnIndex]!.imageUrl ? [rawCells[columnIndex]!.imageUrl] : [],
+            values,
+            seriesMode,
+          };
+        })
+      : mapColumnsInEvaluationOrder(columns, (column, columnIndex) => {
+          if (!column.formula) {
+            const values = rawCells[columnIndex]!.values;
+            const seriesMode = values.length > 1 || column.sparkline ? "expanded" : "scalar";
+            if (tracksSeries) {
+              seriesModeByColumnId!.set(column.id, seriesMode);
+              valuesByColumnId!.set(column.id, values);
+            }
 
-        return {
-          columnId: column.id,
-          column,
-          images: rawCells[columnIndex]!.image ? [rawCells[columnIndex]!.image] : [],
-          imageUrls: rawCells[columnIndex]!.imageUrl ? [rawCells[columnIndex]!.imageUrl] : [],
-          values,
-          seriesMode,
-        };
-      }
+            return {
+              columnId: column.id,
+              column,
+              images: rawCells[columnIndex]!.image ? [rawCells[columnIndex]!.image] : [],
+              imageUrls: rawCells[columnIndex]!.imageUrl ? [rawCells[columnIndex]!.imageUrl] : [],
+              values,
+              seriesMode,
+            };
+          }
 
-      // The callback only sees DSL helpers and the table context, so one expression serves every row.
-      const expr = getTableFormulaExpr(columns, column, column.formula, context);
-      const singleRowFormula = singleRow ? getSingleRowFormula(column) : undefined;
-      if (singleRowFormula) {
-        const values = clipCellDataText(
-          [
-            formulaCell(
-              singleRowFormula(rowStartIndex),
-              storeFormulaValues
-                ? evaluateFormulaExpr(
-                    expr,
-                    createFormulaEvaluationContext({
-                      columns,
-                      valuesByColumnId,
-                      seriesModeByColumnId,
-                      subRowIndex: 0,
-                      tables,
-                    }),
-                  )
-                : undefined,
-            ),
-          ],
-          textOverflow,
-        );
-        measureFormulaValues(column, values);
-        if (tracksSeries) {
-          seriesModeByColumnId.set(column.id, "scalar");
-          valuesByColumnId.set(column.id, values);
-        }
+          // The callback only sees DSL helpers and the table context, so one expression serves every row.
+          const expr = getTableFormulaExpr(columns, column, column.formula, context);
+          const singleRowFormula = singleRow ? getSingleRowFormula(column) : undefined;
+          if (singleRowFormula) {
+            const values = clipCellDataText(
+              [
+                formulaCell(
+                  singleRowFormula(rowStartIndex),
+                  storeFormulaValues
+                    ? evaluateFormulaExpr(
+                        expr,
+                        createFormulaEvaluationContext({
+                          columns,
+                          valuesByColumnId: valuesByColumnId!,
+                          seriesModeByColumnId: seriesModeByColumnId!,
+                          subRowIndex: 0,
+                          tables,
+                        }),
+                      )
+                    : undefined,
+                ),
+              ],
+              textOverflow,
+            );
+            measureFormulaValues(column, values);
+            if (tracksSeries) {
+              seriesModeByColumnId!.set(column.id, "scalar");
+              valuesByColumnId!.set(column.id, values);
+            }
 
-        return {
-          columnId: column.id,
-          column,
-          images: [],
-          imageUrls: [],
-          values,
-          seriesMode: "scalar" as RowSeriesMode,
-        };
-      }
-      const inferredSeriesMode: RowSeriesMode = formulaUsesSeriesAggregate(expr)
-        ? "scalar"
-        : rowHeight > 1 && formulaUsesExpandedRefs(expr, seriesModeByColumnId, columns)
-          ? "expanded"
-          : "scalar";
-      const seriesMode: RowSeriesMode =
-        column.expansion === "expand"
-          ? "expanded"
-          : column.expansion === "single"
+            return {
+              columnId: column.id,
+              column,
+              images: [],
+              imageUrls: [],
+              values,
+              seriesMode: "scalar" as RowSeriesMode,
+            };
+          }
+          const inferredSeriesMode: RowSeriesMode = formulaUsesSeriesAggregate(expr)
             ? "scalar"
-            : inferredSeriesMode;
-      seriesModeByColumnId.set(column.id, seriesMode);
-      const rowSeriesBoundsByColumnId = createRowSeriesBoundsByColumnId(
-        seriesModeByColumnId,
-        rowStartIndex,
-        rowHeight,
-      );
+            : rowHeight > 1 && formulaUsesExpandedRefs(expr, seriesModeByColumnId!, columns)
+              ? "expanded"
+              : "scalar";
+          const seriesMode: RowSeriesMode =
+            column.expansion === "expand"
+              ? "expanded"
+              : column.expansion === "single"
+                ? "scalar"
+                : inferredSeriesMode;
+          seriesModeByColumnId!.set(column.id, seriesMode);
+          const rowSeriesBoundsByColumnId = createRowSeriesBoundsByColumnId(
+            seriesModeByColumnId!,
+            rowStartIndex,
+            rowHeight,
+          );
 
-      const values = clipCellDataText(
-        seriesMode === "expanded"
-          ? Array.from({ length: rowHeight }, (_, subRowIndex) =>
-              resolveFormulaCell({
-                column,
-                columns,
-                expr,
-                formulaMode: schema.kind,
-                tableName: excelTableName,
-                tables,
-                ctx: context,
-                rowIndex: rowStartIndex + subRowIndex,
-                referenceRowsByColumnId: createReferenceRowsByColumnId(
-                  seriesModeByColumnId,
-                  rowStartIndex,
-                  subRowIndex,
-                ),
-                rowSeriesBoundsByColumnId,
-                value: storeFormulaValues
-                  ? evaluateFormulaExpr(
-                      expr,
-                      createFormulaEvaluationContext({
-                        columns,
-                        valuesByColumnId,
-                        seriesModeByColumnId,
-                        subRowIndex,
-                        tables,
-                      }),
-                    )
-                  : undefined,
-              }),
-            )
-          : [
-              resolveFormulaCell({
-                column,
-                columns,
-                expr,
-                formulaMode: schema.kind,
-                tableName: excelTableName,
-                tables,
-                ctx: context,
-                rowIndex: rowStartIndex,
-                referenceRowsByColumnId: createReferenceRowsByColumnId(
-                  seriesModeByColumnId,
-                  rowStartIndex,
-                  0,
-                ),
-                rowSeriesBoundsByColumnId,
-                value: storeFormulaValues
-                  ? evaluateFormulaExpr(
-                      expr,
-                      createFormulaEvaluationContext({
-                        columns,
-                        valuesByColumnId,
-                        seriesModeByColumnId,
-                        subRowIndex: 0,
-                        tables,
-                      }),
-                    )
-                  : undefined,
-              }),
-            ],
-        textOverflow,
-      );
-      measureFormulaValues(column, values);
-      valuesByColumnId.set(column.id, values);
+          const values = clipCellDataText(
+            seriesMode === "expanded"
+              ? Array.from({ length: rowHeight }, (_, subRowIndex) =>
+                  resolveFormulaCell({
+                    column,
+                    columns,
+                    expr,
+                    formulaMode: schema.kind,
+                    tableName: excelTableName,
+                    tables,
+                    ctx: context,
+                    rowIndex: rowStartIndex + subRowIndex,
+                    referenceRowsByColumnId: createReferenceRowsByColumnId(
+                      seriesModeByColumnId!,
+                      rowStartIndex,
+                      subRowIndex,
+                    ),
+                    rowSeriesBoundsByColumnId,
+                    value: storeFormulaValues
+                      ? evaluateFormulaExpr(
+                          expr,
+                          createFormulaEvaluationContext({
+                            columns,
+                            valuesByColumnId: valuesByColumnId!,
+                            seriesModeByColumnId: seriesModeByColumnId!,
+                            subRowIndex,
+                            tables,
+                          }),
+                        )
+                      : undefined,
+                  }),
+                )
+              : [
+                  resolveFormulaCell({
+                    column,
+                    columns,
+                    expr,
+                    formulaMode: schema.kind,
+                    tableName: excelTableName,
+                    tables,
+                    ctx: context,
+                    rowIndex: rowStartIndex,
+                    referenceRowsByColumnId: createReferenceRowsByColumnId(
+                      seriesModeByColumnId!,
+                      rowStartIndex,
+                      0,
+                    ),
+                    rowSeriesBoundsByColumnId,
+                    value: storeFormulaValues
+                      ? evaluateFormulaExpr(
+                          expr,
+                          createFormulaEvaluationContext({
+                            columns,
+                            valuesByColumnId: valuesByColumnId!,
+                            seriesModeByColumnId: seriesModeByColumnId!,
+                            subRowIndex: 0,
+                            tables,
+                          }),
+                        )
+                      : undefined,
+                  }),
+                ],
+            textOverflow,
+          );
+          measureFormulaValues(column, values);
+          valuesByColumnId!.set(column.id, values);
 
-      return {
-        columnId: column.id,
-        column,
-        images: [],
-        imageUrls: [],
-        values,
-        seriesMode,
-      };
-    });
+          return {
+            columnId: column.id,
+            column,
+            images: [],
+            imageUrls: [],
+            values,
+            seriesMode,
+          };
+        });
 
     for (let subRowIndex = 0; subRowIndex < rowHeight; subRowIndex++) {
-      const rowStyles: Array<CellStyle | undefined> = expandedCells.map((cell) =>
-        resolveColumnCellStyle({
-          column: cell.column,
-          ctx: context,
-          row,
-          rowIndex: logicalRowIndex,
-          subRowIndex,
-        }),
-      );
-      const rowValues = expandedCells.map((cell) =>
-        getCellPrimitiveValue(cell.values[subRowIndex] ?? null),
-      );
-      const imageHeight = Math.max(
-        ...expandedCells.map((cell) =>
-          cell.images[subRowIndex] ? imageHeightToPoints(cell.images[subRowIndex]!) : 0,
-        ),
-        ...expandedCells.map((cell) =>
-          cell.imageUrls[subRowIndex] ? imageUrlHeightToPoints(cell.imageUrls[subRowIndex]!) : 0,
-        ),
-        0,
-      );
-      const physicalHeight = Math.max(estimateRowHeight(rowValues, rowStyles), imageHeight);
+      const textHeight = measureHeightAtWrite
+        ? getDefaultRowHeight()
+        : estimateRowHeight(
+            expandedCells.map((cell) => getCellPrimitiveValue(cell.values[subRowIndex] ?? null)),
+            expandedCells.map((cell) =>
+              resolveColumnCellStyle({
+                column: cell.column,
+                ctx: context,
+                row,
+                rowIndex: logicalRowIndex,
+                subRowIndex,
+              }),
+            ),
+          );
+      const imageHeight = hasImages
+        ? Math.max(
+            ...expandedCells.map((cell) =>
+              cell.images[subRowIndex] ? imageHeightToPoints(cell.images[subRowIndex]!) : 0,
+            ),
+            ...expandedCells.map((cell) =>
+              cell.imageUrls[subRowIndex]
+                ? imageUrlHeightToPoints(cell.imageUrls[subRowIndex]!)
+                : 0,
+            ),
+            0,
+          )
+        : 0;
+      const physicalHeight = Math.max(textHeight, imageHeight);
 
       plannedRows.push({
         logicalRowIndex,
@@ -1231,16 +1279,20 @@ export function planRows<T extends object>(
         cells: expandedCells.map((cell) => ({
           columnId: cell.columnId,
           value: cell.values[subRowIndex] ?? null,
-          hyperlink: resolveCellHyperlink({
-            column: cell.column,
-            row,
-            rowIndex: logicalRowIndex,
-            subRowIndex,
-            ctx: context,
-          }),
-          image: cell.images[subRowIndex],
+          hyperlink: hasHyperlinks
+            ? resolveCellHyperlink({
+                column: cell.column,
+                row,
+                rowIndex: logicalRowIndex,
+                subRowIndex,
+                ctx: context,
+              })
+            : undefined,
+          image: hasImages ? cell.images[subRowIndex] : undefined,
           // A single value is merged across the record's rows: its note goes on the first one.
-          ...(cell.column.note === undefined || (subRowIndex > 0 && cell.values.length <= 1)
+          ...(!hasNotes ||
+          cell.column.note === undefined ||
+          (subRowIndex > 0 && cell.values.length <= 1)
             ? {}
             : {
                 note: resolveCellNote({
@@ -1258,7 +1310,7 @@ export function planRows<T extends object>(
         })),
       });
 
-      stats.rowHeights.set(physicalRowIndex, physicalHeight);
+      if (!measureHeightAtWrite) stats.rowHeights.set(physicalRowIndex, physicalHeight);
       physicalRowIndex += 1;
     }
 

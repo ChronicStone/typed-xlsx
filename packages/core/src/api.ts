@@ -1450,6 +1450,7 @@ class PublicWorkbookStream implements WorkbookStream {
       formulaValues: options.formulaValues,
       timeZone: options.timeZone,
       properties: options.properties,
+      compressSpool: true,
     });
   }
 

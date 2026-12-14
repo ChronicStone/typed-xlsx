@@ -27,22 +27,54 @@ export function measurePrimitiveValue(value: PrimitiveCellValue | bigint, numFmt
   return 0;
 }
 
-/** A character from U+1100 on (or a surrogate) may be wide; text without one is all narrow. */
-const MAYBE_WIDE = /[\u1100-\uffff]/;
+/** Characters that may be East Asian Wide/Fullwidth or a surrogate pair (emoji / CJK ext). */
+const MAYBE_WIDE = /[\u1100-\u115f\u2e80-\udfff\uf900-\uffff]/;
+
+/** Number of newline-separated lines in `value` (at least 1). */
+export function countLines(value: string) {
+  let pos = value.indexOf("\n");
+  if (pos === -1) return 1;
+  let lines = 2;
+  while ((pos = value.indexOf("\n", pos + 1)) !== -1) lines += 1;
+  return lines;
+}
 
 /** Display width of text: its widest line, with East Asian wide characters counted twice. */
 export function measureText(value: string) {
+  const firstNewline = value.indexOf("\n");
+  if (firstNewline === -1) {
+    return MAYBE_WIDE.test(value) ? measureWideText(value, 0, value.length) : value.length;
+  }
+  const hasMaybeWide = MAYBE_WIDE.test(value);
   let widest = 0;
-  for (const line of value.split("\n")) {
-    const width = MAYBE_WIDE.test(line) ? measureWideText(line) : line.length;
+  let start = 0;
+  let end = firstNewline;
+  for (;;) {
+    const width = hasMaybeWide ? measureWideText(value, start, end) : end - start;
     if (width > widest) widest = width;
+    if (end === value.length) break;
+    start = end + 1;
+    const next = value.indexOf("\n", start);
+    end = next === -1 ? value.length : next;
   }
   return widest;
 }
 
-function measureWideText(line: string) {
+function measureWideText(line: string, start: number, end: number) {
   let width = 0;
-  for (const char of line) width += isWideCodePoint(char.codePointAt(0)!) ? 2 : 1;
+  for (let i = start; i < end; i += 1) {
+    const code = line.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < end) {
+      const low = line.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        const cp = ((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
+        width += isWideCodePoint(cp) ? 2 : 1;
+        i += 1;
+        continue;
+      }
+    }
+    width += code >= 0x1100 && isWideCodePoint(code) ? 2 : 1;
+  }
   return width;
 }
 
@@ -83,19 +115,45 @@ function measureDate(value: Date, numFmt: string | null | undefined) {
   return hasTime ? DATE_TIME_WIDTH : DATE_ONLY_WIDTH;
 }
 
-function measureNumber(value: number, numFmt: string | null | undefined) {
-  if (!numFmt || !Number.isFinite(value)) return String(value).length;
-  const format = parseNumberFormat(numFmt);
-  if (format.sections.some((section) => section.conditional)) {
-    // `[<1000]0;[<1000000]0.0,"K"`: which section applies depends on the value; take the widest.
-    return Math.max(...format.sections.map((section) => measureSection(section, value, true)), 0);
+const POW10 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
+function fastIntegerDigits(scaled: number, decimals: number) {
+  if (scaled < 1e15) {
+    let digits = 0;
+    while (scaled >= POW10[digits]!) digits++;
+    if (POW10[digits]! - scaled > 0.5) return digits;
   }
-  const [positive, negative, zero] = format.sections;
+  if (scaled < 1e21) {
+    const fixed = scaled.toFixed(Math.min(decimals, 100));
+    const dot = fixed.indexOf(".");
+    const intLen = dot === -1 ? fixed.length : dot;
+    return intLen === 1 && fixed.charCodeAt(0) === 48 ? 0 : intLen;
+  }
+  return Math.floor(Math.log10(scaled)) + 1;
+}
+
+export function measureNumberWithFormat(value: number, format: ParsedNumberFormat) {
+  if (!Number.isFinite(value)) return String(value).length;
+  if (format.hasConditional) {
+    let widest = 0;
+    for (let i = 0; i < format.sections.length; i += 1) {
+      const w = measureSection(format.sections[i]!, value, true);
+      if (w > widest) widest = w;
+    }
+    return widest;
+  }
+  const positive = format.sections[0];
   if (!positive) return String(value).length;
+  const negative = format.sections[1];
+  const zero = format.sections[2];
   if (value < 0 && negative) return measureSection(negative, value, false);
   if (value === 0 && zero) return measureSection(zero, value, false);
-  // The first section shows a negative number with a leading minus.
   return measureSection(positive, value, true) + (value < 0 && !negative ? 1 : 0);
+}
+
+function measureNumber(value: number, numFmt: string | null | undefined) {
+  if (!numFmt || !Number.isFinite(value)) return String(value).length;
+  return measureNumberWithFormat(value, parseNumberFormat(numFmt));
 }
 
 function measureSection(section: NumberFormatSection, value: number, signed: boolean) {
@@ -105,7 +163,8 @@ function measureSection(section: NumberFormatSection, value: number, signed: boo
   }
   if (section.placeholders === 0) return section.literalWidth;
 
-  let scaled = Math.abs(value) * 100 ** section.percent;
+  let scaled = Math.abs(value);
+  if (section.percent > 0) scaled *= 100 ** section.percent;
   if (section.scale > 0) scaled /= 1000 ** section.scale;
 
   let width = section.literalWidth + section.percent;
@@ -124,15 +183,8 @@ function measureSection(section: NumberFormatSection, value: number, signed: boo
     );
   }
 
-  let integerDigits: number;
-  if (scaled < 1e21) {
-    const fixed = scaled.toFixed(Math.min(section.decimals, 100));
-    const integerPart = fixed.split(".")[0]!;
-    integerDigits = integerPart === "0" ? 0 : integerPart.length;
-  } else {
-    integerDigits = Math.floor(Math.log10(scaled)) + 1;
-  }
-  integerDigits = Math.max(integerDigits, section.integerDigits);
+  let integerDigits = fastIntegerDigits(scaled, section.decimals);
+  if (section.integerDigits > integerDigits) integerDigits = section.integerDigits;
   if (section.thousands && integerDigits > 3) integerDigits += Math.floor((integerDigits - 1) / 3);
   width += integerDigits;
   if (section.decimalPoint) width += 1 + section.decimals;
@@ -165,7 +217,10 @@ type NumberFormatSection = {
   dateWidth: number;
 };
 
-type ParsedNumberFormat = { sections: NumberFormatSection[] };
+export type ParsedNumberFormat = {
+  sections: NumberFormatSection[];
+  hasConditional: boolean;
+};
 
 const parsedFormats = new Map<string, ParsedNumberFormat>();
 const dateFormatWidths = new Map<string, number>();
@@ -178,11 +233,13 @@ function remember<V>(cache: Map<string, V>, key: string, value: V) {
   return value;
 }
 
-function parseNumberFormat(numFmt: string): ParsedNumberFormat {
+export function parseNumberFormat(numFmt: string): ParsedNumberFormat {
   const cached = parsedFormats.get(numFmt);
   if (cached) return cached;
+  const sections = splitFormatSections(numFmt).map(parseNumberFormatSection);
   return remember(parsedFormats, numFmt, {
-    sections: splitFormatSections(numFmt).map(parseNumberFormatSection),
+    sections,
+    hasConditional: sections.some((section) => section.conditional),
   });
 }
 
@@ -453,22 +510,29 @@ export function resolveColumnWidth<T extends object>(params: {
     : maxBoundWidth;
 }
 
+export function estimateCellHeight(value: PrimitiveCellValue, style: CellStyle | undefined) {
+  const fontSize = style?.font?.size;
+  const lines = typeof value === "string" ? countLines(value) : 1;
+  if (lines === 1 && (fontSize === undefined || fontSize <= 21)) return DEFAULT_ROW_HEIGHT;
+  return (
+    lines *
+    Math.max(
+      DEFAULT_ROW_HEIGHT,
+      Math.ceil((fontSize ?? DEFAULT_FONT_SIZE) * 1.33) + ROW_HEIGHT_PADDING,
+    )
+  );
+}
+
 export function estimateRowHeight(
   values: PrimitiveCellValue[],
   styles: Array<CellStyle | undefined>,
 ) {
   let height = DEFAULT_ROW_HEIGHT;
 
-  values.forEach((value, index) => {
-    const style = styles[index];
-    const fontSize = style?.font?.size ?? DEFAULT_FONT_SIZE;
-    const lineCount = typeof value === "string" && value.length > 0 ? value.split("\n").length : 1;
-    const lineHeight = Math.max(
-      DEFAULT_ROW_HEIGHT,
-      Math.ceil(fontSize * 1.33) + ROW_HEIGHT_PADDING,
-    );
-    height = Math.max(height, lineCount * lineHeight);
-  });
+  for (let index = 0; index < values.length; index += 1) {
+    const cellHeight = estimateCellHeight(values[index] ?? null, styles[index]);
+    if (cellHeight > height) height = cellHeight;
+  }
 
   return height;
 }

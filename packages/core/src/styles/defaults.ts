@@ -370,9 +370,13 @@ export function resolveTableCellPadding(
     if (width > 0) widths.set(column.id, width);
   });
 
+  const staticFormulaSides = exprs.map((expr) => (expr ? formulaPaddingSide(expr) : undefined));
+
   return {
     formulaSide(columnIndex, rowValue) {
       if (!exprs[columnIndex]) return undefined;
+      const staticSide = staticFormulaSides[columnIndex];
+      if (staticSide !== undefined) return staticSide;
       // The cell's own value is the formula, so the row lookup skips it and reads its expression.
       const otherCells: RowCellValue | undefined = rowValue
         ? (index) => (index === columnIndex ? undefined : rowValue(index))

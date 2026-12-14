@@ -14,6 +14,7 @@ import { normalizeSummaryInput } from "../summary/builder";
 import { buildWorksheetConditionalFormatting } from "../styles/conditional-runtime";
 import { buildWorksheetDataValidations } from "../validation/runtime";
 import { buildBufferedWorkbookXlsx, buildBufferedWorkbookXlsxAsync } from "../ooxml/package";
+import { compileFlatBody } from "./internal/buffered-fast";
 import type {
   BufferedExcelTablePart,
   BufferedSheetPlan,
@@ -102,6 +103,7 @@ function collectPlannerHyperlinks<T extends object>(
   /** A grouped table's input position of each record, which errors name instead of its sheet row. */
   recordOrder?: readonly number[],
 ): WorksheetHyperlink[] {
+  if (!planner.columns.some((column) => column.hyperlink !== undefined)) return [];
   const hyperlinks: WorksheetHyperlink[] = [];
   for (const row of planner.rows) {
     const dataRow = recordOrder ? recordOrder[row.logicalRowIndex]! + 1 : row.physicalRowIndex + 1;
@@ -127,23 +129,24 @@ function collectPlannerHyperlinks<T extends object>(
 function collectPlannerImages<T extends object>(
   planner: ReturnType<typeof planRows<T>>,
 ): WorksheetImage[] {
-  return planner.rows.flatMap((row) =>
-    row.cells.flatMap((cell, columnIndex) =>
-      cell.image
-        ? [
-            {
-              row: row.physicalRowIndex + 1,
-              column: columnIndex,
-              data: cell.image.data,
-              mediaType: cell.image.mediaType,
-              alt: cell.image.alt,
-              size: cell.image.size,
-              padding: cell.image.padding,
-            },
-          ]
-        : [],
-    ),
-  );
+  if (!planner.columns.some((column) => column.image !== undefined)) return [];
+  const images: WorksheetImage[] = [];
+  for (const row of planner.rows) {
+    for (let columnIndex = 0; columnIndex < row.cells.length; columnIndex += 1) {
+      const cell = row.cells[columnIndex]!;
+      if (!cell.image) continue;
+      images.push({
+        row: row.physicalRowIndex + 1,
+        column: columnIndex,
+        data: cell.image.data,
+        mediaType: cell.image.mediaType,
+        alt: cell.image.alt,
+        size: cell.image.size,
+        padding: cell.image.padding,
+      });
+    }
+  }
+  return images;
 }
 
 function collectPlannerNotes<T extends object>(
@@ -156,6 +159,8 @@ function collectPlannerNotes<T extends object>(
     ),
   );
 }
+
+type PlanMode = "inspect" | "export" | "flat-export";
 
 function planTable<
   T extends object,
@@ -171,6 +176,7 @@ function planTable<
   formulaValues: WorkbookFormulaValues | undefined,
   timeZone: TimeZone | undefined,
   crossTables?: FormulaTableResolver,
+  mode: PlanMode = "inspect",
 ): BufferedTablePlan<T> {
   const context = "context" in table ? table.context : undefined;
   const defaults = resolveTableStyleDefaultsWithTheme({
@@ -196,6 +202,23 @@ function planTable<
   const storeFormulaValues = storesFormulaValues(formulaValues, table.schema.kind);
   const grouped = planTableRowGroups(id, table, resolvedColumns, context);
   const rows = grouped?.rows ?? table.rows;
+  const candidate =
+    mode === "flat-export" &&
+    !grouped &&
+    !("groupSubRows" in table && table.groupSubRows) &&
+    !("totalsRow" in table && table.totalsRow)
+      ? compileFlatBody(
+          {
+            columns: resolvedColumns,
+            ctx: context,
+            formulaMode: table.schema.kind,
+            excelTableName,
+            paddingWidths: cellPadding.widths,
+          },
+          rows,
+        )
+      : undefined;
+  const compiledBody = candidate?.compiledBody;
   const planner = planRows(
     {
       kind: table.schema.kind,
@@ -205,11 +228,14 @@ function planTable<
       textOverflow,
       paddingWidths: cellPadding.widths,
       storeFormulaValues,
+      measureHeightAtWrite: mode !== "inspect",
+      preparedColumns: candidate?.preparedColumns,
       ...(grouped ? { rowGroups: grouped.layout } : {}),
       ...(crossTables ? { tables: crossTables } : {}),
     },
-    rows,
+    compiledBody ? [] : rows,
   );
+  const bodyRowCount = compiledBody ? rows.length : planner.rows.length;
   // A grouped table's conditional formats and validations skip its label and subtotal rows.
   const rowRanges = grouped ? recordRowRanges(planner.rows) : undefined;
 
@@ -251,6 +277,7 @@ function planTable<
       context,
       rowCount: table.rows.length,
       records: rows,
+      ...(compiledBody ? { compiledBody } : {}),
       planner,
       defaults,
       cellPadding,
@@ -262,7 +289,7 @@ function planTable<
       conditionalFormatting: buildWorksheetConditionalFormatting({
         columns: resolvedColumns,
         rowStart: 1,
-        rowEnd: planner.rows.length,
+        rowEnd: bodyRowCount,
         columnOffset: 0,
         mode: table.schema.kind,
         visualDefaults: defaults,
@@ -271,7 +298,7 @@ function planTable<
       dataValidations: buildWorksheetDataValidations({
         columns: resolvedColumns,
         rowStart: 1,
-        rowEnd: planner.rows.length,
+        rowEnd: bodyRowCount,
         columnOffset: 0,
         mode: table.schema.kind,
         ...(crossTables ? { tables: crossTables } : {}),
@@ -301,6 +328,7 @@ function planTable<
     render: reportTable.render,
     rowCount: table.rows.length,
     records: rows,
+    ...(compiledBody ? { compiledBody } : {}),
     planner,
     defaults,
     cellPadding,
@@ -313,7 +341,7 @@ function planTable<
     conditionalFormatting: buildWorksheetConditionalFormatting({
       columns: resolvedColumns,
       rowStart: 1,
-      rowEnd: planner.rows.length,
+      rowEnd: bodyRowCount,
       rowRanges,
       columnOffset: 0,
       mode: table.schema.kind,
@@ -323,7 +351,7 @@ function planTable<
     dataValidations: buildWorksheetDataValidations({
       columns: resolvedColumns,
       rowStart: 1,
-      rowEnd: planner.rows.length,
+      rowEnd: bodyRowCount,
       rowRanges,
       columnOffset: 0,
       mode: table.schema.kind,
@@ -623,6 +651,16 @@ class BufferedSheetBuilder {
     return this.name;
   }
 
+  canWriteFlatBody() {
+    return (
+      this.tables.length === 1 &&
+      !this.tables[0]!.sources &&
+      !this.blocks.length &&
+      !this.charts.length &&
+      !this.pivots.length
+    );
+  }
+
   table<T extends object, TColumnId extends string, TSchemaContext extends SchemaContext>(
     id: string,
     input: BufferedTableInput<T, TColumnId, TSchemaContext>,
@@ -682,7 +720,7 @@ class BufferedSheetBuilder {
     return this;
   }
 
-  build(crossTables: BufferedCrossTables): BufferedSheetPlan {
+  build(crossTables: BufferedCrossTables, mode: PlanMode): BufferedSheetPlan {
     const hyperlinkBudget = createSheetHyperlinkBudget();
     const tables = this.tables.map((table) => {
       const uses = table.input.schema.uses ?? [];
@@ -703,6 +741,7 @@ class BufferedSheetBuilder {
         this.formulaValues,
         this.timeZone,
         resolver,
+        mode,
       );
       crossTables.register(this.name, table.id, plan);
       return plan;
@@ -778,12 +817,21 @@ export class BufferedWorkbookBuilder {
   }
 
   buildPlan(): BufferedWorkbookPlan {
+    return this.plan(false);
+  }
+
+  private plan(forExport: boolean): BufferedWorkbookPlan {
+    const mode = !forExport
+      ? "inspect"
+      : this.sheets.every((sheet) => sheet.canWriteFlatBody())
+        ? "flat-export"
+        : "export";
     const crossTables = new BufferedCrossTables();
     for (const sheet of this.sheets) crossTables.addSheet(sheet.sheetName);
     const built = this.sheets.map((sheet) => ({
       name: sheet.sheetName,
       place: sheet.place,
-      plan: sheet.build(crossTables),
+      plan: sheet.build(crossTables, mode),
     }));
     const sheets = orderSheetTabs(built).map((sheet) => sheet.plan);
     const blocksReadTables = sheets.some((sheet) => sheet.blocks?.length)
@@ -821,10 +869,10 @@ export class BufferedWorkbookBuilder {
   }
 
   buildXlsx() {
-    return buildBufferedWorkbookXlsx(this.buildPlan());
+    return buildBufferedWorkbookXlsx(this.plan(true));
   }
 
   buildXlsxAsync() {
-    return buildBufferedWorkbookXlsxAsync(this.buildPlan());
+    return buildBufferedWorkbookXlsxAsync(this.plan(true));
   }
 }

@@ -42,6 +42,7 @@ import {
 } from "./comments";
 
 export interface WorkbookXmlPart {
+  encoded?: Uint8Array | import("../archive/zip").PredeflatedZipEntry;
   path: string;
   xml: string;
 }
@@ -150,7 +151,10 @@ function writeWorkbookProtectionXml(protection?: ResolvedWorkbookProtectionOptio
   });
 }
 
-export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): BufferedWorkbookXml {
+export function serializeBufferedWorkbookPlan(
+  plan: BufferedWorkbookPlan,
+  compression?: import("../archive/zip").DeflatePool,
+): BufferedWorkbookXml {
   const sharedStrings = createSharedStringsCollector();
   const styles = new StylesCollector();
   const lookupLists = createLookupListRegistry();
@@ -166,6 +170,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     layoutSheet({ layout: sheet.layout, tables: sheet.tables, blocks: sheet.blocks }),
   );
   const worksheetParts: WorkbookXmlPart[] = [];
+  const futureFunctions = new Set<string>();
   const tableParts: WorkbookXmlPart[] = [];
   const drawingParts: WorkbookXmlPart[] = [];
   const chartParts: WorkbookXmlPart[] = [];
@@ -212,6 +217,7 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
       noteAuthors,
       plan.features?.sparklines,
       tableRefs?.formula,
+      compression,
     );
     const noteIndex = serialized.notes.length > 0 ? sheetNotes.push(serialized.notes) : undefined;
     const sheetPivots = (objects.pivots[sheetIndex] ?? []).map((pivot, offset) => {
@@ -249,7 +255,9 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     worksheetParts.push({
       path: `xl/worksheets/sheet${sheetIndex + 1}.xml`,
       xml: serialized.xml,
+      ...(serialized.encoded ? { encoded: serialized.encoded } : {}),
     });
+    for (const name of serialized.futureFunctions ?? []) futureFunctions.add(name);
     if (
       serialized.tableParts.length > 0 ||
       partitionedHyperlinks.externalRelationships.length > 0 ||
@@ -333,7 +341,6 @@ export function serializeBufferedWorkbookPlan(plan: BufferedWorkbookPlan): Buffe
     });
   }
 
-  const futureFunctions = new Set<string>();
   for (const part of [...worksheetParts, ...tableParts]) {
     collectFutureFunctionNames(part.xml, futureFunctions);
   }

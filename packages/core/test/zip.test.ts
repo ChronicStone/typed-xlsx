@@ -2,7 +2,9 @@ import { crc32 as zlibCrc32, inflateRawSync } from "node:zlib";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  combineCrc32,
   crc32,
+  deflateRawSyncFlush,
   updateCrc32,
   updateCrc32Portable,
   ZipBuilder,
@@ -128,6 +130,20 @@ describe("crc32", () => {
       expect(checksum).toBe(expected);
     }
   });
+
+  it("combines two CRC-32 checksums to match the CRC-32 of the concatenated bytes", () => {
+    const encoder = new TextEncoder();
+    const a = encoder.encode("12345");
+    const b = encoder.encode("6789");
+    expect(combineCrc32(crc32(a), crc32(b), b.length)).toBe(0xcbf43926);
+    expect(combineCrc32(crc32(a), 0, 0)).toBe(crc32(a));
+    const big = new Uint8Array(70_000);
+    for (let i = 0; i < big.length; i += 1) big[i] = (i * 2654435761) >>> 24;
+    const split = 23_456;
+    const partA = big.subarray(0, split);
+    const partB = big.subarray(split);
+    expect(combineCrc32(crc32(partA), crc32(partB), partB.length)).toBe(crc32(big));
+  });
 });
 
 describe("ZipStreamWriter", () => {
@@ -161,7 +177,59 @@ describe("ZipStreamWriter", () => {
     expect([...archive["media/blob.bin"]!]).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it("falls back to stored entries when CompressionStream is unavailable", async () => {
+  it("splices pre-deflated entries directly without re-compressing", async () => {
+    const encoder = new TextEncoder();
+    const head = encoder.encode("<sheetData>");
+    const body = encoder.encode(xml);
+    const tail = encoder.encode("</sheetData>");
+    const cHead = await deflateRawSyncFlush(head)!;
+    const cBody = await deflateRawSyncFlush(body)!;
+    const { deflateRawSync } = await import("node:zlib");
+    const cTail = new Uint8Array(deflateRawSync(tail));
+
+    const sink = new ChunkSink();
+    const writer = new ZipStreamWriter(sink);
+    await writer.add("xl/worksheets/sheet1.xml", {
+      kind: "predeflated",
+      chunks: (async function* () {
+        yield cHead;
+        yield cBody;
+        yield cTail;
+      })(),
+      finish: () => ({
+        size: head.length + body.length + tail.length,
+        crc32: combineCrc32(
+          combineCrc32(crc32(head), crc32(body), body.length),
+          crc32(tail),
+          tail.length,
+        ),
+      }),
+    });
+    await writer.finalize();
+
+    const archive = unzipSync(sink.bytes());
+    expect(Buffer.from(archive["xl/worksheets/sheet1.xml"]!).toString()).toBe(
+      `<sheetData>${xml}</sheetData>`,
+    );
+  });
+
+  it("deflates with node:zlib when CompressionStream is unavailable", async () => {
+    vi.stubGlobal("CompressionStream", undefined);
+
+    const sink = new ChunkSink();
+    const writer = new ZipStreamWriter(sink);
+    await writer.add("a.xml", chunked(xml, 4096));
+    await writer.finalize();
+
+    const bytes = sink.bytes();
+    const [entry] = readLocalEntries(bytes);
+    expect(entry!.method).toBe(METHOD_DEFLATE);
+    expect(entry!.compressedSize).toBeLessThan(entry!.size / 4);
+    expect(Buffer.from(unzipSync(bytes)["a.xml"]!).toString()).toBe(xml);
+  });
+
+  it("falls back to stored entries when neither node:zlib nor CompressionStream is available", async () => {
+    vi.stubGlobal("process", { ...process, getBuiltinModule: undefined });
     vi.stubGlobal("CompressionStream", undefined);
 
     const sink = new ChunkSink();
@@ -190,6 +258,16 @@ describe("ZipStreamWriter", () => {
 });
 
 describe("ZipBuilder", () => {
+  it("writes parallel blocks as one deflate stream with the original CRC", async () => {
+    const zip = new ZipBuilder();
+    const source = Buffer.from(xml.repeat(8));
+    zip.add("large.xml", source);
+    const [entry] = readLocalEntries(await zip.buildAsync());
+    expect(entry!.method).toBe(METHOD_DEFLATE);
+    expect(entry!.crc32).toBe(zlibCrc32(source));
+    expect(inflateRawSync(entry!.payload).equals(source)).toBe(true);
+  });
+
   it("deflates buffered entries when a synchronous deflate is available", () => {
     const zip = new ZipBuilder();
     const source = new TextEncoder().encode(xml);
