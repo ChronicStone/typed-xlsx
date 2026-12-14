@@ -417,6 +417,11 @@ export interface BufferedTablePlan<T extends object> {
   rowCount: number;
   /** The records, as given and in the order they are written, for a block's `reduce`. */
   records: readonly T[];
+  compiledBody?: {
+    compiled: import("../planner/compiled").CompiledTable<T>;
+    rowCount: number;
+    preparedColumns: Array<unknown[] | undefined>;
+  };
   planner: PlannerResult<T>;
   defaults?: TableStyleDefaults;
   /** How the table pads its body cells. */

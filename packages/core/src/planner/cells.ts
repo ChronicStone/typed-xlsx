@@ -9,7 +9,7 @@ import {
 } from "../formula/expr";
 import type { FormulaEvaluationContext } from "../formula/evaluate";
 import { withFormulaColumnId } from "../formula/empty-scope";
-import { assertSafeHyperlinkTarget, toCellRef } from "../ooxml/cells";
+import { assertSafeHyperlinkTarget } from "../ooxml/cells";
 import { resolveLazyText } from "../text";
 import { resolveNoteValue, type ResolvedCellNote } from "../notes/types";
 import { resolveFormulaScopeColumns, serializeFormulaExpr } from "./formula-serialize";
@@ -323,7 +323,7 @@ const PROBE_ROW_A = 900_000_000;
 const PROBE_ROW_B = 800_000_000;
 
 function formulaRowNumber(rowIndex: number) {
-  return toCellRef(rowIndex + 1, 0).slice(1);
+  return String(rowIndex + 2);
 }
 
 /**
@@ -369,8 +369,32 @@ export function compileSingleRowFormula<T extends object>(params: {
     const formula = parts[0]!;
     return () => formula;
   }
+  if (parts.length === 2) {
+    const p0 = parts[0]!;
+    const p1 = parts[1]!;
+    return (rowIndex) => `${p0}${rowIndex + 2}${p1}`;
+  }
+  if (parts.length === 3) {
+    const p0 = parts[0]!;
+    const p1 = parts[1]!;
+    const p2 = parts[2]!;
+    return (rowIndex) => {
+      const r = rowIndex + 2;
+      return `${p0}${r}${p1}${r}${p2}`;
+    };
+  }
+  if (parts.length === 4) {
+    const p0 = parts[0]!;
+    const p1 = parts[1]!;
+    const p2 = parts[2]!;
+    const p3 = parts[3]!;
+    return (rowIndex) => {
+      const r = rowIndex + 2;
+      return `${p0}${r}${p1}${r}${p2}${r}${p3}`;
+    };
+  }
 
-  return (rowIndex) => parts.join(formulaRowNumber(rowIndex));
+  return (rowIndex) => parts.join(String(rowIndex + 2));
 }
 
 /** The note of one body cell, or `undefined` when the column has none for it. */

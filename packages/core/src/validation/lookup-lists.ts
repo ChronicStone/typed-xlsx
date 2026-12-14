@@ -15,6 +15,7 @@ type ListValues = ReadonlyArray<string | number>;
 // Only numbers reach it; text is written inline, which `-1` would also do.
 const noSharedStrings: SharedStringsCollector = {
   add: () => -1,
+  bumpReference() {},
   count: () => 0,
   references: () => 0,
   values: () => [],

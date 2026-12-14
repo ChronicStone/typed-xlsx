@@ -172,7 +172,7 @@ await createWorkbook()
 
 ## Streaming large exports
 
-When the rows come from a database cursor and don't fit in memory, use `createWorkbookStream()` with the same schema. Each batch is written to a temp file as sheet XML, then zipped into the .xlsx at the end, so memory doesn't grow with the number of rows.
+When rows come from a database cursor, use `createWorkbookStream()` with the same schema. On Node, each batch goes to a temporary file so you can release the rows after `commit()`. Large batches can be compressed before the next page arrives.
 
 ```ts
 import { createWorkbookStream } from "typed-xlsx";
@@ -186,14 +186,16 @@ await table.commitPages(cursor);
 await workbook.pipeToNode(response); // or writeToFile(), or a web ReadableStream
 ```
 
-With `strings: "inline"`:
+With `strings: "inline"`, file spooling and 5,000-row batches:
 
-| Rows streamed |  Time | Peak memory (RSS) |
-| ------------: | ----: | ----------------: |
-|       200,000 | 2.9 s |           268 MiB |
-|       500,000 | 7.4 s |           273 MiB |
+| Rows streamed |   Time | Peak memory (RSS) |
+| ------------: | -----: | ----------------: |
+|       200,000 | 0.99 s |           200 MiB |
+|       500,000 | 2.40 s |           209 MiB |
 
-With `strings: "shared"`, 200,000 rows take 2.3 s and peak at 390 MiB. The 500,000-row figure is a single run, a scaling check rather than a stable estimate. 11 styled columns, batches of 5,000 rows, Node 24 on an Apple M5, measured on 6.0. Some features (shared strings, images, merged cells, hyperlinks) still keep data in memory, the [benchmark report](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-12-06.md) has the details.
+These are medians of three runs with 11 styled columns on Node 26.12.1 and an Apple M5. At 500,000 rows, 6.0.1 took 7.45 s at the same 209 MiB median RSS. Some features (shared strings, images, merged cells, hyperlinks) still retain metadata in memory, so check peak RSS with your own schema before increasing concurrency.
+
+If the rows are already in memory, the [same benchmark suite](https://github.com/ChronicStone/typed-xlsx/blob/main/packages/benchmark/artifacts/reports/stream/THROUGHPUT_2026-12-14.md) includes a 50,000-row buffered report with two formula columns. `toUint8Array()` took 115 ms, down from 481 ms on 6.0.1, and peak RSS fell from 407 to 130 MiB.
 
 ## Features
 

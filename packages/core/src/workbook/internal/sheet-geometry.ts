@@ -1,10 +1,12 @@
+import { toColumnLetters } from "../../ooxml/cells";
+
 // Cell reference and cell ordering helpers shared by the buffered and the stream worksheet writers.
 
 export function fromWorksheetCol(column: string) {
   let value = 0;
 
-  for (const char of column) {
-    value = value * 26 + (char.charCodeAt(0) - 64);
+  for (let i = 0; i < column.length; i += 1) {
+    value = value * 26 + (column.charCodeAt(i) - 64);
   }
 
   return value - 1;
@@ -12,15 +14,7 @@ export function fromWorksheetCol(column: string) {
 
 export function toWorksheetCol(column: number) {
   if (column <= 0) return "A";
-  let result = "";
-  let current = column;
-
-  do {
-    result = String.fromCharCode(65 + (current % 26)) + result;
-    current = Math.floor(current / 26) - 1;
-  } while (current >= 0);
-
-  return result;
+  return toColumnLetters(column);
 }
 
 export function shiftWorksheetRef(ref: string, rowOffset: number, columnOffset: number) {

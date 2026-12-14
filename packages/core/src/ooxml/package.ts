@@ -1,5 +1,7 @@
 import type { BufferedWorkbookPlan } from "../workbook/types";
 import {
+  DeflatePool,
+  supportsCompressedSpool,
   ZipBuilder,
   ZipStreamWriter,
   type ZipChunkSink,
@@ -301,8 +303,8 @@ function documentPropertyEntries(
   ];
 }
 
-function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan) {
-  const xml = serializeBufferedWorkbookPlan(plan);
+function planBufferedWorkbookPackage(plan: BufferedWorkbookPlan, compression?: DeflatePool) {
+  const xml = serializeBufferedWorkbookPlan(plan, compression);
   // Counted from the parts: the workbook can add a hidden lookup sheet after the planned ones.
   const worksheetCount = xml.parts.filter((part) =>
     /^xl\/worksheets\/sheet\d+\.xml$/.test(part.path),
@@ -343,7 +345,10 @@ export function buildBufferedWorkbookXlsx(plan: BufferedWorkbookPlan) {
 
 /** Like `buildBufferedWorkbookXlsx`, but compresses with `CompressionStream` when zlib is absent. */
 export async function buildBufferedWorkbookXlsxAsync(plan: BufferedWorkbookPlan) {
-  const { parts, options } = planBufferedWorkbookPackage(plan);
+  const { parts, options } = planBufferedWorkbookPackage(
+    plan,
+    supportsCompressedSpool() ? new DeflatePool() : undefined,
+  );
 
   return await createXlsxZip(parts, options).buildAsync();
 }
@@ -411,7 +416,7 @@ function createXlsxZip(
   }
 
   for (const part of parts) {
-    zip.add(part.path, encoder.encode(part.xml));
+    zip.add(part.path, part.encoded ?? encoder.encode(part.xml));
   }
   for (const part of options.binaryParts ?? []) {
     zip.add(part.path, part.data);

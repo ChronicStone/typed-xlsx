@@ -15,6 +15,7 @@ import {
 } from "../../block/grid";
 
 export interface LayoutTableLike {
+  compiledBody?: { rowCount: number };
   /** The table's id: `id` in buffered plans, `tableId` in stream ones. */
   id?: string;
   tableId?: string;
@@ -61,6 +62,10 @@ export function tableBodyRowCount(table: { excelTable?: unknown }, rowCount: num
   return table.excelTable && rowCount === 0 ? 1 : rowCount;
 }
 
+export function physicalRowCount(table: LayoutTableLike) {
+  return table.compiledBody?.rowCount ?? table.planner.rows.length;
+}
+
 export function getTableHeight(table: LayoutTableLike) {
   const reportChrome = table.excelTable
     ? undefined
@@ -72,7 +77,7 @@ export function getTableHeight(table: LayoutTableLike) {
 
   return (
     (reportChrome?.headerHeight ?? 1) +
-    tableBodyRowCount(table, table.planner.rows.length) +
+    tableBodyRowCount(table, physicalRowCount(table)) +
     groupSummaryRows(table.summaries).length +
     (table.excelTable?.totalsRow ? 1 : 0)
   );

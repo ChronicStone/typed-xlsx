@@ -11,7 +11,7 @@ import type {
 } from "../workbook/types";
 import type { WorksheetHyperlink } from "../workbook/types";
 import { hashExcelProtectionPassword } from "./protection";
-import { toCellRef } from "./cells";
+import { toCellRef, toColumnLetters } from "./cells";
 import { EXCEL_MAX_COLUMN_WIDTH } from "../workbook/internal/limits";
 import { formulaText, xmlElement, xmlSelfClosing, xstring } from "./xml";
 
@@ -181,15 +181,12 @@ export function writeWorksheetColumns(columns: WorksheetColumnDefinition[]) {
 export function writeWorksheetMerges(merges: WorksheetMergeRange[]) {
   if (merges.length === 0) return "";
 
-  return xmlElement(
-    "mergeCells",
-    { count: merges.length },
-    merges.map((merge) =>
-      xmlSelfClosing("mergeCell", {
-        ref: `${toCellRef(merge.startRow, merge.startCol)}:${toCellRef(merge.endRow, merge.endCol)}`,
-      }),
-    ),
-  );
+  let out = `<mergeCells count="${merges.length}">`;
+  for (let i = 0; i < merges.length; i += 1) {
+    const merge = merges[i]!;
+    out += `<mergeCell ref="${toColumnLetters(merge.startCol)}${merge.startRow + 1}:${toColumnLetters(merge.endCol)}${merge.endRow + 1}"/>`;
+  }
+  return `${out}</mergeCells>`;
 }
 
 export function writeWorksheetAutoFilter(range?: WorksheetAutoFilterRange) {

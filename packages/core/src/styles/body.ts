@@ -9,7 +9,7 @@ import {
   type RowCellValue,
   type TableCellPaddingPlan,
 } from "./defaults";
-import { isReusedCellStyle } from "./internal";
+import { getCellControl, isReusedCellStyle } from "./internal";
 import {
   DEFAULT_CELL_PADDING,
   withCellPadding,
@@ -82,7 +82,9 @@ export class TableBodyStyles {
       return index;
     }
 
-    const key = kind + JSON.stringify([cell.style, cell.hyperlink ? [cell.hyperlink.style] : null]);
+    const key = cell.hyperlink
+      ? `${kind}\x1e${cellStyleKey(cell.style)}\x1d${cellStyleKey(cell.hyperlink.style)}`
+      : `${kind}\x1e${cellStyleKey(cell.style)}`;
     const previous = this.previousByColumn[columnIndex];
     if (previous?.key === key) return previous.index;
     const byKey = (this.indexByKeyByColumn[columnIndex] ??= new Map());
@@ -138,4 +140,45 @@ function paddingKind(value: CellData | undefined): string {
   // A formula: its cached value decides, or what it references when there is none.
   const cached = value.value;
   return cached === null || cached === undefined ? "f" : `f${paddingKind(cached)}`;
+}
+
+function colorStyleKey(color: import("./types").ColorStyle | undefined): string {
+  if (color === undefined) return "";
+  return typeof color === "string" ? `s:${color}` : `r:${color.rgb}`;
+}
+
+function borderSideKey(side: import("./types").BorderSideStyle | undefined): string {
+  if (!side) return "";
+  return `${side.style ?? ""}\x1f${colorStyleKey(side.color)}`;
+}
+
+/** Structural cache key for a `CellStyle`, avoiding per-cell `JSON.stringify` allocations. */
+function cellStyleKey(style: CellStyle | undefined): string {
+  if (!style) return "";
+  const f = style.font;
+  const fill = style.fill;
+  const b = style.border;
+  const a = style.alignment;
+  const p = style.protection;
+  const c = getCellControl(style);
+  let out = style.numFmt ?? "";
+  if (f) {
+    out += `\x1eF${f.name ?? ""}\x1f${f.size ?? ""}\x1f${f.bold ? 1 : 0}${f.italic ? 1 : 0}${f.underline ? 1 : 0}${f.strike ? 1 : 0}\x1f${colorStyleKey(f.color)}`;
+  }
+  if (fill) {
+    out += `\x1eL${colorStyleKey(fill.color)}`;
+  }
+  if (b) {
+    out += `\x1eB${borderSideKey(b.top)}\x1f${borderSideKey(b.right)}\x1f${borderSideKey(b.bottom)}\x1f${borderSideKey(b.left)}`;
+  }
+  if (a) {
+    out += `\x1eA${a.horizontal ?? ""}\x1f${a.vertical ?? ""}\x1f${a.wrapText ? 1 : 0}${a.shrinkToFit ? 1 : 0}\x1f${a.textRotation ?? ""}\x1f${a.indent ?? ""}\x1f${a.readingOrder ?? ""}`;
+  }
+  if (p) {
+    out += `\x1eP${p.locked === undefined ? "" : p.locked ? 1 : 0}${p.hidden === undefined ? "" : p.hidden ? 1 : 0}`;
+  }
+  if (c) {
+    out += `\x1eC${c}`;
+  }
+  return out;
 }

@@ -69,11 +69,62 @@ export function crc32(bytes: Uint8Array) {
   return updateCrc32(0, bytes);
 }
 
+function gf2MatrixTimes(matrix: Uint32Array, vector: number) {
+  let sum = 0;
+  let index = 0;
+  let vec = vector >>> 0;
+  while (vec !== 0) {
+    if (vec & 1) sum ^= matrix[index]!;
+    vec >>>= 1;
+    index += 1;
+  }
+  return sum >>> 0;
+}
+
+function gf2MatrixSquare(square: Uint32Array, matrix: Uint32Array) {
+  for (let n = 0; n < 32; n += 1) {
+    square[n] = gf2MatrixTimes(matrix, matrix[n]!);
+  }
+}
+
+/**
+ * Combines two CRC-32 checksums in O(log len2): `combineCrc32(crc32(a), crc32(b), b.length)` equals
+ * `crc32(concat(a, b))`. Uses zlib's GF(2) matrix-squaring algorithm.
+ */
+export function combineCrc32(crc1: number, crc2: number, len2: number) {
+  if (len2 <= 0) return crc1 >>> 0;
+
+  const odd = new Uint32Array(32);
+  const even = new Uint32Array(32);
+  odd[0] = 0xedb88320;
+  let row = 1;
+  for (let n = 1; n < 32; n += 1) {
+    odd[n] = row;
+    row <<= 1;
+  }
+
+  gf2MatrixSquare(even, odd);
+  gf2MatrixSquare(odd, even);
+
+  let combined = crc1 >>> 0;
+  let remaining = len2;
+  do {
+    gf2MatrixSquare(even, odd);
+    if (remaining & 1) combined = gf2MatrixTimes(even, combined);
+    remaining = Math.floor(remaining / 2);
+    if (remaining === 0) break;
+
+    gf2MatrixSquare(odd, even);
+    if (remaining & 1) combined = gf2MatrixTimes(odd, combined);
+    remaining = Math.floor(remaining / 2);
+  } while (remaining !== 0);
+
+  return (combined ^ (crc2 >>> 0)) >>> 0;
+}
+
 type SyncDeflate = (bytes: Uint8Array) => Uint8Array;
 
-interface ZlibModuleLike {
-  deflateRawSync?: (bytes: Uint8Array) => Uint8Array;
-}
+type ZlibModuleLike = Partial<typeof import("node:zlib")>;
 
 function getBuiltinModule(specifier: string) {
   const processLike = (globalThis as { process?: { getBuiltinModule?: (name: string) => unknown } })
@@ -86,17 +137,108 @@ function getBuiltinModule(specifier: string) {
   }
 }
 
+function getNativeZlib(): ZlibModuleLike | undefined {
+  return (getBuiltinModule("node:zlib") ?? getBuiltinModule("zlib")) as ZlibModuleLike | undefined;
+}
+
 export function resolveSyncDeflate(): SyncDeflate | undefined {
-  const zlib = (getBuiltinModule("node:zlib") ?? getBuiltinModule("zlib")) as
-    | ZlibModuleLike
-    | undefined;
-  const deflateRawSync = zlib?.deflateRawSync;
+  const deflateRawSync = getNativeZlib()?.deflateRawSync;
 
   if (typeof deflateRawSync !== "function") {
     return undefined;
   }
 
   return (bytes) => deflateRawSync(bytes);
+}
+
+function nodeStreams() {
+  return (getBuiltinModule("node:stream") ?? getBuiltinModule("stream")) as
+    | typeof import("node:stream")
+    | undefined;
+}
+
+export function supportsCompressedSpool() {
+  const zlib = getNativeZlib();
+  const streams = nodeStreams();
+  return (
+    typeof zlib?.deflateRaw === "function" &&
+    typeof zlib.constants?.Z_SYNC_FLUSH === "number" &&
+    typeof zlib.createInflateRaw === "function" &&
+    typeof zlib.deflateRawSync === "function" &&
+    typeof streams?.pipeline === "function" &&
+    typeof streams.Readable?.from === "function"
+  );
+}
+
+export async function* transformChunks(
+  source: AsyncIterable<Uint8Array>,
+  kind: "inflate" | "deflate",
+): AsyncIterable<Uint8Array> {
+  const streams = nodeStreams()!;
+  const zlib = getNativeZlib()!;
+  const transform =
+    kind === "inflate"
+      ? zlib.createInflateRaw!()
+      : zlib.createDeflateRaw!({ chunkSize: 64 * 1024 });
+  const input = streams.Readable.from(source, { objectMode: false });
+  const done = new Promise<Error | null>((resolve) => {
+    streams.pipeline(input, transform, resolve);
+  });
+  try {
+    yield* transform;
+    const error = await done;
+    if (error) throw error;
+  } finally {
+    input.destroy();
+    transform.destroy();
+  }
+}
+
+const PARALLEL_DEFLATE_MIN_BYTES = 512 * 1024;
+const PARALLEL_DEFLATE_WORKERS = 4;
+const DEFAULT_MAX_PENDING_BLOCKS = 16;
+
+function deflateBlock(bytes: Uint8Array, final: boolean, chunkSize?: number): Promise<Uint8Array> {
+  const zlib = getNativeZlib()!;
+  const options = final ? {} : { finishFlush: zlib.constants!.Z_SYNC_FLUSH, chunkSize };
+  return new Promise((resolve, reject) => {
+    zlib.deflateRaw!(bytes, options, (error, compressed) => {
+      if (error) reject(error);
+      else resolve(compressed);
+    });
+  });
+}
+
+export function deflateRawSyncFlush(bytes: Uint8Array) {
+  return deflateRawParallel(bytes, false);
+}
+
+export class DeflatePool {
+  private readonly pending: Promise<Uint8Array>[] = [];
+  private next = 0;
+
+  constructor(private readonly maxPending = DEFAULT_MAX_PENDING_BLOCKS) {}
+
+  submit(bytes: Uint8Array) {
+    const slot = this.next++ % this.maxPending;
+    const previous = this.pending[slot];
+    const compress = () => deflateBlock(bytes, false, 256 * 1024);
+    const job = previous ? previous.then(compress, compress) : compress();
+    job.catch(ignore);
+    this.pending[slot] = job;
+    return job;
+  }
+}
+
+async function deflateRawParallel(bytes: Uint8Array, final = true) {
+  if (bytes.length < PARALLEL_DEFLATE_MIN_BYTES) return deflateBlock(bytes, final);
+  const step = Math.ceil(bytes.length / PARALLEL_DEFLATE_WORKERS);
+  const jobs: Promise<Uint8Array>[] = [];
+  for (let start = 0; start < bytes.length; start += step) {
+    const end = Math.min(start + step, bytes.length);
+    jobs.push(deflateBlock(bytes.subarray(start, end), final && end === bytes.length));
+  }
+  return concatChunks(await Promise.all(jobs));
 }
 
 export function createDeflateRawStream(): TransformStream<Uint8Array, Uint8Array> | undefined {
@@ -117,11 +259,6 @@ export function createDeflateRawStream(): TransformStream<Uint8Array, Uint8Array
   }
 }
 
-interface ZipEntry {
-  path: string;
-  data: Uint8Array;
-}
-
 interface StreamingZipEntry {
   path: Uint8Array;
   offset: number;
@@ -135,10 +272,55 @@ export interface ZipChunkSink {
   write(chunk: Uint8Array): Promise<void>;
 }
 
-export type ZipEntrySource = Uint8Array | string | AsyncIterable<Uint8Array>;
+export interface PredeflatedZipEntry {
+  readonly kind: "predeflated";
+  /** Already raw-deflated byte chunks (RFC 1951), written directly without re-compression. */
+  chunks: AsyncIterable<Uint8Array>;
+  /** Returns total uncompressed size and CRC-32 once `chunks` has finished yielding. */
+  finish(): { size: number; crc32: number };
+}
+
+export function frameDeflatedBody(
+  prefix: Uint8Array,
+  body: AsyncIterable<Uint8Array>,
+  suffix: Uint8Array,
+  size: number,
+  checksum: number,
+): PredeflatedZipEntry {
+  const deflate = resolveSyncDeflate()!;
+  return {
+    kind: "predeflated",
+    chunks: (async function* () {
+      yield await deflateRawSyncFlush(prefix);
+      yield* body;
+      yield suffix.length < 64 * 1024 ? deflate(suffix) : await deflateRawParallel(suffix, true);
+    })(),
+    finish: () => ({
+      size: prefix.length + size + suffix.length,
+      crc32: combineCrc32(
+        combineCrc32(crc32(prefix), checksum, size),
+        crc32(suffix),
+        suffix.length,
+      ),
+    }),
+  };
+}
+
+export type ZipEntrySource = Uint8Array | string | AsyncIterable<Uint8Array> | PredeflatedZipEntry;
+
+function isPredeflatedZipEntry(source: ZipEntrySource): source is PredeflatedZipEntry {
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    "kind" in source &&
+    source.kind === "predeflated"
+  );
+}
+
+const pathEncoder = new TextEncoder();
 
 function encodePath(path: string) {
-  return new TextEncoder().encode(path);
+  return pathEncoder.encode(path);
 }
 
 function writeUint16(view: DataView, offset: number, value: number) {
@@ -265,25 +447,37 @@ function resolveWebDeflate(): AsyncDeflate | undefined {
 }
 
 function resolveAsyncDeflate(): AsyncDeflate | undefined {
+  const zlib = getNativeZlib();
   const sync = resolveSyncDeflate();
 
   if (sync) {
-    return (bytes) => Promise.resolve(sync(bytes));
+    const canParallel =
+      typeof zlib?.deflateRaw === "function" && typeof zlib.constants?.Z_SYNC_FLUSH === "number";
+    return (bytes) => {
+      if (canParallel && bytes.length >= PARALLEL_DEFLATE_MIN_BYTES) {
+        return deflateRawParallel(bytes);
+      }
+      return Promise.resolve(sync(bytes));
+    };
   }
 
   return resolveWebDeflate();
 }
 
-function prepareZipEntry(entry: ZipEntry, compressed: Uint8Array | undefined): PreparedZipEntry {
-  const useDeflate = compressed !== undefined && compressed.length < entry.data.length;
+function prepareZipEntry(
+  path: string,
+  data: Uint8Array,
+  compressed: Uint8Array | undefined,
+): PreparedZipEntry {
+  const useDeflate = compressed !== undefined && compressed.length < data.length;
 
   return {
-    path: encodePath(entry.path),
+    path: encodePath(path),
     flags: 0,
     method: useDeflate ? METHOD_DEFLATE : METHOD_STORED,
-    crc32: crc32(entry.data),
-    payload: useDeflate ? compressed : entry.data,
-    size: entry.data.length,
+    crc32: crc32(data),
+    payload: useDeflate ? compressed : data,
+    size: data.length,
   };
 }
 
@@ -347,9 +541,9 @@ function layoutZip(prepared: PreparedZipEntry[]) {
 }
 
 export class ZipBuilder {
-  private readonly entries: ZipEntry[] = [];
+  private readonly entries: { path: string; data: Uint8Array | PredeflatedZipEntry }[] = [];
 
-  add(path: string, data: Uint8Array) {
+  add(path: string, data: Uint8Array | PredeflatedZipEntry) {
     this.entries.push({ path, data });
   }
 
@@ -357,7 +551,13 @@ export class ZipBuilder {
   build() {
     const deflate = resolveSyncDeflate();
 
-    return layoutZip(this.entries.map((entry) => prepareZipEntry(entry, deflate?.(entry.data))));
+    return layoutZip(
+      this.entries.map(({ path, data }) => {
+        if (isPredeflatedZipEntry(data))
+          throw new Error("Streaming ZIP entries require buildAsync().");
+        return prepareZipEntry(path, data, deflate?.(data));
+      }),
+    );
   }
 
   /**
@@ -368,13 +568,21 @@ export class ZipBuilder {
   async buildAsync() {
     const deflate = resolveAsyncDeflate();
 
-    if (!deflate) {
-      return this.build();
-    }
-
-    const compressed = await Promise.all(this.entries.map((entry) => deflate(entry.data)));
-
-    return layoutZip(this.entries.map((entry, index) => prepareZipEntry(entry, compressed[index])));
+    const prepared = await Promise.all(
+      this.entries.map(async ({ path, data }) => {
+        if (!isPredeflatedZipEntry(data)) return prepareZipEntry(path, data, await deflate?.(data));
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of data.chunks) chunks.push(chunk);
+        return {
+          path: encodePath(path),
+          flags: 0,
+          method: METHOD_DEFLATE,
+          payload: concatChunks(chunks),
+          ...data.finish(),
+        };
+      }),
+    );
+    return layoutZip(prepared);
   }
 }
 
@@ -493,9 +701,11 @@ function createEndRecords(
   return output;
 }
 
-async function* toAsyncChunks(source: ZipEntrySource): AsyncIterable<Uint8Array> {
+async function* toAsyncChunks(
+  source: Exclude<ZipEntrySource, PredeflatedZipEntry>,
+): AsyncIterable<Uint8Array> {
   if (typeof source === "string") {
-    yield new TextEncoder().encode(source);
+    yield pathEncoder.encode(source);
     return;
   }
 
@@ -507,6 +717,18 @@ async function* toAsyncChunks(source: ZipEntrySource): AsyncIterable<Uint8Array>
   for await (const chunk of source) {
     yield chunk;
   }
+}
+
+export function concatChunks(chunks: readonly Uint8Array[]) {
+  const totalLength = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  if (chunks.length === 1) return chunks[0]!;
+  const out = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
 }
 
 function ignore() {}
@@ -535,10 +757,70 @@ export class ZipStreamWriter {
 
   async add(path: string, source: ZipEntrySource) {
     const encodedPath = encodePath(path);
-    const compressor = createDeflateRawStream();
-    const method = compressor ? METHOD_DEFLATE : METHOD_STORED;
-    const localHeader = createStreamingLocalFileHeader(encodedPath, method);
     const entryOffset = this.offset;
+
+    if (isPredeflatedZipEntry(source)) {
+      const localHeader = createStreamingLocalFileHeader(encodedPath, METHOD_DEFLATE);
+      await this.write(localHeader);
+
+      let compressedSize = 0;
+      for await (const chunk of source.chunks) {
+        if (chunk.length === 0) continue;
+        compressedSize += chunk.length;
+        this.assertEntrySize(path, compressedSize);
+        await this.write(chunk);
+      }
+
+      const { size, crc32: checksum } = source.finish();
+      this.assertEntrySize(path, size);
+      await this.write(createDataDescriptor(checksum, compressedSize, size));
+      this.entries.push({
+        path: encodedPath,
+        offset: entryOffset,
+        crc32: checksum,
+        method: METHOD_DEFLATE,
+        compressedSize,
+        size,
+      });
+      return;
+    }
+
+    // Fast path for complete in-memory entries (styles, workbook, rels, small parts): deflate
+    // synchronously with node:zlib and emit header + payload + data descriptor in one sink write.
+    if (typeof source === "string" || source instanceof Uint8Array) {
+      const syncDeflate = resolveSyncDeflate();
+      if (syncDeflate && source.length <= 64 * 1024) {
+        const raw = typeof source === "string" ? pathEncoder.encode(source) : source;
+        this.assertEntrySize(path, raw.length);
+        const checksum = updateCrc32(0, raw);
+        const compressed = syncDeflate(raw);
+        this.assertEntrySize(path, compressed.length);
+        const localHeader = createStreamingLocalFileHeader(encodedPath, METHOD_DEFLATE);
+        const descriptor = createDataDescriptor(checksum, compressed.length, raw.length);
+        const combined = new Uint8Array(localHeader.length + compressed.length + descriptor.length);
+        combined.set(localHeader, 0);
+        combined.set(compressed, localHeader.length);
+        combined.set(descriptor, localHeader.length + compressed.length);
+        await this.write(combined);
+        this.entries.push({
+          path: encodedPath,
+          offset: entryOffset,
+          crc32: checksum,
+          method: METHOD_DEFLATE,
+          compressedSize: compressed.length,
+          size: raw.length,
+        });
+        return;
+      }
+    }
+
+    const nativeDeflate =
+      typeof getNativeZlib()?.createDeflateRaw === "function" &&
+      typeof nodeStreams()?.pipeline === "function" &&
+      typeof nodeStreams()?.Readable?.from === "function";
+    const webCompressor = nativeDeflate ? undefined : createDeflateRawStream();
+    const method = nativeDeflate || webCompressor ? METHOD_DEFLATE : METHOD_STORED;
+    const localHeader = createStreamingLocalFileHeader(encodedPath, method);
 
     await this.write(localHeader);
 
@@ -546,9 +828,25 @@ export class ZipStreamWriter {
     let size = 0;
     let compressedSize = 0;
 
-    if (compressor) {
-      const writer = compressor.writable.getWriter();
-      const reader = compressor.readable.getReader();
+    if (nativeDeflate) {
+      const raw = toAsyncChunks(source);
+      const checkSize = (length: number) => this.assertEntrySize(path, length);
+      async function* checkedInput() {
+        for await (const chunk of raw) {
+          size += chunk.length;
+          checkSize(size);
+          checksum = updateCrc32(checksum, chunk);
+          yield chunk;
+        }
+      }
+      for await (const chunk of transformChunks(checkedInput(), "deflate")) {
+        compressedSize += chunk.length;
+        checkSize(compressedSize);
+        await this.write(chunk);
+      }
+    } else if (webCompressor) {
+      const writer = webCompressor.writable.getWriter();
+      const reader = webCompressor.readable.getReader();
       let drainError: unknown;
       const drained = (async () => {
         while (true) {

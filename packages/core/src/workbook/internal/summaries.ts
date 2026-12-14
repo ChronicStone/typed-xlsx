@@ -93,16 +93,23 @@ export function computeSummaries<T extends object>(
   context?: unknown,
 ): PlannedSummaryCell[] {
   const summaryBindings = createSummaryBindings(columns);
+  if (summaryBindings.length === 0) return [];
   const stepContext = { ctx: context };
 
-  for (const [rowIndex, row] of rows.entries()) {
-    for (const binding of summaryBindings) {
-      binding.runtime.accumulator = binding.definition.step(
-        binding.runtime.accumulator,
-        row,
-        rowIndex,
-        stepContext,
-      );
+  // Formula-only summaries use a no-op step reducer; only loop rows when at least one reducer steps.
+  const activeBindings = summaryBindings.filter((binding) => !binding.definition.formula);
+  if (activeBindings.length > 0) {
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const row = rows[rowIndex]!;
+      for (let bi = 0; bi < activeBindings.length; bi += 1) {
+        const binding = activeBindings[bi]!;
+        binding.runtime.accumulator = binding.definition.step(
+          binding.runtime.accumulator,
+          row,
+          rowIndex,
+          stepContext,
+        );
+      }
     }
   }
 

@@ -138,15 +138,15 @@ describe("stream output failures", () => {
   it("stops producing when the reader cancels a readable stream", async () => {
     const write = vi.spyOn(WorkbookByteStream.prototype, "write");
 
-    const full = (await makeLargeWorkbook(20_000)).toReadableStream().getReader();
+    const full = (await makeLargeWorkbook(60_000)).toReadableStream().getReader();
     for (;;) {
       if ((await full.read()).done) break;
     }
     const totalChunks = write.mock.calls.length;
-    expect(totalChunks).toBeGreaterThan(40);
+    expect(totalChunks).toBeGreaterThan(25);
 
     write.mockClear();
-    const reader = (await makeLargeWorkbook(20_000)).toReadableStream().getReader();
+    const reader = (await makeLargeWorkbook(60_000)).toReadableStream().getReader();
     await reader.read();
     await reader.cancel();
     await wait(100);

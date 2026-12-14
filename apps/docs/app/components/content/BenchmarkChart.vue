@@ -1,92 +1,44 @@
 <script setup lang="ts">
-/**
- * Charts from the streaming throughput report (packages/benchmark/artifacts/reports/stream),
- * read straight from its JSON so the docs never restate numbers by hand.
- *
- * ::benchmark-chart{metric="time"}   total export time, 4.2.0 vs 4.2.1, per workload
- * ::benchmark-chart{metric="rss"}    peak resident memory, same workloads
- * ::benchmark-chart{metric="app"}    the real 202k-row application export, by phase
- */
 import { computed, ref } from "vue";
-
-type Run = {
-  variant: "baseline" | "optimized";
-  layout: "flat" | "stacked";
-  strings: "inline" | "shared";
-  logicalRows: number;
-  totalMs: number;
-  maxRssMb: number;
-};
-type Report = {
-  date: string;
-  hardware: { cpu: string; memoryGiB: number; os: string };
-  baseline: { version: string };
-  runtime: string;
-  runs: Run[];
-  application: {
-    rows: number;
-    columns: number;
-    timingsMs: Record<
-      "baseline" | "optimized",
-      Record<"fetch" | "commit" | "progress" | "finalize" | "upload" | "job", number>
-    >;
-  };
-};
-
-const reports = import.meta.glob<Report>(
-  "../../../public/generated/benchmark/stream/throughput-*.json",
-  {
-    eager: true,
-    import: "default",
-  },
-);
-// Newest report that compares a baseline with the optimized engine. Later single-version reports
-// (throughput-2026-12-06.json measures 6.0 alone) have another shape and are not charted here.
-const report = Object.entries(reports)
-  .filter(([, r]) => r?.baseline)
-  .sort(([a], [b]) => b.localeCompare(a))[0]?.[1];
+import { exportBenchmark, exportMedians } from "../../utils/export-benchmarks";
+import historical from "../../../../../packages/benchmark/artifacts/reports/stream/throughput-2026-09-22.json";
 
 const props = withDefaults(defineProps<{ metric?: "time" | "rss" | "app"; caption?: string }>(), {
   metric: "time",
 });
-
-const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-};
+const report = computed(() => (props.metric === "app" ? historical : exportBenchmark));
 const WORKLOADS = [
-  { layout: "flat", strings: "shared", rows: 200_000, label: "200k rows, shared strings" },
-  { layout: "flat", strings: "inline", rows: 200_000, label: "200k rows, inline strings" },
-  { layout: "stacked", strings: "inline", rows: 200_000, label: "200k rows, stacked layout" },
-  { layout: "flat", strings: "inline", rows: 500_000, label: "500k rows, inline strings" },
+  { key: "shared", label: "200k rows, shared strings" },
+  { key: "inline", label: "200k rows, inline strings" },
+  { key: "stacked", label: "200k rows, stacked layout" },
+  { key: "large", label: "500k rows, inline strings" },
 ] as const;
 
 const SERIES = [
-  { key: "baseline", label: `${report?.baseline.version ?? "4.2.0"}`, color: "var(--bc-1)" },
-  { key: "optimized", label: "4.2.1", color: "var(--bc-2)" },
+  { key: "baseline", label: exportBenchmark.baseline.version, color: "var(--bc-1)" },
+  { key: "optimized", label: "Updated writer", color: "var(--bc-2)" },
 ] as const;
 
 const pairs = computed(() => {
-  if (!report || props.metric === "app") return [];
-  return WORKLOADS.map((w) => {
-    const pick = (variant: Run["variant"]) => {
-      const runs = report.runs.filter(
-        (r) =>
-          r.variant === variant &&
-          r.layout === w.layout &&
-          r.strings === w.strings &&
-          r.logicalRows === w.rows,
-      );
-      return median(runs.map((r) => (props.metric === "time" ? r.totalMs / 1000 : r.maxRssMb)));
-    };
-    return { label: w.label, baseline: pick("baseline"), optimized: pick("optimized") };
+  const scale = props.metric === "time" ? 1000 : 1;
+  return WORKLOADS.map(({ key, label }) => {
+    const { baseline, optimized } = exportMedians(
+      key,
+      props.metric === "time" ? "totalMs" : "maxRssMb",
+    );
+    return { label, baseline: baseline / scale, optimized: optimized / scale };
   });
 });
+function memoryDelta(baseline: number, optimized: number) {
+  const change = Math.round((optimized / baseline - 1) * 100);
+  return change === 0
+    ? "Same peak RSS"
+    : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} memory`;
+}
 const unit = computed(() => (props.metric === "time" ? "s" : "MiB"));
 const fmt = (v: number) => (props.metric === "time" ? v.toFixed(2) : Math.round(v).toString());
 const max = computed(() => Math.max(...pairs.value.flatMap((p) => [p.baseline, p.optimized]), 1));
-const step = computed(() => (props.metric === "time" ? 10 : 100));
+const step = computed(() => (props.metric === "time" ? 2 : 100));
 const axisMax = computed(() => Math.ceil(max.value / step.value) * step.value);
 const ticks = computed(() =>
   Array.from({ length: axisMax.value / step.value + 1 }, (_, i) => i * step.value),
@@ -100,14 +52,13 @@ const PHASES = [
   { key: "finalize", label: "Finalize", color: "var(--bc-4)" },
 ] as const;
 const app = computed(() => {
-  if (!report) return [];
   return (["baseline", "optimized"] as const).map((v) => {
-    const t = report.application.timingsMs[v];
+    const t = historical.application.timingsMs[v];
     const segments = PHASES.map((p) => ({ ...p, s: t[p.key] / 1000 }));
     const other = (t.job - t.fetch - t.commit - t.finalize) / 1000;
     return {
       key: v,
-      label: v === "baseline" ? report.baseline.version : "4.2.1",
+      label: v === "baseline" ? historical.baseline.version : "4.2.1",
       segments,
       other,
       job: t.job / 1000,
@@ -155,11 +106,11 @@ const hover = ref<string | null>(null);
             <div v-if="hover === p.label" class="bc-tip" role="status">
               <b>{{ p.label }}</b>
               <span>{{ SERIES[0].label }}: {{ fmt(p.baseline) }} {{ unit }}</span>
-              <span>current: {{ fmt(p.optimized) }} {{ unit }}</span>
+              <span>{{ SERIES[1].label }}: {{ fmt(p.optimized) }} {{ unit }}</span>
               <span class="d">{{
                 metric === "time"
                   ? `${(p.baseline / p.optimized).toFixed(1)}× faster`
-                  : `${Math.round((1 - p.optimized / p.baseline) * 100)}% less memory`
+                  : memoryDelta(p.baseline, p.optimized)
               }}</span>
             </div>
           </div>
@@ -173,8 +124,8 @@ const hover = ref<string | null>(null);
       <template v-else>
         <div class="bc-head">
           <span class="bc-title"
-            >Real export of {{ report.application.rows.toLocaleString("en-US") }} rows ×
-            {{ report.application.columns }} columns, whole job</span
+            >Real export of {{ historical.application.rows.toLocaleString("en-US") }} rows ×
+            {{ historical.application.columns }} columns, whole job</span
           >
           <span class="bc-legend">
             <span v-for="p in PHASES" :key="p.key"
@@ -303,6 +254,7 @@ const hover = ref<string | null>(null);
   height: 14px;
 }
 .bc-bar {
+  flex-shrink: 0;
   height: 14px;
   border-radius: 0 4px 4px 0;
 }
@@ -379,6 +331,9 @@ figcaption {
   }
   .bc-label {
     font-size: 0.78rem;
+  }
+  .bc-axis span:not(:first-child):not(:nth-child(3)):not(:last-child) {
+    display: none;
   }
 }
 </style>
